@@ -1016,6 +1016,7 @@ handle('backup:restore', (_e, file) => {
     const data = readJson(src);
     if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
     delete data.googleAccount;
+    data.extensions = store.extensions;
     backupNow('before-restore');
     store = data;
     saveStore(true);
@@ -1236,13 +1237,21 @@ handle('plugins:set', (_e, id, value) => {
 });
 let extensions = null;
 handle('ext:list', () => extensions ? extensions.installed() : []);
-handle('ext:install-store', async (_e, input) => {
-  try { return { ok: true, ext: await extensions.installFromStore(input, (u) => session.fromPartition(PART_MAIN).fetch(u)) }; }
-  catch (e) { return { error: e.message }; }
-});
-handle('ext:install-folder', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Choose an unpacked extension folder', properties: ['openDirectory'] });
-  if (r.canceled || !r.filePaths[0]) return null;
+handle('ext:install-store', () => ({ error: 'Chrome Web Store installation is paused while Nexio adds signature verification.' }));
+handle('ext:install-folder', async (e) => {
+  const owner = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(owner, { title: 'Choose an unpacked extension folder', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0] || owner.isDestroyed()) return null;
+  const decision = await dialog.showMessageBox(owner, {
+    type: 'warning',
+    title: 'Load an unpacked extension?',
+    message: 'Only load developer extensions you trust.',
+    detail: r.filePaths[0],
+    buttons: ['Cancel', 'Load extension'],
+    defaultId: 0,
+    cancelId: 0
+  });
+  if (decision.response !== 1 || owner.isDestroyed()) return null;
   try { return { ok: true, ext: await extensions.installUnpacked(r.filePaths[0]) }; } catch (e) { return { error: e.message }; }
 });
 handle('ext:remove', async (_e, id) => { await extensions.remove(id); return true; });
@@ -1395,8 +1404,8 @@ if (!gotLock) {
     if (!proxyBlocked) refreshAdblock();
     createWindow();
     extensions = createExtensions({
-      dir: path.join(app.getPath('userData'), 'extensions'), getSession: () => session.fromPartition(PART_MAIN),
-      chromeVersion: process.versions.chrome, store, save: () => saveStore(), log
+      getSession: () => session.fromPartition(PART_MAIN),
+      getStore: () => store, save: () => saveStore(), log
     });
     extensions.loadAll().catch(() => { });
   });

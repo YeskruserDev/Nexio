@@ -339,8 +339,8 @@ async function renderPlugins(el) {
     <div class="pl-grid stagger" id="pl-grid"></div>
     <h2 class="pl-h">Chrome extensions <button type="button" class="beta dev-egg-trigger" aria-label="Experimental extensions easter egg">experimental</button></h2>
     <div class="card ext-card">
-      <p class="d">Paste a Chrome Web Store link to install an extension. Many work in Nexio; some need Chrome-only features and won't.</p>
-      <div class="ext-add"><input class="inp" id="ext-url" placeholder="https://chromewebstore.google.com/detail/…" spellcheck="false"><button class="btn primary" id="ext-go">${icon('download')}Install</button><button class="btn" id="ext-folder">${icon('folder')}Load unpacked…</button></div>
+      <p class="d">Chrome Web Store installs and previously downloaded Store extensions are paused until signature verification ships. You can still load a trusted developer extension.</p>
+      <div class="ext-add"><button class="btn" id="ext-folder">${icon('folder')}Load unpacked…</button></div>
       <div class="ext-status" id="ext-status"></div>
       <div class="ext-list" id="ext-list"></div>
     </div></div>`;
@@ -376,7 +376,6 @@ async function renderPlugins(el) {
     status.className = 'ext-status ok'; status.textContent = `Installed ${r.ext.name}`;
     nxRenderExtList();
   };
-  $('#ext-go', el).onclick = async () => { const v = $('#ext-url', el).value.trim(); if (!v) return; busy(true, 'Downloading and installing…'); done(await api.extInstallStore(v)); };
   $('#ext-folder', el).onclick = async () => { busy(true, 'Loading…'); done(await api.extInstallFolder()); };
   nxRenderExtList();
 }

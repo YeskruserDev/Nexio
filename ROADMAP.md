@@ -44,7 +44,7 @@ The profile menu now opens Google sites in a dedicated Chromium session. Legacy 
 
 ### Verify extension packages before loading
 
-The experimental Chrome Store loader downloads and unpacks packages without independently checking their publisher signatures. Verify CRX3 proofs and the requested extension ID before extraction. Reject unsigned store packages and unsupported formats. Bound archive size and entry count, reject symlinks, extract to staging, inspect permissions, and activate atomically. Keep explicit developer loading separate and require an opt-in. Test extension updates, uninstall, path containment, and failure recovery. Review supported Electron APIs before promising compatibility with any extension.
+Chrome Web Store installation and activation of previously downloaded Store packages are paused until signature verification is available. Verify CRX3 proofs and the requested extension ID before extraction. Reject unsigned store packages and unsupported formats. Bound archive size and entry count, reject symlinks, extract to staging, inspect permissions, and activate atomically. Keep explicit developer loading separate and require an opt-in. Test extension updates, uninstall, path containment, and failure recovery. Review supported Electron APIs before promising compatibility with any extension.
 
 **Done when** valid packages install and modified or mismatched packages cannot reach the active profile, including through a failed update.
 

@@ -6,6 +6,12 @@ $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $PSScriptRoot "out/$Name"
 New-Item -ItemType Directory -Force $out | Out-Null
 $stepsJson = Get-Content -LiteralPath $Steps -Raw
+if ($env:NEXIO_TOUR_PORT) {
+    $port = [int]$env:NEXIO_TOUR_PORT
+    if ($port -lt 1024 -or $port -ge 65535) { throw 'Choose a valid fixture port' }
+    $stepsJson = $stepsJson.Replace('47123', 'NEXIO_TOUR_WEB_PORT').Replace('47124', 'NEXIO_TOUR_PROXY_PORT')
+    $stepsJson = $stepsJson.Replace('NEXIO_TOUR_WEB_PORT', "$port").Replace('NEXIO_TOUR_PROXY_PORT', "$($port + 1)")
+}
 $serverArgs = @{
     FilePath = 'node'
     ArgumentList = ('"{0}"' -f (Join-Path $PSScriptRoot 'testserver.js'))

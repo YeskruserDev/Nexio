@@ -1,6 +1,7 @@
 // made by ur local weird furry tech dude — coded by kaffein (fork changes)
 // Local fixtures for the UI tours.
 const http = require('http');
+const port = Number(process.env.NEXIO_TOUR_PORT || 47123);
 const LOGIN = `<!doctype html><title>Test Login</title><style>body{font:16px system-ui;background:#f4f4f7;display:grid;place-items:center;height:100vh;margin:0}form{background:#fff;padding:30px;border-radius:14px;box-shadow:0 10px 30px #0002;display:grid;gap:12px;width:300px}input{padding:10px;border:1px solid #ccc;border-radius:8px}button{padding:10px;border:0;border-radius:8px;background:#4f46e5;color:#fff}</style>
 <form method="post" action="/done"><h2>Sign in to TestSite</h2><input name="email" type="email" placeholder="Email" autocomplete="username"><input name="password" type="password" placeholder="Password" autocomplete="current-password"><button id="go">Sign in</button></form>`;
 
@@ -50,12 +51,12 @@ http.createServer((req, res) => {
     return;
   }
   res.writeHead(404); res.end();
-}).listen(47123, '127.0.0.1', () => console.log('test server ready'));
+}).listen(port, '127.0.0.1', () => console.log('test server ready'));
 
 // A controlled proxy replies locally and never forwards traffic to the internet.
 const proxy = http.createServer((req, res) => {
-  if (req.url === 'http://127.0.0.1:47123/proxy-route') return res.end('proxied');
-  if (req.url === 'http://127.0.0.1:47123/stop-proxy') {
+  if (req.url === 'http://127.0.0.1:' + port + '/proxy-route') return res.end('proxied');
+  if (req.url === 'http://127.0.0.1:' + port + '/stop-proxy') {
     res.setHeader('Connection', 'close');
     res.end('closing');
     proxy.close();
@@ -64,4 +65,4 @@ const proxy = http.createServer((req, res) => {
   res.writeHead(502);
   res.end();
 });
-proxy.listen(47124, '127.0.0.1');
+proxy.listen(port + 1, '127.0.0.1');
