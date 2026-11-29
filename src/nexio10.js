@@ -416,14 +416,6 @@ document.addEventListener('input', e => {
   setTimeout(() => s.remove(), 4200);
 }, true);
 
-/* ------------------------------------------------------------ dev tips from Slop */
-let nxTip = Math.floor(Math.random() * NX_DEV_TIPS.length);
-function nxDevTip() {
-  const tip = NX_DEV_TIPS[nxTip++ % NX_DEV_TIPS.length];
-  if ($('#slop') && typeof nxSlopSay === 'function') { nxSlopSay(tip); if (typeof nxSlopMood === 'function') nxSlopMood($('#slop'), 'focus', 6000, 2); }
-  else toast('Slop: ' + tip, '', 6000);
-}
-
 /* ------------------------------------------------------------ toolbar button, menus, palette, shortcuts */
 (function nxDevButton() {
   const b = document.createElement('button');
@@ -455,8 +447,7 @@ paletteCommands = function () {
       c(t.devEdit ? 'Stop editing page text' : 'Edit text on the page', 'edit', '', () => nxDevEdit(t, !t.devEdit)),
       c(t.devVp ? 'Back to full-width viewport' : 'Responsive mode: phone width', 'devices', '', () => nxSetViewport(t, t.devVp ? 'full' : 'phone'))
     ] : []),
-    c(S.settings.jsonViewer !== false ? 'Turn off the JSON viewer' : 'Turn on the JSON viewer', 'braces', '', () => { S.settings.jsonViewer = S.settings.jsonViewer === false; saveSettings(); toast(S.settings.jsonViewer ? 'JSON viewer on' : 'JSON viewer off'); }),
-    c('Ask Slop for a dev tip', 'sparkle', '', nxDevTip)];
+    c(S.settings.jsonViewer !== false ? 'Turn off the JSON viewer' : 'Turn on the JSON viewer', 'braces', '', () => { S.settings.jsonViewer = S.settings.jsonViewer === false; saveSettings(); toast(S.settings.jsonViewer ? 'JSON viewer on' : 'JSON viewer off'); })];
 };
 
 const nxMainMenu10 = mainMenu;

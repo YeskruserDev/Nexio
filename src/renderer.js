@@ -1717,9 +1717,9 @@ function renderSettings(el) {
         <div class="btns"><button class="btn primary" id="set-import-browser">${icon('import')}Import from another browser…</button></div>
       </section>
       <section class="card" id="sec-appearance"><h2>${icon('palette')}Appearance</h2><p class="d">Pick a preset, then fine-tune any color.</p>
-        ${optToggle('slop', 'Slop the browser pet', 'Slop reacts when Nexio accepts cookies, encrypts the password vault, or blocks ads.')}
+        ${optToggle('slop', 'Slop the browser pet', 'A cat who wanders along the bottom of the window. Click to pet, double-click to make him dance, right-click for more.')}
         ${optToggle('slopSound', 'Slop sound effects', 'Play soft, retro barks when Slop reacts.')}
-        ${optToggle('slopFacts', 'Slop facts and tips', 'Occasional tech tips and facts about software in the furry community.')}
+        ${optToggle('slopFacts', 'Slop tips', 'Now and then Slop says a dev tip or fact for a few seconds. At most once a minute.')}
         <div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${s.theme === k ? 'on' : ''}" data-theme="${k}"><div class="pv" style="background:${t.bg}"><div class="a" style="background:${t.accent}"></div><div class="b" style="background:${t.panel2};border:1px solid ${t.border}"></div><div class="c" style="background:${t.muted}"></div></div><span class="nm">${esc(t.name)}</span></button>`).join('')}
           <button class="theme ${s.theme === 'custom' ? 'on' : ''}" data-theme="custom" title="Your own colors"><div class="pv" style="background:conic-gradient(from 90deg, #ff3b5c, #ff8a3d, #22ff66, #1fd1ff, #a874ff, #ff3b5c)"></div><span class="nm">Custom</span></button></div>
         <div class="colors">${[['bg', 'Background'], ['panel', 'Panels'], ['panel2', 'Raised'], ['border', 'Borders'], ['text', 'Text'], ['muted', 'Muted text'], ['accent', 'Accent']].map(([k, l]) => `<label><input type="color" data-color="${k}" value="${esc(s.colors[k].slice(0, 7))}"><span>${l}</span><code>${esc(s.colors[k].slice(0, 7))}</code></label>`).join('')}</div>
