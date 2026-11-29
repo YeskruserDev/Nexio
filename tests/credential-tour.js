@@ -66,13 +66,14 @@ async function run() {
       document.querySelector('#pw-bar [data-a="save"]').click();
       const entries = await api.pw.list();
       if (entries.length !== 1 || await api.pw.reveal(entries[0].id) !== credentialPassword) throw new Error('Vault round-trip failed');
-      window.credentialFill = openCredentialTab(credentialOrigin);
+      window.credentialFill = credentialLogin;
     }
 
     async function fill() {
       const view = credentialFill.view;
       let point;
       for (let attempt = 0; attempt < 6 && !point; attempt++) {
+        document.querySelector('#url').focus();
         view.focus();
         await view.executeJavaScript("document.querySelector('#p').blur(); document.querySelector('#p').focus()");
         await new Promise(resolve => setTimeout(resolve, 300));
