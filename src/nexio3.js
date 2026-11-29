@@ -233,13 +233,14 @@ function nxShortcutSheet() {
   ];
   const w = document.createElement('div');
   w.id = 'kb-sheet';
-  w.innerHTML = `<div class="kb"><h3>${icon('keyboard')}Keyboard shortcuts<span>Press Ctrl + / or Esc to close</span></h3><div class="kb-grid">${groups.map(([g, l], gi) => `<div class="kb-col" style="animation-delay:${dur(gi * 60)}ms"><b>${g}</b>${l.map(([k, d]) => `<div class="kb-row"><span>${d}</span><span>${k.split('+').map(x => `<kbd class="k">${esc(x)}</kbd>`).join('')}</span></div>`).join('')}</div>`).join('')}</div></div>`;
+  w.innerHTML = `<div class="kb"><h3><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="Keyboard shortcuts illustration">${icon('keyboard')}</button>Keyboard shortcuts<span>Press Ctrl + / or Esc to close</span></h3><div class="kb-grid">${groups.map(([g, l], gi) => `<div class="kb-col" style="animation-delay:${dur(gi * 60)}ms"><b>${g}</b>${l.map(([k, d]) => `<div class="kb-row"><span>${d}</span><span>${k.split('+').map(x => `<kbd class="k">${esc(x)}</kbd>`).join('')}</span></div>`).join('')}</div>`).join('')}</div></div>`;
+  nxBindDevEgg($('.dev-egg-icon', w), 'source.gif', 'White cartoon cat with a puff of smoke');
   hydrateIcons(w);
   document.body.appendChild(w);
   w.addEventListener('mousedown', e => { if (e.target === w) w.remove(); });
 }
 SC['ctrl+/'] = nxShortcutSheet;
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#kb-sheet')) $('#kb-sheet').remove(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#kb-sheet') && !$('.dev-egg[open]')) $('#kb-sheet').remove(); }, true);
 
 /* ------------------------------------------------------------ quick notes in the sidebar */
 const nxRenderSidebarBase = nxRenderSidebar;

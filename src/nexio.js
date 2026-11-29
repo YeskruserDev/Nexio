@@ -337,13 +337,14 @@ async function renderPlugins(el) {
   el.innerHTML = `<div class="page"><div class="page-head"><div class="grow"><h1>${icon('puzzle')}Plugins</h1><p class="lead">Add features to Nexio. Built-in plugins are free and run only on your PC.</p></div></div>
     <h2 class="pl-h">Built-in plugins</h2>
     <div class="pl-grid stagger" id="pl-grid"></div>
-    <h2 class="pl-h">Chrome extensions <span class="beta">experimental</span></h2>
+    <h2 class="pl-h">Chrome extensions <button type="button" class="beta dev-egg-trigger" aria-label="Experimental extensions easter egg">experimental</button></h2>
     <div class="card ext-card">
       <p class="d">Paste a Chrome Web Store link to install an extension. Many work in Nexio; some need Chrome-only features and won't.</p>
       <div class="ext-add"><input class="inp" id="ext-url" placeholder="https://chromewebstore.google.com/detail/…" spellcheck="false"><button class="btn primary" id="ext-go">${icon('download')}Install</button><button class="btn" id="ext-folder">${icon('folder')}Load unpacked…</button></div>
       <div class="ext-status" id="ext-status"></div>
       <div class="ext-list" id="ext-list"></div>
     </div></div>`;
+  nxBindDevEgg($('.beta', el), 'extensions.jpg', 'Cat illustration');
   hydrateIcons(el);
   const list = await api.pluginsList().catch(() => []);
   const grid = $('#pl-grid', el);
@@ -546,8 +547,8 @@ function nxExtendSettings(el) {
   after('performance', nxSection('security', 'lock', 'Security', 'Nexio keeps your data safe: every page runs sandboxed, your profile is backed up automatically, and connections are kept secure.',
     optToggle('httpsOnly', 'HTTPS-only mode', 'Always use secure connections; you’ll be asked before opening an insecure site') +
     `<h3 class="sub-h">Site permissions</h3><p class="d">What sites may do without asking. “Ask” shows a small Nexio prompt.</p>` +
-    [['media', 'Camera & microphone'], ['geolocation', 'Location'], ['notifications', 'Notifications'], ['display-capture', 'Screen sharing'], ['clipboard-read', 'Read clipboard'], ['openExternal', 'Open apps on your PC']]
-      .map(([k, l]) => nxOpt(l, '', `<select class="inp" data-key="permissions.${k}">${['ask', 'allow', 'block'].map(v => `<option value="${v}" ${(getPath(s, 'permissions.' + k) || { media: 'ask', geolocation: 'block', notifications: 'block', 'display-capture': 'ask', 'clipboard-read': 'ask', openExternal: 'ask' }[k]) === v ? 'selected' : ''}>${{ ask: 'Ask', allow: 'Allow', block: 'Block' }[v]}</option>`).join('')}</select>`)).join('') +
+    [['media', 'Camera & microphone'], ['geolocation', 'Location'], ['notifications', 'Notifications'], ['display-capture', 'Screen sharing'], ['clipboard-read', 'Read clipboard'], ['openExternal', 'Open apps on your PC'], ['storage-access', 'Cross-site cookie requests']]
+      .map(([k, l]) => nxOpt(l, '', `<select class="inp" data-key="permissions.${k}">${['ask', 'allow', 'block'].map(v => `<option value="${v}" ${(getPath(s, 'permissions.' + k) || { media: 'ask', geolocation: 'block', notifications: 'block', 'display-capture': 'ask', 'clipboard-read': 'ask', openExternal: 'ask', 'storage-access': 'allow' }[k]) === v ? 'selected' : ''}>${{ ask: 'Ask', allow: 'Allow', block: 'Block' }[v]}</option>`).join('')}</select>`)).join('') +
     `<div id="perm-saved" class="perm-saved"></div>` +
     `<h3 class="sub-h">Backups</h3><p class="d">Nexio backs up your bookmarks, history and settings every day (last 10 kept). If your profile ever gets damaged, it restores itself automatically.</p>
      <div class="btns"><button class="btn" id="bk-now">${icon('download')}Back up now</button><button class="btn" id="bk-folder">${icon('folder')}Open backups folder</button></div><div class="bk-list" id="bk-list"></div>`));

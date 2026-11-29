@@ -390,6 +390,53 @@ body.html-fs #content { margin: 0; border: 0; border-radius: 0; }
 .modal .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .modal-wrap.out { animation: fade-out var(--d2) ease forwards; }
 
+/* A little something for curious developers. */
+.dev-egg-trigger { border: 0; }
+.dev-egg-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.tm-egg, .dev-egg-icon { display: inline-grid; place-items: center; vertical-align: middle; padding: 0; background: none; }
+.sv-empty .sv-ic { display: inline-grid; width: 44px; height: 44px; }
+.dev-egg { position: fixed; margin: auto; padding: 38px 0 0; border: 0; background: transparent; color: var(--text); overflow: visible; }
+.dev-egg::backdrop { background: rgba(0, 0, 0, .68); }
+.dev-egg img { display: block; max-width: min(360px, 85vw); max-height: 70vh; object-fit: contain; }
+.dev-egg .icon-btn { position: absolute; top: 0; right: 0; background: var(--panel); }
+
+#slop { position: absolute; right: 18px; bottom: 20px; z-index: 40; width: 80px; pointer-events: none; }
+.slop-pet { display: block; width: 100%; border: 0; padding: 0; background: none; pointer-events: auto; filter: drop-shadow(0 2px 4px #0008); }
+.slop-pet img { display: block; width: 100%; height: auto; transform-origin: center bottom; }
+.slop-pet:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+.slop-action { display: none; place-items: center; position: absolute; z-index: 1; right: 69px; bottom: 35px; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 50%; color: var(--accent); background: var(--panel); }
+.slop-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.slop-card { position: absolute; bottom: calc(100% + 9px); right: 0; width: min(290px, 80vw); padding: 10px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 26px #0005; pointer-events: auto; }
+.slop-card-head, .slop-buttons { display: flex; align-items: center; gap: 5px; }
+#slop [hidden] { display: none; }
+.slop-card-head { justify-content: space-between; font-weight: 700; }
+.slop-card p { margin: 5px 0 10px; line-height: 1.35; }
+.slop-buttons { flex-wrap: wrap; }
+.slop-mood { display: none; position: absolute; right: -6px; bottom: 52px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border); place-items: center; color: var(--accent); background: var(--panel); }
+#slop[data-mood] .slop-mood { display: grid; }
+#slop[data-mood="happy"] .slop-mood { color: #f3ae62; }
+#slop[data-mood="guard"] .slop-mood { color: #7be1a8; }
+#slop[data-mood="puzzled"] .slop-mood { color: #fa8394; }
+#slop[data-reaction] .slop-action { display: grid; }
+#slop:is([data-reaction="cookie"], [data-reaction="fed"]) .slop-action { color: #f3ae62; animation: slop-snack 1.1s ease-in forwards; }
+#slop:is([data-reaction="cookie"], [data-reaction="fed"]) img { animation: slop-chomp 450ms 400ms ease-in-out 2; }
+#slop[data-reaction="vault"] .slop-action { color: #7be1a8; animation: slop-seal 1.45s ease-out both; }
+#slop[data-reaction="vault"] img { animation: slop-work 850ms ease-in-out; }
+#slop[data-reaction="ads"] .slop-action { animation: slop-block 1.35s ease-out both; }
+#slop[data-reaction="ads"] img { animation: slop-work 850ms ease-in-out reverse; }
+#slop[data-reaction="ads"] .slop-action::before { content: 'AD'; position: absolute; z-index: -1; padding: 3px; border-radius: 4px; background: #a83f59; color: white; font: 700 9px var(--mono); animation: slop-deflect 1.25s ease-out both; }
+#slop[data-reaction="vault"] .slop-action::before { content: ''; position: absolute; inset: -5px; border: 2px solid currentColor; border-radius: inherit; animation: slop-safe 1.25s ease-out both; }
+.html-fs #slop { display: none; }
+@keyframes slop-snack { 0% { transform: translate(-30px, -16px) rotate(-35deg); opacity: 0; } 25%, 70% { opacity: 1; } 100% { transform: translate(39px, 14px) scale(.15); opacity: 0; } }
+@keyframes slop-chomp { 50% { transform: translateX(-5px) scale(1.08, .9); } }
+@keyframes slop-seal { 0% { transform: translateY(10px) rotate(-50deg) scale(.4); opacity: 0; } 55% { transform: translateY(-11px) rotate(8deg) scale(1.17); opacity: 1; } 85%, 100% { transform: translateY(-8px) rotate(0); opacity: 1; } }
+@keyframes slop-block { 0% { transform: translateX(24px) scale(.5); opacity: 0; } 40% { transform: translateX(-8px) scale(1.24); opacity: 1; } 75% { transform: translateX(0) scale(1); opacity: 1; } 100% { opacity: 0; } }
+@keyframes slop-deflect { 0% { transform: translateX(-42px); } 40% { transform: translateX(-17px); opacity: 1; } 100% { transform: translate(-58px, -15px) rotate(-45deg); opacity: 0; } }
+@keyframes slop-safe { 0%, 45% { transform: scale(.7); opacity: 0; } 65% { opacity: .8; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes slop-work { 40% { transform: translate(-4px, -8px) rotate(-9deg); } 68% { transform: rotate(4deg) scale(1.03, .96); } }
+.no-anim #slop *, .no-anim #slop *::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { #slop *, #slop *::before { animation: none !important; } }
+
 /* ------------------------------------------------------------ generic form controls */
 .inp {
   width: 100%; height: 34px; padding: 0 11px;

@@ -134,7 +134,7 @@ const DEFAULT_SETTINGS = {
   animSpeed: 1, splash: true, glow: true, blur: true, ntBlobs: true, ntGrid: true, ripple: true,
   toolbarLabels: true, showBookmarksBar: true, showStatusBar: true, tabWidth: 190, compact: false,
   searchEngine: 'google', homepage: 'emi://newtab', startup: 'newtab',
-  adblock: true, dnt: true, askDownload: false, closeWindowOnLastTab: false,
+  adblock: true, dnt: true, slop: false, slopSound: false, slopFacts: true, askDownload: false, closeWindowOnLastTab: false,
   sleepMinutes: 15, pauseWhenUnfocused: true, tabPreviews: true, closeAnimation: true, incognitoTheme: true,
   greeting: 'Welcome back', showClock: true, clock24: true, ntBg: '',
   speedDial: [
@@ -215,6 +215,7 @@ function applySettings() {
   b.classList.toggle('compact', !!s.compact);
   b.classList.toggle('mono-url', !!s.monoUrl);
   $('#custom-css').textContent = s.customCss || '';
+  nxSyncSlop();
 }
 
 /* ------------------------------------------------------------ helpers: ui */
@@ -244,6 +245,31 @@ function closePop() {
   p.onClose && p.onClose();
   setTimeout(() => p.el.remove(), dur(150) + 10);
 }
+function nxBindDevEgg(button, file, description) {
+  button.addEventListener('click', () => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'dev-egg';
+    dialog.setAttribute('aria-label', 'Developer easter egg');
+
+    const art = new Image();
+    art.src = 'assets/dev/' + file;
+    art.alt = description;
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'icon-btn';
+    close.setAttribute('aria-label', 'Close');
+    close.innerHTML = icon('x');
+    close.onclick = () => dialog.close();
+
+    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.append(art, close);
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 function popover(anchor, html, { cls = '', align = 'right', at = null, onClose = null } = {}) {
   closePop();
   const el = document.createElement('div');
@@ -751,6 +777,7 @@ function pickSuggestion(i, newTab) {
   const s = sugg[i];
   $('#suggest').classList.remove('show');
   if (!s) return;
+  if (s.kind === 'search') nxSlopSearch(s.title);
   urlInput.blur();
   if (newTab) createTab(s.url); else navigate(active, s.url);
 }
@@ -770,6 +797,7 @@ urlInput.addEventListener('keydown', e => {
     e.preventDefault();
     if (box.classList.contains('show') && suggSel > 0) return pickSuggestion(suggSel, e.altKey);
     const v = urlInput.value;
+    nxSlopSearch(v, resolveInput(v));
     $('#suggest').classList.remove('show');
     urlInput.blur();
     if (e.altKey) createTab(v); else navigate(active, v);
@@ -1508,7 +1536,13 @@ function renderNewTab(el) {
       else { const p = img.parentElement; p.classList.remove('has-img'); p.textContent = img.dataset.letter; }
     };
   });
-  $('#nt-form', el).addEventListener('submit', e => { e.preventDefault(); const q = $('#nt-q', el).value; if (q.trim()) navigate(active, q); });
+  $('#nt-form', el).addEventListener('submit', e => {
+    e.preventDefault();
+    const q = $('#nt-q', el).value.trim();
+    if (!q) return;
+    nxSlopSearch(q, resolveInput(q));
+    navigate(active, q);
+  });
   $$('.tile[data-i]', el).forEach(tile => {
     tile.addEventListener('click', e => {
       if (e.target.closest('[data-del]')) return;
@@ -1679,6 +1713,9 @@ function renderSettings(el) {
         <div class="btns"><button class="btn primary" id="set-import-browser">${icon('import')}Import from another browser…</button></div>
       </section>
       <section class="card" id="sec-appearance"><h2>${icon('palette')}Appearance</h2><p class="d">Pick a preset, then fine-tune any color.</p>
+        ${optToggle('slop', 'Slop the browser pet', 'Slop reacts when Nexio accepts cookies, encrypts the password vault, or blocks ads.')}
+        ${optToggle('slopSound', 'Slop sound effects', 'Play soft, retro barks when Slop reacts.')}
+        ${optToggle('slopFacts', 'Slop facts and tips', 'Occasional tech tips and facts about software in the furry community.')}
         <div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${s.theme === k ? 'on' : ''}" data-theme="${k}"><div class="pv" style="background:${t.bg}"><div class="a" style="background:${t.accent}"></div><div class="b" style="background:${t.panel2};border:1px solid ${t.border}"></div><div class="c" style="background:${t.muted}"></div></div><span class="nm">${esc(t.name)}</span></button>`).join('')}
           <button class="theme ${s.theme === 'custom' ? 'on' : ''}" data-theme="custom" title="Your own colors"><div class="pv" style="background:conic-gradient(from 90deg, #ff3b5c, #ff8a3d, #22ff66, #1fd1ff, #a874ff, #ff3b5c)"></div><span class="nm">Custom</span></button></div>
         <div class="colors">${[['bg', 'Background'], ['panel', 'Panels'], ['panel2', 'Raised'], ['border', 'Borders'], ['text', 'Text'], ['muted', 'Muted text'], ['accent', 'Accent']].map(([k, l]) => `<label><input type="color" data-color="${k}" value="${esc(s.colors[k].slice(0, 7))}"><span>${l}</span><code>${esc(s.colors[k].slice(0, 7))}</code></label>`).join('')}</div>
@@ -1748,11 +1785,12 @@ function renderSettings(el) {
         <div class="opt"><div class="ol"><b>Settings backup</b><small>Save your whole setup (theme, colors, CSS, shortcuts) to a file, or load one</small></div><div class="oc"><button class="btn sm" id="set-export">${icon('download')}Export</button><button class="btn sm" id="set-import">${icon('upload')}Import</button></div></div>
         <div class="opt"><div class="ol"><b>Reset all settings</b><small>Bookmarks and history are kept</small></div><div class="oc"><button class="btn sm danger" id="set-reset">${icon('reset')}Reset</button></div></div>
       </section>
-      <section class="card" id="sec-about"><h2>${icon('info')}About</h2>
+      <section class="card" id="sec-about"><h2><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="About Nexio illustration">${icon('info')}</button>About</h2>
         <div class="about"><div class="lg">${logoSvg()}</div><div><b>Nexio</b><small>v${esc(info.version || '1.0.0')} · Chromium ${esc(info.chrome || '')} · Electron ${esc(info.electron || '')}</small></div></div>
       </section>
     </div>
   </div></div>`;
+  nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'extensions.jpg', 'Cat illustration');
   bindSettings(el);
   if (active && active.subsection) { const sec = active.subsection; active.subsection = null; setTimeout(() => scrollToSection(sec), 60); }
   else $('.set-nav button', el).classList.add('on');
@@ -1786,6 +1824,7 @@ function bindSettings(el) {
       if (inp.type === 'range') inp.nextElementSibling.textContent = fmtVal(v, inp.dataset.fmt);
       if (key === 'homepage' && inp.value.trim()) s.homepage = inp.value.trim();
       settingChanged(key);
+      if (key === 'slopSound' && v) nxUnlockSlopSound();
     });
   });
   $$('[data-theme]', el).forEach(b => b.addEventListener('click', () => {

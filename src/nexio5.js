@@ -421,11 +421,12 @@ function nxTaskManager() {
   $$('.tm-wrap').forEach(x => x.remove());
   const w = document.createElement('div');
   w.className = 'modal-wrap tm-wrap';
-  w.innerHTML = `<div class="modal tm"><div class="tm-head"><h3>${icon('cpu')}Task manager</h3><span class="grow"></span><small id="tm-total"></small><button class="icon-btn" data-x title="Close (Esc)">${icon('x')}</button></div>
+  w.innerHTML = `<div class="modal tm"><div class="tm-head"><h3><button type="button" class="tm-egg dev-egg-trigger" title="Task manager" aria-label="Show the task manager easter egg">${icon('cpu')}</button>Task manager</h3><span class="grow"></span><small id="tm-total"></small><button class="icon-btn" data-x title="Close (Esc)">${icon('x')}</button></div>
     <div class="tm-cols"><span>Task</span><span>Memory</span><span>CPU</span><span></span></div><div class="tm-list"></div>
     <p class="d">Sleeping tabs use no memory and wake up when you click them. Memory saver can sleep tabs for you (Settings → Performance).</p></div>`;
   hydrateIcons(w);
   document.body.appendChild(w);
+  nxBindDevEgg($('.tm-egg', w), 'tasks.webp', 'Cat illustration');
   let timer = null;
   const close = () => { clearInterval(timer); w.classList.add('out'); setTimeout(() => w.remove(), dur(240)); };
   $('[data-x]', w).onclick = close;

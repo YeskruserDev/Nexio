@@ -413,9 +413,32 @@ const PERM_DEFAULTS = { media: 'ask', geolocation: 'block', notifications: 'bloc
 const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock', 'window-management', 'speaker-selection']);
 let permSeq = 0;
 const pendingPerms = new Map();
-const permPolicy = p => { const pol = settings().permissions || {}; return pol[p] || PERM_DEFAULTS[p] || pol.other || PERM_DEFAULTS.other; };
+const permPolicy = p => {
+  const pol = settings().permissions || {};
+  const related = p === 'top-level-storage-access' ? pol['storage-access'] : undefined;
+  return pol[p] || related || PERM_DEFAULTS[p] || pol.other || PERM_DEFAULTS.other;
+};
+
+const slopLastReaction = new WeakMap();
+const isCookiePermission = perm => perm === 'storage-access' || perm === 'top-level-storage-access';
+function slopReact(w, reaction) {
+  if (settings().slop !== true || !w || w.isDestroyed() || !isShell(w.webContents)) return;
+  const last = slopLastReaction.get(w) || {};
+  const now = Date.now();
+  if (now - (last[reaction] || 0) < (reaction === 'vault' ? 1000 : 5000)) return;
+  last[reaction] = now;
+  slopLastReaction.set(w, last);
+  sendTo(w, 'slop:reaction', reaction);
+}
 
 function setupSession(ses, { privateSession = false, google = false } = {}) {
+  if (!privateSession) ses.cookies.on('changed', (_event, { domain }, cause, removed) => {
+    if (settings().slop !== true || removed || cause !== 'inserted' || !domain) return;
+    const wc = webContents.getFocusedWebContents();
+    if (!wc || wc.getType() !== 'webview' || wc.session !== ses) return;
+    const host = URL.parse(wc.getURL())?.hostname;
+    if (host && domainMatches(host, domain.replace(/^\./, ''))) slopReact(ownerOf(wc), 'cookie');
+  });
   ses.setUserAgent(cleanUA(ses.getUserAgent()));
   try { ses.setSpellCheckerEnabled(PERF !== 'extreme'); } catch { }
 
@@ -433,6 +456,7 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
       const r = adblock.check(d);
       if (r) {
         blockedCount++;
+        if (!privateSession && settings().slop === true && d.webContents?.hostWebContents) slopReact(ownerOf(d.webContents), 'ads');
         if (!blockedTimer) blockedTimer = setTimeout(() => { blockedTimer = null; send('adblock', blockedCount); }, 500);
         return cb(r);
       }
@@ -455,10 +479,17 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
     try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch { }
     const key = origin + '|' + permission;
     store.perms = store.perms || {};
-    if (!privateSession && key in store.perms) return cb(store.perms[key]);
+    if (!privateSession && key in store.perms) {
+      const allowed = store.perms[key];
+      if (!allowed && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
+      return cb(allowed);
+    }
     const pol = permPolicy(permission);
     if (pol === 'allow') return cb(true);
-    if (pol === 'block') return cb(false);
+    if (pol === 'block') {
+      if (!privateSession && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
+      return cb(false);
+    }
     // ask — with Nexio's own themed prompt instead of a Windows dialog
     const id = ++permSeq;
     const timer = setTimeout(() => { if (pendingPerms.has(id)) { pendingPerms.delete(id); cb(false); } }, 60000);
@@ -993,6 +1024,7 @@ on('perm:answer', (e, id, allow, remember) => {
   pendingPerms.delete(id);
   clearTimeout(p.timer);
   if (remember && !p.privateSession) { store.perms = store.perms || {}; store.perms[p.key] = !!allow; saveStore(); }
+  if (!allow && !p.privateSession && isCookiePermission(p.key.split('|').at(-1))) slopReact(p.owner, 'treat');
   p.cb(!!allow);
 });
 handle('perm:list', () => Object.entries(store.perms || {}).map(([k, v]) => { const i = k.lastIndexOf('|'); return { origin: k.slice(0, i), permission: k.slice(i + 1), allow: v }; }));
@@ -1018,10 +1050,11 @@ handle('site:info', async (_e, origin, incognito, google) => {
   } catch { }
   return { origin: o, cookies };
 });
-handle('site:clear', async (_e, origin, incognito, google) => {
+handle('site:clear', async (e, origin, incognito, google) => {
   const o = siteOrigin(origin); if (!o) return false;
   const s = session.fromPartition(browsingPartition(incognito, google));
   const host = new URL(o).hostname.replace(/^www\./, '');
+  const hadCookies = !incognito && !google && settings().slop === true && (await s.cookies.get({ domain: host }).catch(() => [])).length > 0;
   await s.clearStorageData({ origin: o });
   try {
     for (const c of await s.cookies.get({})) {
@@ -1029,6 +1062,7 @@ handle('site:clear', async (_e, origin, incognito, google) => {
       if (domainMatches(d, host)) await s.cookies.remove((c.secure ? 'https://' : 'http://') + d + (c.path || '/'), c.name);
     }
   } catch { }
+  if (hadCookies) slopReact(BrowserWindow.fromWebContents(e.sender), 'treat');
   return true;
 });
 
@@ -1219,7 +1253,10 @@ if (!gotLock) {
     const SHELL_PERMS = new Set(['local-fonts', 'clipboard-sanitized-write', 'clipboard-read']);
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(SHELL_PERMS.has(perm) && isShell(wc)));
     session.defaultSession.setPermissionCheckHandler((wc, perm) => SHELL_PERMS.has(perm));
-    vault = createVault({ file: path.join(app.getPath('userData'), 'vault.bin'), safeStorage, log });
+    vault = createVault({
+      file: path.join(app.getPath('userData'), 'vault.bin'), safeStorage, log,
+      onProtected: () => slopReact(BrowserWindow.getFocusedWindow() || win, 'vault')
+    });
     setupSession(session.fromPartition(PART_MAIN));
     setupSession(session.fromPartition(PART_INCOG), { privateSession: true });
     setupSession(session.fromPartition(PART_GOOGLE), { privateSession: true, google: true });
