@@ -5,10 +5,10 @@
    ===================================================================== */
 const { app, BrowserWindow, ipcMain, session, clipboard, dialog, shell, webContents, Menu, safeStorage, screen, nativeImage } = require('electron');
 const crypto = require('crypto');
-const { createVault, contentScript } = require('./lib/passwords');
+const { createVault } = require('./lib/passwords');
 const path = require('path');
 const fs = require('fs');
-const net = require('net');
+const readline = require('node:readline');
 const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { PLUGINS, settingsCss } = require('./lib/plugins');
@@ -119,6 +119,8 @@ backupNow();
 const PERF = settings().perfMode || 'balanced';
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
+// WebRTC UDP sockets do not use Chromium's HTTP/SOCKS proxy.
+app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
 if (PERF === 'extreme') {
   app.commandLine.appendSwitch('renderer-process-limit', '4');          // far fewer processes = far less RAM
   app.commandLine.appendSwitch('disable-smooth-scrolling');
@@ -251,6 +253,7 @@ function hardenShell(w) {
   w.webContents.on('will-attach-webview', (event, wp, params) => {
     if (!PAGE_PARTITIONS.includes(params.partition)) return event.preventDefault();
     delete wp.preload;
+    if (params.partition === PART_MAIN) wp.preload = path.join(__dirname, 'lib', 'password-preload.js');
     wp.nodeIntegration = false; wp.nodeIntegrationInSubFrames = false;
     wp.contextIsolation = true; wp.sandbox = true; wp.webSecurity = true;
     wp.plugins = true; // Chromium's built-in PDF viewer
@@ -332,7 +335,6 @@ const cleanUA = ua => ua.replace(/\sElectron\/\S+/i, '').replace(/\s(emibroswer|
 /*  Password manager                                                   */
 /* ------------------------------------------------------------------ */
 let vault = null;
-const PW_TOKEN = '⁣nx' + crypto.randomBytes(8).toString('hex') + ':'; // per-run secret prefix
 let pwSeq = 0;
 const pendingSaves = new Map();
 let clipTimer = null;
@@ -341,34 +343,48 @@ function copySecret(text) {
   clearTimeout(clipTimer);
   clipTimer = setTimeout(() => { if (clipboard.readText() === text) clipboard.clear(); }, 30000); // auto-clear after 30 s
 }
-function onPageConsole(wc, ev) {
-  const msg = ev && typeof ev === 'object' ? ev.message : '';
-  if (typeof msg !== 'string' || !msg.startsWith(PW_TOKEN) || !vault ||
-      vault.locked() || isGoogleTab(wc) || !ev.frame || ev.frame !== wc.mainFrame ||
-      wc.session === session.fromPartition(PART_INCOG)) return;
-  const url = ev.frame.url;
-  if (!url.startsWith('https:') || isGoogleLogin(url)) return;
-  let d; try { d = JSON.parse(msg.slice(PW_TOKEN.length)); } catch { return; }
-  const origin = new URL(url).origin;
-  if (d?.type === 'save' && typeof d.password === 'string' && d.password.length >= 3 && d.password.length < 500) {
-    const username = String(d.username || '').slice(0, 300);
-    if (vault.isNever(origin) || vault.same(origin, username, d.password)) return;
-    for (const [k, p] of pendingSaves) if (p.origin === origin && p.username === username) pendingSaves.delete(k);
-    const id = ++pwSeq;
-    pendingSaves.set(id, { origin, username, password: d.password, owner: ownerOf(wc) });
-    setTimeout(() => pendingSaves.delete(id), 5 * 60000);
-    sendTo(ownerOf(wc), 'pw-save', { id, origin, username, update: vault.exists(origin, username) });
-  } else if (d?.type === 'fill') {
-    const it = vault.get(String(d.id));
-    if (!it || it.origin !== origin) return; // a site only ever receives its own passwords
-    vault.markUsed(it.id);
-    wc.executeJavaScriptInIsolatedWorld(1999, [{ code: `location.origin === ${JSON.stringify(origin)} && window.__nxFill && window.__nxFill(${JSON.stringify(it.username)}, ${JSON.stringify(it.password)})` }]).catch(() => { });
-  } else if (d?.type === 'gen') {
-    const pw = vault.generate(18, true);
-    wc.executeJavaScriptInIsolatedWorld(1999, [{ code: `window.__nxFillNew && window.__nxFillNew(${JSON.stringify(pw)})` }]).catch(() => { });
-    sendTo(ownerOf(wc), 'toast', { msg: 'Strong password filled in — Nexio will offer to save it', kind: 'ok' });
-  }
+function passwordOrigin(event, expected) {
+  const wc = event.sender;
+  const frame = event.senderFrame;
+  if (typeof expected !== 'string' || !vault?.available() || vault.broken || vault.locked() ||
+      settings().passwordManager === false || wc.isDestroyed() || wc.getType() !== 'webview' ||
+      !frame || frame !== wc.mainFrame || wc.session !== session.fromPartition(PART_MAIN) ||
+      !isShell(wc.hostWebContents) || !frame.url.startsWith('https:') || isGoogleLogin(frame.url) || isPdfUrl(frame.url)) return null;
+  const origin = new URL(frame.url).origin;
+  return origin === expected && frame.origin === origin ? origin : null;
 }
+
+ipcMain.handle('guest-password:accounts', (event, expected) => {
+  const origin = passwordOrigin(event, expected);
+  return origin ? vault.forOrigin(origin).map(item => ({ id: item.id, u: item.username })) : null;
+});
+
+ipcMain.handle('guest-password:fill', (event, expected, id) => {
+  const origin = passwordOrigin(event, expected);
+  if (!origin) return null;
+  // An invoke reply returns to the calling document, including across same-origin navigations.
+  if (id === null) return { password: vault.generate(18, true) };
+  if (typeof id !== 'string' || !/^[a-f0-9]{16}$/.test(id)) return null;
+  const item = vault.get(id);
+  if (!item || item.origin !== origin) return null;
+  try { vault.markUsed(id); } catch { /* The saved login remains readable if usage tracking fails. */ }
+  return { username: item.username, password: item.password };
+});
+
+ipcMain.on('guest-password:save', (event, expected, username, password) => {
+  const origin = passwordOrigin(event, expected);
+  if (!origin || typeof username !== 'string' || username.length > 300 ||
+      typeof password !== 'string' || password.length < 1 || password.length > 1024 ||
+      vault.isNever(origin) || vault.same(origin, username, password)) return;
+  const owner = shellWins().find(w => w.webContents === event.sender.hostWebContents);
+  for (const p of pendingSaves.values()) {
+    if (p.owner === owner && p.origin === origin && p.username === username && p.password === password) return;
+  }
+  const id = ++pwSeq;
+  pendingSaves.set(id, { origin, username, password, owner });
+  setTimeout(() => pendingSaves.delete(id), 5 * 60000).unref();
+  sendTo(owner, 'pw-save', { id, origin, username, update: vault.exists(origin, username) });
+});
 
 function pluginOn(p) { const m = settings().plugins || {}; return p.id in m ? !!m[p.id] : !!p.defaultOn; }
 
@@ -383,13 +399,6 @@ async function injectIntoPage(wc) {
     if (!pluginOn(p) || !p.match(url)) continue;
     if (p.css) css += p.css(url, s) || '';
     if (p.js) scripts.push(p.js(url, s));
-  }
-  // password manager: autofill dropdown + "save password?" detection
-  if (vault && !vault.locked() && wc.session === session.fromPartition(PART_MAIN) &&
-      url.startsWith('https:') && s.passwordManager !== false && vault.available()) {
-    const origin = new URL(url).origin;
-    const accounts = vault.forOrigin(origin).map(i => ({ id: i.id, u: i.username }));
-    scripts.push(`if (location.origin === ${JSON.stringify(origin)}) { ${contentScript(PW_TOKEN, accounts, !vault.isNever(origin))} }`);
   }
   if (adblockOn(url)) {
     const c = adblock.cosmetics(url);
@@ -508,10 +517,9 @@ function onDownload(item, privateSession, wc) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Tor (free VPN-style routing)                                       */
+/*  Browser proxy                                                      */
 /* ------------------------------------------------------------------ */
-let torProc = null, torReady = false;
-const TOR_PORT = 9055;
+let torProc = null, torPort = null;
 function bundledTor() {
   const exe = IS_WIN ? 'tor.exe' : 'tor';
   const c = [
@@ -521,48 +529,77 @@ function bundledTor() {
   if (IS_LINUX) c.push('/usr/bin/tor', '/usr/local/bin/tor', '/usr/sbin/tor'); // use the system Tor package on Linux
   return c.find(p => { try { return fs.existsSync(p); } catch { return false; } });
 }
-function portOpen(port) {
-  return new Promise(res => {
-    const s = net.connect({ host: '127.0.0.1', port });
-    const done = v => { s.destroy(); res(v); };
-    s.setTimeout(700, () => done(false));
-    s.once('connect', () => done(true));
-    s.once('error', () => done(false));
+async function startTor() {
+  if (torProc && torPort) return { port: torPort, child: torProc };
+  const exe = bundledTor();
+  if (!exe) {
+    return { error: IS_LINUX ? 'Install Tor with your package manager and try again.' :
+      'The Nexio Tor client is missing. Reinstall Nexio or configure a custom proxy.' };
+  }
+
+  const dataDir = path.join(app.getPath('userData'), 'tor-data');
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const config = path.join(dataDir, 'nexio.torrc');
+  fs.writeFileSync(config, '', { mode: 0o600 });
+  const args = ['-f', config, 'SocksPort', 'auto', 'DataDirectory', dataDir,
+    'Log', 'notice stdout', 'ClientOnly', '1', 'SafeSocks', '1'];
+  const geo = path.join(path.dirname(exe), '..', 'data');
+  if (fs.existsSync(path.join(geo, 'geoip'))) {
+    args.push('GeoIPFile', path.join(geo, 'geoip'), 'GeoIPv6File', path.join(geo, 'geoip6'));
+  }
+
+  const child = spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'ignore'] });
+  torProc = child;
+  return new Promise(resolve => {
+    const output = readline.createInterface({ input: child.stdout });
+    let port, bootstrapped = false;
+    const finish = result => {
+      clearTimeout(timer);
+      output.close();
+      child.stdout.resume();
+      resolve(result);
+    };
+    const failed = () => {
+      if (torProc === child) {
+        torProc = null;
+        if (torPort) {
+          torPort = null;
+          proxyBlocked = true;
+          send('tor', { progress: 0, error: 'Tor stopped. Web requests are blocked.' });
+        }
+      }
+      finish({ error: 'The Nexio Tor client stopped before connecting.' });
+    };
+    const timer = setTimeout(() => {
+      stopTor();
+      finish({ error: 'Tor took too long to connect. Web requests are blocked.' });
+    }, 90000);
+    child.once('exit', failed);
+    child.once('error', failed);
+    output.on('line', line => {
+      // Trust only the listener and bootstrap reported by the child we launched.
+      const listener = /Opened Socks listener connection \(ready\) on 127\.0\.0\.1:(\d+)$/.exec(line);
+      if (listener) port = Number(listener[1]);
+      const bootstrap = /Bootstrapped (\d+)%.*?: (.*)$/.exec(line);
+      if (bootstrap) {
+        const progress = Number(bootstrap[1]);
+        send('tor', { progress, text: bootstrap[2] });
+        bootstrapped = progress === 100;
+      }
+      if (port && bootstrapped) {
+        torPort = port;
+        finish({ port, child });
+      }
+    });
   });
 }
-async function startTor() {
-  if (torProc && torReady) return { port: TOR_PORT, bundled: true };
-  const exe = bundledTor();
-  if (exe) {
-    if (!torProc && await portOpen(TOR_PORT)) return { port: TOR_PORT, bundled: true };
-    if (!torProc) {
-      const dataDir = path.join(app.getPath('userData'), 'tor-data');
-      fs.mkdirSync(dataDir, { recursive: true });
-      torReady = false;
-      const args = ['SocksPort', String(TOR_PORT), 'DataDirectory', dataDir, 'Log', 'notice stdout', 'ClientOnly', '1'];
-      const geo = path.join(path.dirname(exe), '..', 'data');
-      if (fs.existsSync(path.join(geo, 'geoip'))) args.push('GeoIPFile', path.join(geo, 'geoip'), 'GeoIPv6File', path.join(geo, 'geoip6'));
-      torProc = spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe) });
-      torProc.on('exit', () => { torProc = null; torReady = false; send('tor', { progress: 0, text: 'Tor stopped' }); });
-    }
-    return await new Promise(resolve => {
-      const timeout = setTimeout(() => resolve({ error: 'Tor took too long to connect. Try again.' }), 90000);
-      const onData = buf => {
-        const m = /Bootstrapped (\d+)%[^:]*:?\s*(.*)/.exec(buf.toString());
-        if (m) {
-          send('tor', { progress: +m[1], text: m[2].trim() });
-          if (+m[1] >= 100) { torReady = true; clearTimeout(timeout); torProc.stdout.off('data', onData); resolve({ port: TOR_PORT, bundled: true }); }
-        }
-      };
-      torProc.stdout.on('data', onData);
-      torProc.once('exit', code => { clearTimeout(timeout); resolve({ error: `Tor stopped unexpectedly (code ${code}).` }); });
-      torProc.once('error', e => { clearTimeout(timeout); resolve({ error: 'Could not start Tor: ' + e.message }); });
-    });
-  }
-  for (const p of [9150, 9050]) if (await portOpen(p)) return { port: p, bundled: false };
-  return { error: IS_LINUX ? 'Tor is not installed. Install it with your package manager (e.g. "sudo apt install tor") and try again.' : 'Tor is not available. Start Tor Browser and try again, or use a custom proxy.' };
+
+function stopTor() {
+  const child = torProc;
+  torProc = null;
+  torPort = null;
+  child?.kill();
 }
-function stopTor() { if (torProc) { try { torProc.kill(); } catch { } torProc = null; torReady = false; } }
 
 function configureProxy(cfg) {
   proxyBlocked = true;
@@ -588,23 +625,32 @@ function refreshAdblock() {
 
 async function applyProxy(cfg) {
   let conf = { mode: 'direct' };
+  let torChild;
   if (cfg && cfg.enabled) {
     let rules;
     if (cfg.mode === 'tor') {
       const r = await startTor();
       if (r.error) return { error: r.error };
+      torChild = r.child;
       rules = `socks5://127.0.0.1:${r.port}`;
     } else {
+      stopTor();
       if (!cfg.host || !cfg.port) return { error: 'Enter a proxy host and port first.' };
-      if (!/^[\w.-]+$/.test(cfg.host) || !/^\d{1,5}$/.test(String(cfg.port))) return { error: 'That proxy address does not look right.' };
+      if (!/^[\w.-]+$/.test(cfg.host) || !/^\d{1,5}$/.test(String(cfg.port)) || cfg.port < 1 || cfg.port > 65535) return { error: 'That proxy address does not look right.' };
       rules = `${['http', 'https', 'socks4', 'socks5'].includes(cfg.type) ? cfg.type : 'http'}://${cfg.host}:${cfg.port}`;
     }
-    conf = { proxyRules: rules, proxyBypassRules: cfg.bypass || '<local>' };
+    conf = {
+      mode: 'fixed_servers',
+      proxyRules: rules,
+      // Remove Chromium's implicit localhost and link-local bypasses.
+      proxyBypassRules: torChild ? '<-loopback>' : '<-loopback>;' + (cfg.bypass || '')
+    };
   } else stopTor();
   for (const s of [...PAGE_PARTITIONS.map(p => session.fromPartition(p)), session.defaultSession]) {
     await s.setProxy(conf);
-    try { await s.closeAllConnections(); } catch { }
+    await s.closeAllConnections();
   }
+  if (torChild && torProc !== torChild) return { error: 'Tor stopped. Web requests are blocked.' };
   return { ok: true, rules: conf.proxyRules || 'direct' };
 }
 
@@ -653,7 +699,6 @@ app.on('web-contents-created', (_e, wc) => {
     });
   });
   wc.on('dom-ready', () => injectIntoPage(wc));
-  wc.on('console-message', ev => onPageConsole(wc, ev));
   // Ctrl + mouse wheel zoom
   wc.on('zoom-changed', (_ev, dir) => sendTo(ownerOf(wc), 'zoom-wheel', { wcId: wc.id, dir }));
   wc.on('before-input-event', (ev, input) => {
@@ -672,8 +717,11 @@ const on = (ch, fn) => ipcMain.on(ch, (e, ...a) => { if (trusted(e)) fn(e, ...a)
 const STORE_KEYS = new Set(['settings', 'bookmarks', 'history', 'downloads', 'session', 'favs', 'pinned']);
 
 // password manager IPC (the vault itself stays in this process)
-const pwGuard = () => { if (!vault) throw new Error('not ready'); if (vault.locked()) throw new Error('locked'); };
-handle('pw:status', () => vault ? { available: vault.available(), hasPin: vault.hasPin(), locked: vault.locked(), count: vault.list().length, broken: vault.broken } : { available: false });
+function pwGuard() {
+  if (!vault?.available() || vault.broken) throw new Error('Secure password storage is unavailable');
+  if (vault.locked()) throw new Error('Unlock the password vault first');
+}
+handle('pw:status', () => vault ? { available: vault.available(), hasPin: vault.hasPin(), locked: vault.locked(), count: vault.available() && !vault.broken && !vault.locked() ? vault.list().length : 0, broken: vault.broken } : { available: false });
 handle('pw:list', () => { pwGuard(); return vault.list(); });
 handle('pw:reveal', (_e, id) => { pwGuard(); const it = vault.get(id); return it ? it.password : null; });
 handle('pw:copy', (_e, id, what) => { pwGuard(); const it = vault.get(id); if (!it) return false; copySecret(what === 'user' ? it.username : it.password); return true; });
@@ -681,7 +729,7 @@ handle('pw:add', (_e, origin, username, password) => { pwGuard(); if (!/^https?:
 handle('pw:edit', (_e, id, fields) => { pwGuard(); return vault.edit(id, fields || {}); });
 handle('pw:remove', (_e, id) => { pwGuard(); vault.remove(id); return true; });
 handle('pw:unlock', (_e, pin) => vault.unlock(pin));
-handle('pw:lock', () => { vault.lock(); return true; });
+handle('pw:lock', () => { vault.lock(); pendingSaves.clear(); return true; });
 handle('pw:set-pin', (_e, pin) => { pwGuard(); try { return { ok: vault.setPin(pin) }; } catch (e) { return { error: e.message }; } });
 handle('pw:generate', (_e, len, sym) => vault.generate(Math.max(8, Math.min(64, len | 0 || 18)), sym !== false));
 handle('pw:copy-text', (_e, text) => { copySecret(String(text || '')); return true; });
@@ -691,21 +739,28 @@ handle('pw:import', async () => {
   pwGuard();
   const r = await dialog.showOpenDialog(win, { title: 'Import passwords (CSV from Chrome, Edge, Firefox…)', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
+  pwGuard();
   try { return { count: vault.importCsv(fs.readFileSync(r.filePaths[0], 'utf8')) }; } catch (e) { return { error: e.message }; }
 });
 handle('pw:export', async () => {
   pwGuard();
   const r = await dialog.showSaveDialog(win, { defaultPath: 'nexio-passwords.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
   if (r.canceled || !r.filePath) return false;
-  fs.writeFileSync(r.filePath, vault.exportCsv());
+  pwGuard();
+  fs.writeFileSync(r.filePath, vault.exportCsv(), { mode: 0o600 });
   return true;
 });
 on('pw:answer', (e, id, action) => {
   const p = pendingSaves.get(id);
-  if (!p || vault.locked() || p.owner?.webContents !== e.sender) return;
+  if (!p || !vault.available() || vault.broken || vault.locked() ||
+      settings().passwordManager === false || p.owner?.webContents !== e.sender) return;
   pendingSaves.delete(id);
-  if (action === 'save') vault.upsert(p.origin, p.username, p.password);
-  else if (action === 'never') vault.addNever(p.origin);
+  try {
+    if (action === 'save') vault.upsert(p.origin, p.username, p.password);
+    else if (action === 'never') vault.addNever(p.origin);
+  } catch {
+    sendTo(p.owner, 'toast', { msg: 'Could not update the password vault', kind: 'err' });
+  }
 });
 
 // reader mode, QR codes, default browser, links/files Nexio was opened with
@@ -738,7 +793,7 @@ handle('file:open-pdfs', async e => {
     .map(file => pathToFileURL(file).href);
 });
 
-// search suggestions as you type (through the same session, so the VPN applies)
+// search suggestions as you type (through the same session, so the browser proxy applies)
 const SUGGEST = {
   google: q => `https://suggestqueries.google.com/complete/search?client=firefox&q=${q}`,
   youtube: q => `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${q}`,

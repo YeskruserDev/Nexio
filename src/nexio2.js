@@ -177,6 +177,10 @@ async function renderPasswords(el) {
     el.innerHTML = `<div class="page">${head}</div><div class="card pw-empty">${icon('alert')}<b>Secure storage isn’t available</b><p>${navigator.platform.startsWith('Win') ? 'Windows data protection could not be used.' : 'Install and unlock a keyring (GNOME Keyring or KWallet) so Nexio can encrypt your passwords.'} Nexio won’t store passwords without it.</p></div></div>`;
     return;
   }
+  if (st.broken) {
+    el.innerHTML = '<div class="card pw-empty"><b>Nexio could not open the password vault or its encrypted backup.</b><p>Keep both vault files and check that your OS account and keyring are available.</p></div>';
+    return;
+  }
   if (st.locked) {
     el.innerHTML = `<div class="page pw-lock-page"><div class="pw-lock"><div class="pw-lock-ic">${icon('lock')}</div><h2>Passwords are locked</h2><p>Enter your PIN to view them.</p>
       <form id="pw-unlock"><input class="inp pw-pin" id="pw-pin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN" autocomplete="off"><button class="btn primary">${icon('key')}Unlock</button></form><div class="pw-err" id="pw-err"></div></div></div>`;

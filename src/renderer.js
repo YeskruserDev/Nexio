@@ -148,7 +148,7 @@ const DEFAULT_SETTINGS = {
     { t: 'Roblox', u: 'https://www.roblox.com' }
   ],
   customCss: '/* Your own CSS — applied live to Nexio.\n   Example:\n.tab.active { border-color: var(--accent); }\n*/\n',
-  vpn: { enabled: false, mode: 'tor', type: 'socks5', host: '', port: '', bypass: '<local>' }
+  vpn: { enabled: false, mode: 'tor', type: 'socks5', host: '', port: '', bypass: '' }
 };
 
 const S = {
@@ -810,7 +810,7 @@ function updateStatus() {
   const v = S.settings.vpn;
   const sb = $('#sb-vpn');
   sb.classList.toggle('on', !!v.enabled);
-  $('span', sb).textContent = S.vpnBusy ? 'Proxy connecting…' : S.vpnError ? 'Proxy unavailable · web blocked' : v.enabled ? `VPN on · ${v.mode === 'tor' ? 'Tor' : 'Proxy'}${S.ip && S.ip.country ? ' · ' + S.ip.country : ''}` : 'VPN off';
+  $('span', sb).textContent = S.vpnBusy ? 'Proxy connecting…' : S.vpnError ? 'Proxy unavailable · web blocked' : v.enabled ? `Proxy on · ${v.mode === 'tor' ? 'Tor' : 'Proxy'}${S.ip && S.ip.country ? ' · ' + S.ip.country : ''}` : 'Proxy off';
   $('#btn-vpn').classList.toggle('on', !!v.enabled);
   $('#btn-vpn').classList.toggle('busy', S.vpnBusy);
 }
@@ -826,7 +826,7 @@ function renderError(t) {
     <h2>${offline ? "This site can't be reached" : 'Something went wrong'}</h2>
     <p>${esc(hostOf(e.url) || e.url)}</p>
     <code>${esc(e.desc || 'Unknown error')} (${esc(e.code)})</code>
-    ${/PROXY|TUNNEL|SOCKS/i.test(e.desc || '') && S.settings.vpn.enabled ? '<p style="margin-top:10px">Your VPN / proxy may be down. Try switching it off.</p>' : ''}
+    ${/PROXY|TUNNEL|SOCKS/i.test(e.desc || '') && S.settings.vpn.enabled ? '<p style="margin-top:10px">Your browser proxy may be down. Try switching it off.</p>' : ''}
     <div class="btns"><button class="btn primary" id="err-retry">${icon('reload')}Try again</button><button class="btn" id="err-home">${icon('home')}Home</button></div>
   </div>`;
   el.classList.add('show');
@@ -1029,7 +1029,7 @@ function downloadsPopover() {
   $('#dl-all', el).onclick = () => { closePop(); openPage('downloads'); };
 }
 
-/* ------------------------------------------------------------ VPN */
+/* ------------------------------------------------------------ Browser proxy */
 function vpnFormHtml() {
   const v = S.settings.vpn;
   const tor = v.mode === 'tor';
@@ -1043,15 +1043,15 @@ function vpnFormHtml() {
     <div class="torbar" id="torbar"><i></i></div>
     <div class="seg" id="vpn-seg"><span class="seg-pill"></span>
       <button data-m="tor" class="${tor ? 'on' : ''}">Tor network (free)</button>
-      <button data-m="custom" class="${!tor ? 'on' : ''}">Custom VPN / proxy</button>
+      <button data-m="custom" class="${!tor ? 'on' : ''}">Custom proxy</button>
     </div>
-    ${tor ? `<div class="vpn-note">Free, no account. Hides your IP by routing all tabs through the <b>Tor network</b>. ${S.torAvailable ? '<b>Built-in Tor is installed</b> — just flip the switch.' : 'Uses Tor Browser if it is open on your PC (or put <b>tor.exe</b> in Nexio\'s <b>tor</b> folder for a fully built-in one).'} Slower than a paid VPN.</div>`
+    ${tor ? `<div class="vpn-note">Routes browser web requests through Nexio’s Tor client. ${S.torAvailable ? 'Tor is installed.' : 'Install Tor from your package manager on Linux, or reinstall Nexio on Windows.'}</div>`
     : `<div class="vpn-form">
         <div class="full"><label>Protocol</label><select class="inp" data-v="type">${['http', 'https', 'socks4', 'socks5'].map(p => `<option ${v.type === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
         <div><label>Server / host</label><input class="inp" data-v="host" value="${esc(v.host)}" placeholder="e.g. 127.0.0.1 or proxy.example.com" spellcheck="false"></div>
         <div><label>Port</label><input class="inp" data-v="port" value="${esc(v.port)}" placeholder="1080" spellcheck="false"></div>
         <div class="full"><label>Bypass list</label><input class="inp" data-v="bypass" value="${esc(v.bypass)}" placeholder="<local>;*.example.com" spellcheck="false"></div>
-        <div class="full vpn-note" style="padding:0">Works with any HTTP/SOCKS proxy, or a VPN app that exposes a local proxy (e.g. ProtonVPN, Windscribe, Mullvad, WARP in proxy mode).</div>
+        <div class="full vpn-note" style="padding:0">Each bypass rule connects to matching destinations directly and exposes your network address to them. Leave this empty to proxy all matching web traffic.</div>
       </div>`}
     <div class="ipbox"><div class="ip" id="vpn-ip">${ipText()}</div><button class="btn sm" id="vpn-check">${icon('globe')}Check IP</button></div>`;
 }
@@ -1105,7 +1105,7 @@ async function setVpn(on, quiet) {
     toast(r.error, 'err', 5200);
   } else {
     v.enabled = on;
-    if (!quiet) toast(on ? 'VPN connected' : 'VPN disconnected', on ? 'ok' : '');
+    if (!quiet) toast(on ? 'Browser proxy enabled' : 'Browser proxy disabled', on ? 'ok' : '');
   }
   saveSettings();
   $('#torbar') && $('#torbar').classList.remove('show');
@@ -1241,7 +1241,7 @@ function incogHero() {
       <div class="ig-card"><b>${icon('check')}Not saved</b><span>Browsing history · Cookies · Site data · Form entries</span></div>
       <div class="ig-card warn"><b>${icon('info')}Still visible to</b><span>Websites you visit · Your network & internet provider</span></div>
     </div>
-    <button class="btn sm ig-vpn ${vpn ? 'on' : ''}" id="ig-vpn">${icon('shield')}${vpn ? 'VPN is on — your IP is hidden' : 'Hide your IP too — turn on the VPN'}</button>
+    <button class="btn sm ig-vpn ${vpn ? 'on' : ''}" id="ig-vpn">${icon('shield')}${vpn ? 'Browser proxy is on' : 'Turn on the browser proxy'}</button>
   </div>`;
 }
 
@@ -1301,7 +1301,7 @@ function paletteCommands() {
     c('Take screenshot', 'camera', 'Ctrl+Shift+S', takeScreenshot),
     c('Picture-in-picture video', 'pip', 'Ctrl+Shift+X', pictureInPicture),
     c('Zen mode', 'expand', 'F9', () => toggleZen()),
-    c(S.settings.vpn.enabled ? 'Turn VPN off' : 'Turn VPN on', 'shield', '', () => setVpn(!S.settings.vpn.enabled)),
+    c(S.settings.vpn.enabled ? 'Turn proxy off' : 'Turn proxy on', 'shield', '', () => setVpn(!S.settings.vpn.enabled)),
     c('Mute / unmute all tabs', 'mute', '', muteAll),
     c('Sleep background tabs', 'moon', '', () => tabs.forEach(sleepTab)),
     c('Find in page', 'search', 'Ctrl+F', openFind),
@@ -1646,7 +1646,7 @@ const SECTIONS = [
   ['newtab', 'newtab', 'New tab'],
   ['browsing', 'compass', 'Browsing'],
   ['performance', 'gauge', 'Performance'],
-  ['vpn', 'shield', 'VPN & proxy'],
+  ['vpn', 'shield', 'Browser proxy'],
   ['css', 'code', 'Custom CSS'],
   ['shortcuts', 'keyboard', 'Shortcuts'],
   ['data', 'database', 'Privacy & data'],
@@ -1701,7 +1701,7 @@ function renderSettings(el) {
       <section class="card" id="sec-layout"><h2>${icon('layout')}Layout</h2>
         ${optToggle('toolbarLabels', 'Button labels', 'Show text next to toolbar icons (Back, Forward, Reload…)')}
         ${optToggle('showBookmarksBar', 'Bookmarks bar', 'Ctrl+Shift+B')}
-        ${optToggle('showStatusBar', 'Status bar', 'Bottom bar with link preview, zoom, blocked ads and VPN')}
+        ${optToggle('showStatusBar', 'Status bar', 'Bottom bar with link preview, zoom, blocked ads and proxy status')}
         ${optToggle('compact', 'Compact mode', 'Tighter, smaller chrome')}
         ${optRange('tabWidth', 'Tab width', '', 110, 300, 5, 'px')}
         ${optToggle('closeWindowOnLastTab', 'Close window with last tab', 'Otherwise a fresh new tab opens')}
@@ -1728,7 +1728,7 @@ function renderSettings(el) {
         ${optToggle('tabPreviews', 'Tab hover previews', 'Show a live thumbnail when hovering a tab')}
         <div class="opt"><div class="ol"><b>Sleep all background tabs now</b><small>Instantly frees memory used by other tabs</small></div><div class="oc"><button class="btn sm" id="set-sleep-now">${icon('moon')}Sleep tabs</button></div></div>
       </section>
-      <section class="card" id="sec-vpn"><h2>${icon('shield')}VPN & proxy</h2><p class="d">Route every tab through Tor (free) or your own VPN/proxy server. Also available from the VPN button in the toolbar.</p>
+      <section class="card" id="sec-vpn"><h2>${icon('shield')}Browser proxy</h2><p class="d">Route browser web requests through Tor or a custom proxy. Other apps use their own network settings.</p>
         <div id="set-vpn-box" class="vpn" style="width:auto;padding:4px 0 16px">${vpnFormHtml()}</div>
       </section>
       <section class="card" id="sec-css"><h2>${icon('code')}Custom CSS</h2><p class="d">Restyle anything. Variables: <code>--bg --panel --panel2 --border --text --muted --accent --radius --font</code>. Classes: <code>.tab .tb-btn #omnibox #statusbar .tile …</code></p>
@@ -1957,6 +1957,14 @@ function wireChrome() {
     mx.title = st.maximized ? 'Restore' : 'Maximize';
   });
   api.on('tor', p => {
+    if (p.error) {
+      S.vpnError = p.error;
+      S.ip = null;
+      updateStatus();
+      if ($('#vpn-sub')) $('#vpn-sub').textContent = p.error;
+      toast(p.error, 'err');
+      return;
+    }
     const bar = $('#torbar');
     if (bar) { bar.classList.add('show'); $('i', bar).style.width = p.progress + '%'; }
     const sub = $('#vpn-sub');
