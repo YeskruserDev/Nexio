@@ -1,5 +1,5 @@
 [
-  ["setup-0-welcome", "void 0", 1800],
+  ["setup-0-welcome", "new Promise(r => { const n = Date.now(); const t = setInterval(() => { if (document.querySelector('#onb .onb-hero') || Date.now() - n > 20000) { clearInterval(t); r(); } }, 100); }).then(() => new Promise(r => setTimeout(r, 400)))", 1200],
   ["setup-1-look", "document.querySelector('#onb .onb-hero [data-next]').click(); void 0", 1400],
   ["setup-2-you", "document.querySelector('#onb .onb-foot [data-next]').click(); void 0", 1200],
   ["setup-3-import", "document.querySelector('#onb .onb-foot [data-next]').click(); void 0", 1200],
