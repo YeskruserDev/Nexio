@@ -234,7 +234,7 @@ function nxShortcutSheet() {
   const w = document.createElement('div');
   w.id = 'kb-sheet';
   w.innerHTML = `<div class="kb"><h3><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="Keyboard shortcuts illustration">${icon('keyboard')}</button>Keyboard shortcuts<span>Press Ctrl + / or Esc to close</span></h3><div class="kb-grid">${groups.map(([g, l], gi) => `<div class="kb-col" style="animation-delay:${dur(gi * 60)}ms"><b>${g}</b>${l.map(([k, d]) => `<div class="kb-row"><span>${d}</span><span>${k.split('+').map(x => `<kbd class="k">${esc(x)}</kbd>`).join('')}</span></div>`).join('')}</div>`).join('')}</div></div>`;
-  nxBindDevEgg($('.dev-egg-icon', w), 'source.gif', 'White cartoon cat with a puff of smoke');
+  nxBindDevEgg($('.dev-egg-icon', w), 'slop.png', 'Slop, a white cartoon cat, smoking');
   hydrateIcons(w);
   document.body.appendChild(w);
   w.addEventListener('mousedown', e => { if (e.target === w) w.remove(); });
