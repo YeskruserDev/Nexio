@@ -10,6 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const readline = require('node:readline');
 const { pathToFileURL } = require('url');
+const { urlsFromArgv } = require('./lib/open-arguments');
 const { spawn } = require('child_process');
 const { PLUGINS, settingsCss } = require('./lib/plugins');
 const { createAdblock } = require('./lib/adblock');
@@ -661,17 +662,6 @@ function openTab(url, opts = {}, wc = null) { sendTo(wc ? ownerOf(wc) : win, 'op
 function isPdfUrl(url) {
   try { return /\.pdf$/i.test(new URL(url).pathname); } catch { return false; }
 }
-/** Web links and local files (e.g. when Nexio is the default browser) passed on the command line. */
-function urlsFromArgv(argv) {
-  const out = [];
-  for (const a of argv || []) {
-    if (!a || a.startsWith('-')) continue;
-    if (/^https?:\/\//i.test(a)) out.push(a);
-    else if (/\.(html?|xhtml|pdf|svg|png|jpe?g|gif|webp|txt|json|xml|mp4|webm|mp3)$/i.test(a)) { try { if (fs.existsSync(a)) out.push(pathToFileURL(path.resolve(a)).href); } catch { } }
-  }
-  return out;
-}
-
 app.on('web-contents-created', (_e, wc) => {
   if (wc.getType() !== 'webview') return;
   const incog = () => wc.session === session.fromPartition(PART_INCOG);
@@ -777,10 +767,16 @@ handle('page:qr', async (_e, text) => {
 handle('app:default', () => ({ isDefault: app.isDefaultProtocolClient('https'), platform: process.platform }));
 handle('app:make-default', () => {
   if (IS_WIN) { app.setAsDefaultProtocolClient('http'); app.setAsDefaultProtocolClient('https'); return shell.openExternal('ms-settings:defaultapps?registeredAppUser=Nexio'); }
-  if (IS_LINUX) { try { spawn('xdg-settings', ['set', 'default-web-browser', 'nexio.desktop'], { stdio: 'ignore', detached: true }).unref(); } catch { } }
+  if (IS_LINUX) {
+    return new Promise(resolve => {
+      const child = spawn('xdg-settings', ['set', 'default-web-browser', 'nexio.desktop'], { stdio: 'ignore' });
+      child.once('error', () => resolve(false));
+      child.once('exit', code => resolve(code === 0));
+    });
+  }
   return true;
 });
-let pendingOpen = urlsFromArgv(process.argv.slice(1));
+let pendingOpen = urlsFromArgv(process.argv.slice(app.isPackaged ? 1 : 2));
 handle('app:take-open', () => { const l = pendingOpen; pendingOpen = []; return l; });
 handle('file:open-pdfs', async e => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
@@ -1260,11 +1256,16 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', (_e, argv) => {
-    if (!alive()) { createWindow(); return; } // never leave a launch with nothing on screen
+  app.on('second-instance', (_e, argv, cwd) => {
+    const urls = urlsFromArgv(argv.slice(app.isPackaged ? 1 : 2), cwd);
+    if (!alive() || win.webContents.isLoadingMainFrame()) {
+      pendingOpen.push(...urls);
+      if (!alive() && app.isReady()) createWindow();
+      return;
+    } // never leave a launch with nothing on screen
     if (win.isMinimized()) win.restore();
     win.show(); win.focus();
-    for (const url of urlsFromArgv(argv)) openTab(url);
+    for (const url of urls) openTab(url);
   });
 
   app.whenReady().then(async () => {
