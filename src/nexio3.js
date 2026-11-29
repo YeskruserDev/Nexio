@@ -158,16 +158,14 @@ function nxWhatsNew() {
   const w = document.createElement('div');
   w.className = 'modal-wrap wn-wrap';
   const items = [
+    ['camera', 'Screenshot editor', 'Ctrl+Shift+S now opens an editor: crop, draw, arrows, boxes, text, a highlighter and blur to hide private info. Then copy or save.'],
+    ['gesture', 'Mouse gestures', 'Hold right-click and draw: left = back, right = forward, down-right = close tab, up-down = reload.'],
+    ['boost', 'Volume booster & auto PiP', 'Turn any tab up to 300 % from the media button, and let videos pop out into a mini player when you switch tabs.'],
+    ['rocket', 'Instant startup', 'Tabs from last time now load only when you open them, so Nexio starts in a flash. Typing in the address bar also offers to switch to an open tab.'],
     ['palette', 'Every theme, reimagined', 'New palettes and a living new tab for each one: a city at night, a nebula, embers, code rain, the deep sea, desert dunes, cherry blossoms, a wireframe, pastel light and paper planes.'],
     ['code', 'A real code viewer', 'Ctrl+U now opens Nexio’s own source viewer: syntax colours, instant scrolling through huge files, search, pretty print, word wrap, clickable links and Save.'],
     ['glasses', 'Reading list', 'Click the glasses in the address bar to save a page for later. Unread pages show up under “Jump back in” on the new tab.'],
     ['keyhint', 'Link hints & unit converter', 'Alt+F puts a letter on every link so you can click with the keyboard. Type “10 km in miles” in the address bar to convert units.'],
-    ['wave', '4 new themes', 'Lagoon (tropical ocean), Plaza (soft white console), Deep Wave (flowing blue) and Pocket 8-bit, each with its own animated new tab.'],
-    ['tearoff', 'Multiple windows', 'Drag a tab out of the strip to give it its own window, drop it on another Nexio window to move it there, or press Ctrl+N.'],
-    ['target', 'Focus sessions', 'Ctrl+Shift+F starts a timer that blocks distracting sites until you’re done.'],
-    ['snooze', 'Snooze tabs', 'Right-click a tab → “Snooze tab…” and it comes back later, right when you need it.'],
-    ['pipette', 'Colour picker & more', 'Grab any colour on screen, get told when a page is already open, and a brand new setup wizard.'],
-    ['group', 'Tab groups', 'Right-click a tab → “Add to new group” (or Ctrl+Shift+G). Name it, colour it, click the chip to fold it away.'],
     ['sparkle', 'Smoother everything', 'Toasts that never pile up, sturdier menus, a full bug-hunt pass and lots of small fixes.']
   ];
   w.innerHTML = `<div class="modal wn"><div class="wn-head"><div class="onb-logo small">${logoSvg()}</div><div><h3>What’s new in Nexio ${esc(S.info.version || '')}</h3><small>Made by emilio p</small></div></div>

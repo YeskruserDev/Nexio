@@ -1,6 +1,6 @@
 [
-  ["onb", "document.querySelector('#onb .onb-hero [data-next]').click(); document.querySelector('[data-theme-pick=vice]').click(); document.querySelector('#onb .onb-foot [data-next]').click(); document.querySelector('#onb .onb-foot [data-next]').click()", 900],
-  ["onb2", "document.querySelector('#onb .onb-foot [data-next]').click(); document.querySelector('#onb .onb-foot [data-next]').click(); document.querySelector('#onb .onb-foot [data-next]').click()", 900],
+  ["onb", "document.querySelector('#onb .onb-hero [data-next]').click(); setTimeout(() => document.querySelector('[data-theme-pick=vice]').click(), 300)", 1200],
+  ["onb2", "document.querySelector('#onb .onb-foot [data-next]').click(); document.querySelector('#onb .onb-foot [data-next]').click(); document.querySelector('#onb .onb-foot [data-next]').click(); document.querySelector('#onb .onb-foot [data-next]').click(); document.querySelector('#onb .onb-foot [data-next]').click()", 900],
   ["onb-done", "document.querySelector('#onb [data-finish]').click()", 1200],
   ["web", "navigate(active, 'http://localhost:47123/article')", 2500],
   ["tabs", "createTab('http://localhost:47123/login'); createTab(); duplicateTab(tabs[0]); nxPin(tabs[0], true); cycleTab(1); cycleTab(-1)", 2500],

@@ -12,6 +12,8 @@
 
 **Browsing**
 - Tabs with drag-to-reorder, pinned tabs, tab sleeping, hover previews and a gliding tab indicator
+- **Screenshot editor** (`Ctrl+Shift+S`): crop, draw, arrows, text and blur, then copy or save
+- **Mouse gestures**, a per-tab **volume booster** (up to 300 %), automatic picture-in-picture and instant startup
 - **Code viewer** (`Ctrl+U`) with syntax colours, instant scrolling through huge files, search, pretty print, word wrap and clickable links
 - **Reading list**, keyboard **link hints** (`Alt+F`) and a unit converter in the address bar ("10 km in miles")
 - **Multiple windows** — drag a tab out of the strip to give it its own window, or drop it onto another Nexio window (`Ctrl+N` for a new one)
@@ -69,7 +71,7 @@ npm run dist:linux # build Linux AppImage + tar.gz  (run this on Linux)
 
 > **Windows tip:** if the build fails with a "could not open file" error, the folder path is too long for the installer tool. Move the project somewhere short, like `C:\Nexio`.
 
-Pushing a tag such as `v2.7.0` makes the GitHub Actions workflow in `.github/workflows/release.yml` build Windows and Linux and attach the installers to a GitHub Release automatically.
+Pushing a tag such as `v2.8.0` makes the GitHub Actions workflow in `.github/workflows/release.yml` build Windows and Linux and attach the installers to a GitHub Release automatically.
 
 ## Project layout
 

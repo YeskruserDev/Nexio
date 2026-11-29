@@ -2,7 +2,7 @@
 /* =====================================================================
    Nexio — main process
    ===================================================================== */
-const { app, BrowserWindow, ipcMain, session, clipboard, dialog, shell, webContents, Menu, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, session, clipboard, dialog, shell, webContents, Menu, safeStorage, screen, nativeImage } = require('electron');
 const crypto = require('crypto');
 const { createVault, contentScript } = require('./lib/passwords');
 const path = require('path');
@@ -862,6 +862,34 @@ handle('tab:screenshot', async (_e, id) => {
     return { file };
   } catch (e) { return { error: e.message }; }
 });
+
+// screenshot editor: grab the visible page as an image, then copy or save what the user drew on it
+handle('tab:capture', async (e, id) => {
+  try {
+    const wc = id ? webContents.fromId(id) : e.sender;
+    if (!wc || wc.isDestroyed() || (id && wc.getType() !== 'webview')) return { error: 'Nothing to capture' };
+    const img = await wc.capturePage();
+    if (img.isEmpty()) return { error: 'Nothing to capture' };
+    return { url: img.toDataURL(), size: img.getSize() };
+  } catch (err) { return { error: err.message }; }
+});
+const imgFromData = d => { if (typeof d !== 'string' || !d.startsWith('data:image/png;base64,')) throw new Error('Not an image'); return nativeImage.createFromDataURL(d); };
+handle('image:copy', (_e, dataUrl) => { clipboard.writeImage(imgFromData(dataUrl)); return true; });
+handle('image:save', async (e, dataUrl, ask) => {
+  const img = imgFromData(dataUrl);
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  const name = `Screenshot ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}.${p2(d.getMinutes())}.${p2(d.getSeconds())}.png`;
+  const dir = path.join(app.getPath('pictures'), APP_NAME);
+  let file = path.join(dir, name);
+  if (ask) {
+    const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender) || win, { defaultPath: file, filters: [{ name: 'PNG image', extensions: ['png'] }] });
+    if (r.canceled || !r.filePath) return null;
+    file = r.filePath;
+  } else fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, img.toPNG());
+  return { file };
+});
+handle('file:show', (_e, file) => { const dir = path.join(app.getPath('pictures'), APP_NAME); if (typeof file === 'string' && path.resolve(file).startsWith(dir)) shell.showItemInFolder(file); return true; });
 
 // right-click menu actions that need the page's own webContents
 handle('ctx', async (_e, action, wcId, data = {}) => {
