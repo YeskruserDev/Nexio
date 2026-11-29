@@ -44,7 +44,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -61,6 +61,10 @@ jobs:
           mkdir tor
           echo "Install Tor from your Linux distribution's package manager." > tor/README.txt
       - run: npm run dist:linux
+      - name: Install desktop test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgtk-3-0 libnss3 libgbm1
       - name: Smoke-test the tarball under X11
         run: |
           smoke="$(mktemp -d)"
@@ -93,14 +97,18 @@ jobs:
         env:
           RELEASE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
           RELEASE_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+          RELEASE_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           export GNUPGHOME
           GNUPGHOME="$(mktemp -d)"
           trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
           [[ "$RELEASE_FINGERPRINT" =~ ^[[:xdigit:]]{40}$ ]]
           printf '%s\n' "$RELEASE_KEY" | gpg --batch --import
-          sha256sum Nexio-Setup.exe Nexio-*.AppImage Nexio-*.tar.gz > SHA256SUMS
-          gpg --batch --local-user "$RELEASE_FINGERPRINT" --armor --detach-sign SHA256SUMS
+          version="${RELEASE_TAG#v}"
+          sha256sum Nexio-Setup.exe "Nexio-$version.AppImage" "Nexio-$version.tar.gz" > SHA256SUMS
+          printf '%s\n' "$RELEASE_PASSPHRASE" | gpg --batch --pinentry-mode loopback \
+            --passphrase-fd 0 --local-user "$RELEASE_FINGERPRINT" --armor --detach-sign SHA256SUMS
           gpg --batch --verify SHA256SUMS.asc SHA256SUMS
           sha256sum --check --strict SHA256SUMS
       - name: Publish verified artifacts
@@ -110,5 +118,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          version="${RELEASE_TAG#v}"
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes \
-            Nexio-Setup.exe Nexio-*.AppImage Nexio-*.tar.gz SHA256SUMS SHA256SUMS.asc
+            Nexio-Setup.exe "Nexio-$version.AppImage" "Nexio-$version.tar.gz" SHA256SUMS SHA256SUMS.asc
