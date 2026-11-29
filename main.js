@@ -1,0 +1,1162 @@
+'use strict';
+/* =====================================================================
+   Nexio — main process
+   ===================================================================== */
+const { app, BrowserWindow, ipcMain, session, clipboard, dialog, shell, webContents, Menu, safeStorage, screen } = require('electron');
+const crypto = require('crypto');
+const { createVault, contentScript } = require('./lib/passwords');
+const path = require('path');
+const fs = require('fs');
+const net = require('net');
+const { pathToFileURL } = require('url');
+const { spawn } = require('child_process');
+const { PLUGINS, settingsCss } = require('./lib/plugins');
+const { createAdblock } = require('./lib/adblock');
+const { createExtensions } = require('./lib/extensions');
+
+const APP_NAME = 'Nexio';
+const IS_WIN = process.platform === 'win32';
+const IS_LINUX = process.platform === 'linux';
+app.setName(APP_NAME);
+// dev/test runs use a throwaway profile so they never touch the real one
+if (process.env.EMI_PROFILE) { app.setPath('userData', process.env.EMI_PROFILE); app.setPath('downloads', path.join(process.env.EMI_PROFILE, 'downloads')); }
+app.setAppUserModelId('com.emi.broswer'); // same id as before, so the installer upgrades the old install in place
+app.enableSandbox();                       // every renderer runs sandboxed
+const DEBUG = !!process.env.EMI_DEBUG;
+const log = (...a) => { if (DEBUG) console.log(...a); };
+
+/* ------------------------------------------------------------------ */
+/*  Persistent store — atomic writes + automatic daily backups          */
+/* ------------------------------------------------------------------ */
+const DATA_FILE = () => path.join(app.getPath('userData'), 'emibroswer-data.json');
+const BACKUP_DIR = () => path.join(app.getPath('userData'), 'backups');
+let store = {};
+let saveTimer = null;
+
+function readJson(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+function listBackups() {
+  try {
+    return fs.readdirSync(BACKUP_DIR()).filter(f => /^data-.*\.json$/.test(f)).sort().reverse()
+      .map(f => { const st = fs.statSync(path.join(BACKUP_DIR(), f)); return { file: f, time: st.mtimeMs, size: st.size }; });
+  } catch { return []; }
+}
+function loadStore() {
+  try { store = readJson(DATA_FILE()) || {}; return; } catch (e) {
+    if (fs.existsSync(DATA_FILE())) log('data file unreadable, restoring backup', e.message);
+  }
+  // corrupted or missing: recover from the newest good backup instead of starting empty
+  for (const b of listBackups()) {
+    try { store = readJson(path.join(BACKUP_DIR(), b.file)); log('restored', b.file); return; } catch { }
+  }
+  store = {};
+}
+function writeAtomic(file, text) {
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file); // never leaves a half-written file behind
+}
+function saveStore(now) {
+  clearTimeout(saveTimer);
+  const write = () => { try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeAtomic(DATA_FILE(), JSON.stringify(store)); } catch (e) { console.error(e); } };
+  if (now) write(); else saveTimer = setTimeout(write, 400);
+}
+function backupNow(tag = '') {
+  try {
+    if (!fs.existsSync(DATA_FILE())) return null;
+    fs.mkdirSync(BACKUP_DIR(), { recursive: true });
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const name = `data-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}${tag ? '-' + tag : ''}.json`;
+    fs.copyFileSync(DATA_FILE(), path.join(BACKUP_DIR(), name));
+    for (const b of listBackups().slice(10)) fs.rmSync(path.join(BACKUP_DIR(), b.file), { force: true }); // keep 10
+    return name;
+  } catch (e) { log('backup failed', e.message); return null; }
+}
+const settings = () => store.settings || {};
+
+// Older names of this app: bring their profile (bookmarks, history, settings, sign-ins) along once.
+function migrateFromOldNames() {
+  if (process.env.EMI_SHOTS) return;
+  try {
+    if (fs.existsSync(DATA_FILE())) return;
+    for (const oldName of ['EBrowser', 'EMIBroswer']) {
+      const old = path.join(app.getPath('appData'), oldName);
+      if (!fs.existsSync(path.join(old, 'emibroswer-data.json'))) continue;
+      fs.mkdirSync(app.getPath('userData'), { recursive: true });
+      fs.cpSync(old, app.getPath('userData'), {
+        recursive: true, force: false, errorOnExist: false,
+        filter: src => !/(\\|\/)(Cache|Code Cache|GPUCache|DawnCache|DawnGraphiteCache|DawnWebGPUCache|Crashpad|tor-data|Singleton\w*)(\\|\/|$)/i.test(src) && !/(lockfile|LOCK)$/i.test(src)
+      });
+      return;
+    }
+  } catch (e) { console.error('migration failed', e); }
+}
+
+migrateFromOldNames();
+loadStore();
+backupNow();
+
+/* ------------------------------------------------------------------ */
+/*  Engine switches (must be set before the app is ready)              */
+/* ------------------------------------------------------------------ */
+const PERF = settings().perfMode || 'balanced';
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+if (PERF === 'extreme') {
+  app.commandLine.appendSwitch('renderer-process-limit', '4');          // far fewer processes = far less RAM
+  app.commandLine.appendSwitch('disable-smooth-scrolling');
+  app.commandLine.appendSwitch('disable-features', 'BackForwardCache,Prerender2');
+}
+
+/* ------------------------------------------------------------------ */
+/*  Constants                                                          */
+/* ------------------------------------------------------------------ */
+const PART_MAIN = 'persist:emi';
+const PART_INCOG = 'emi-incognito';
+const ENGINES = {
+  google: 'https://www.google.com/search?q=%s', duckduckgo: 'https://duckduckgo.com/?q=%s', bing: 'https://www.bing.com/search?q=%s',
+  brave: 'https://search.brave.com/search?q=%s', startpage: 'https://www.startpage.com/do/search?q=%s', ecosia: 'https://www.ecosia.org/search?q=%s',
+  youtube: 'https://www.youtube.com/results?search_query=%s'
+};
+const searchUrl = q => (ENGINES[settings().searchEngine] || ENGINES.google).replace('%s', encodeURIComponent(q));
+
+const SHORTCUTS = new Set([
+  'ctrl+t', 'ctrl+w', 'ctrl+shift+t', 'ctrl+shift+n', 'ctrl+l', 'ctrl+k', 'ctrl+r', 'f5', 'ctrl+shift+r',
+  'ctrl+tab', 'ctrl+shift+tab', 'ctrl+f', 'ctrl+h', 'ctrl+j', 'ctrl+d', 'ctrl+shift+b', 'ctrl+=',
+  'ctrl+shift+=', 'ctrl+-', 'ctrl+0', 'f11', 'f12', 'alt+left', 'alt+right', 'ctrl+p', 'ctrl+,',
+  'alt+home', 'ctrl+shift+delete', 'ctrl+u', 'ctrl+shift+i', 'ctrl+shift+p', 'ctrl+shift+s', 'f9', 'ctrl+shift+x', 'ctrl+shift+e', 'f7', 'ctrl+/',
+  'shift+escape', 'ctrl+shift+a', 'alt+r', 'ctrl+shift+g', 'ctrl+n', 'ctrl+shift+f', 'ctrl+shift+l', 'alt+f'
+]);
+function comboFromInput(i) {
+  const parts = [];
+  if (i.control || i.meta) parts.push('ctrl');
+  if (i.alt) parts.push('alt');
+  if (i.shift) parts.push('shift');
+  let k = i.key || '';
+  if (k === '+') k = '=';
+  if (k === '_') k = '-';
+  if (k === 'ArrowLeft') k = 'left';
+  if (k === 'ArrowRight') k = 'right';
+  parts.push(k.toLowerCase());
+  return parts.join('+');
+}
+
+/* ------------------------------------------------------------------ */
+/*  Window                                                             */
+/* ------------------------------------------------------------------ */
+let win = null;
+let allowClose = false;
+let closeRequested = false;
+let htmlFsPrev = null;
+const alive = () => win && !win.isDestroyed();
+// extra windows made by dragging a tab out ("tear-off"); `win` stays the primary one that owns the saved session
+const extraWins = new Set();
+const winInit = new Map(); // webContents id -> what a new window should open
+const shellWins = () => [win, ...extraWins].filter(w => w && !w.isDestroyed());
+const isShell = wc => shellWins().some(w => w.webContents === wc);
+const sendTo = (w, ch, ...a) => { if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
+/** The Nexio window that hosts a page (webview) — events about that page go only there. */
+const ownerOf = wc => { const host = wc && !wc.isDestroyed() && wc.hostWebContents; return shellWins().find(w => w.webContents === host) || (BrowserWindow.getFocusedWindow() && isShell(BrowserWindow.getFocusedWindow().webContents) ? BrowserWindow.getFocusedWindow() : win); };
+const send = (ch, ...a) => { for (const w of shellWins()) sendTo(w, ch, ...a); };
+const ICON = path.join(__dirname, 'build', 'icon.png');
+
+function finishClose() {
+  if (allowClose || !alive()) return;
+  allowClose = true;
+  let o = 1;
+  const t = setInterval(() => {
+    o -= 0.2;
+    if (!alive()) return clearInterval(t);
+    if (o <= 0) { clearInterval(t); win.close(); } else win.setOpacity(o);
+  }, 16);
+}
+
+/** Make absolutely sure nothing keeps running once the main window is gone. */
+function shutdown() {
+  for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch { } }
+  stopTor();
+  saveStore(true);
+  app.quit();
+  setTimeout(() => app.exit(0), 2500).unref();
+}
+
+function createWindow() {
+  allowClose = false; closeRequested = false;
+  const b = store.bounds || { width: 1400, height: 880 };
+  win = new BrowserWindow({
+    ...b,
+    minWidth: 760, minHeight: 480,
+    frame: false, show: false,
+    backgroundColor: (settings().colors && settings().colors.bg) || '#0b0b0c',
+    icon: ICON, title: APP_NAME,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      webviewTag: true, contextIsolation: true, nodeIntegration: false, sandbox: true,
+      spellcheck: PERF !== 'extreme', backgroundThrottling: true
+    }
+  });
+  if (store.maximized) win.maximize();
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.once('ready-to-show', () => win.show());
+  if (DEBUG) win.webContents.on('console-message', e => console.log('[renderer]', e.level, e.message, e.lineNumber));
+  if (process.env.EMI_SHOTS) runShots();
+
+  hardenShell(win);
+  const me = win;
+  me.on('close', e => {
+    if (me !== win) return; // a promoted window closes like any extra window
+    store.maximized = me.isMaximized();
+    if (!me.isMaximized() && !me.isFullScreen()) store.bounds = me.getBounds();
+    saveStore(true);
+    // with other windows still open, the primary just closes and the next one takes over
+    if (!allowClose && !process.env.EMI_SHOTS && !extraWins.size) {
+      e.preventDefault();
+      if (closeRequested) return;
+      closeRequested = true;
+      sendTo(me, 'app-closing');
+      setTimeout(() => finishClose(), 6000); // safety net
+    }
+  });
+  me.on('closed', () => onShellClosed(me));
+}
+
+/** Shared by every Nexio window: window-state events and the webview/navigation lockdown. */
+function hardenShell(w) {
+  const state = () => sendTo(w, 'win-state', { maximized: w.isMaximized(), fullscreen: w.isFullScreen() });
+  ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'].forEach(ev => w.on(ev, state));
+  w.webContents.on('did-finish-load', state); // so the maximize/restore icon is right from the start
+  w.webContents.on('will-attach-webview', (_e, wp, params) => {
+    delete wp.preload;
+    wp.nodeIntegration = false; wp.contextIsolation = true; wp.sandbox = true; wp.webSecurity = true;
+    // the shell may only create page webviews in our own two sessions
+    if (params.partition && ![PART_MAIN, PART_INCOG].includes(params.partition)) params.partition = PART_MAIN;
+  });
+  w.webContents.on('will-navigate', e => e.preventDefault());
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  if (DEBUG && w !== win) w.webContents.on('console-message', e => console.log('[window2]', e.level, e.message));
+}
+
+function onShellClosed(w) {
+  if (w === win) {
+    const next = [...extraWins].find(x => !x.isDestroyed());
+    if (next) { extraWins.delete(next); win = next; allowClose = false; closeRequested = false; return; }
+    win = null; shutdown();
+  } else extraWins.delete(w);
+}
+
+/** A new Nexio window, e.g. for a tab dragged out of the tab strip. */
+function createExtraWindow({ urls = [], incognito = false, x, y, width, height } = {}) {
+  const b = (alive() && win.getBounds()) || { width: 1200, height: 800 };
+  const w = new BrowserWindow({
+    width: width || Math.max(900, Math.round(b.width * .8)), height: height || Math.max(600, Math.round(b.height * .8)),
+    ...(Number.isFinite(x) && Number.isFinite(y) ? { x: Math.round(x), y: Math.round(y) } : {}),
+    minWidth: 760, minHeight: 480, frame: false, show: false,
+    backgroundColor: (settings().colors && settings().colors.bg) || '#0b0b0c', icon: ICON, title: APP_NAME,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      webviewTag: true, contextIsolation: true, nodeIntegration: false, sandbox: true,
+      spellcheck: PERF !== 'extreme', backgroundThrottling: true
+    }
+  });
+  extraWins.add(w);
+  winInit.set(w.webContents.id, { urls: urls.filter(u => typeof u === 'string' && /^(https?:|emi:|file:)/.test(u)).slice(0, 50), incognito: !!incognito });
+  hardenShell(w);
+  w.loadFile(path.join(__dirname, 'src', 'index.html'));
+  w.once('ready-to-show', () => { w.show(); w.focus(); });
+  w.on('closed', () => onShellClosed(w));
+  return w;
+}
+
+function runShots() {
+  const dir = process.env.EMI_SHOTS;
+  const steps = JSON.parse(process.env.EMI_STEPS || '[]');
+  if (process.env.EMI_SIZE) { const [w, h] = process.env.EMI_SIZE.split('x').map(Number); win.unmaximize(); win.setSize(w, h); }
+  win.webContents.once('did-finish-load', async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    await wait(+process.env.EMI_SHOT_DELAY || 2600);
+    for (const [name, js, ms] of steps) {
+      try { if (js) await win.webContents.executeJavaScript(js); } catch (e) { console.log('step error', name, e.message); }
+      await wait(ms || 1200);
+      const img = await win.webContents.capturePage();
+      fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG());
+      console.log('shot', name);
+    }
+    app.quit();
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/*  Ad blocking, HTTPS-only, plugins                                   */
+/* ------------------------------------------------------------------ */
+const adblock = createAdblock({ cacheFile: path.join(app.getPath('userData'), 'adblock-engine.bin'), log });
+let blockedCount = 0, blockedTimer = null;
+const httpAllowed = new Set(); // hosts the user chose to open over plain http
+const isLocalHost = h => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(h) || /\.(local|lan|internal|test|localhost)$/.test(h);
+const adblockOn = srcUrl => {
+  const s = settings();
+  if (s.adblock === false) return false;
+  try { const h = new URL(srcUrl).hostname.replace(/^www\./, ''); return !(s.adblockAllow || []).includes(h); } catch { return true; }
+};
+
+const FIREFOX_UA = IS_LINUX
+  ? 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0'
+  : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0';
+function isGoogleLogin(u) {
+  try { const h = new URL(u).hostname; return h === 'accounts.google.com' || h === 'accounts.youtube.com'; } catch { return false; }
+}
+const cleanUA = ua => ua.replace(/\sElectron\/\S+/i, '').replace(/\s(emibroswer|EBrowser|Nexio)\/\S+/ig, '');
+
+/* ------------------------------------------------------------------ */
+/*  Password manager                                                   */
+/* ------------------------------------------------------------------ */
+let vault = null;
+const PW_TOKEN = '⁣nx' + crypto.randomBytes(8).toString('hex') + ':'; // per-run secret prefix
+let pwSeq = 0;
+const pendingSaves = new Map();
+let clipTimer = null;
+function copySecret(text) {
+  clipboard.writeText(text);
+  clearTimeout(clipTimer);
+  clipTimer = setTimeout(() => { if (clipboard.readText() === text) clipboard.clear(); }, 30000); // auto-clear after 30 s
+}
+function onPageConsole(wc, ev) {
+  const msg = ev && typeof ev === 'object' ? ev.message : '';
+  if (!vault || typeof msg !== 'string' || !msg.startsWith(PW_TOKEN)) return;
+  let d; try { d = JSON.parse(msg.slice(PW_TOKEN.length)); } catch { return; }
+  let origin; try { origin = new URL(wc.getURL()).origin; } catch { return; }
+  const incog = wc.session === session.fromPartition(PART_INCOG);
+  if (d.type === 'save' && !incog && typeof d.password === 'string' && d.password.length >= 3 && d.password.length < 500) {
+    const username = String(d.username || '').slice(0, 300);
+    if (vault.isNever(origin) || vault.same(origin, username, d.password)) return;
+    for (const [k, p] of pendingSaves) if (p.origin === origin && p.username === username) pendingSaves.delete(k);
+    const id = ++pwSeq;
+    pendingSaves.set(id, { origin, username, password: d.password });
+    setTimeout(() => pendingSaves.delete(id), 5 * 60000);
+    sendTo(ownerOf(wc), 'pw-save', { id, origin, username, update: vault.exists(origin, username) });
+  } else if (d.type === 'fill') {
+    const it = vault.get(String(d.id));
+    if (!it || it.origin !== origin) return; // a site only ever receives its own passwords
+    vault.markUsed(it.id);
+    wc.executeJavaScriptInIsolatedWorld(1999, [{ code: `window.__nxFill && window.__nxFill(${JSON.stringify(it.username)}, ${JSON.stringify(it.password)})` }]).catch(() => { });
+  } else if (d.type === 'gen') {
+    const pw = vault.generate(18, true);
+    wc.executeJavaScriptInIsolatedWorld(1999, [{ code: `window.__nxFillNew && window.__nxFillNew(${JSON.stringify(pw)})` }]).catch(() => { });
+    sendTo(ownerOf(wc), 'toast', { msg: 'Strong password filled in — Nexio will offer to save it', kind: 'ok' });
+  }
+}
+
+function pluginOn(p) { const m = settings().plugins || {}; return p.id in m ? !!m[p.id] : !!p.defaultOn; }
+
+async function injectIntoPage(wc) {
+  if (wc.isDestroyed()) return;
+  const url = wc.getURL();
+  if (!/^https?:/i.test(url)) return;
+  const s = settings();
+  let css = settingsCss(s);
+  const scripts = [];
+  for (const p of PLUGINS) {
+    if (!pluginOn(p) || !p.match(url)) continue;
+    if (p.css) css += p.css(url, s) || '';
+    if (p.js) scripts.push(p.js(url, s));
+  }
+  // password manager: autofill dropdown + "save password?" detection
+  if (vault && s.passwordManager !== false && vault.available()) {
+    const origin = new URL(url).origin;
+    const incog = wc.session === session.fromPartition(PART_INCOG);
+    const accounts = vault.forOrigin(origin).map(i => ({ id: i.id, u: i.username }));
+    scripts.push(contentScript(PW_TOKEN, accounts, !incog && !vault.isNever(origin)));
+  }
+  if (adblockOn(url)) {
+    const c = adblock.cosmetics(url);
+    if (c) css += c.styles; // element-hiding only; the list's scriptlets target a different JS world and can break pages
+  }
+  try { if (css) await wc.insertCSS(css, { cssOrigin: 'user' }); } catch { }
+  for (const code of scripts) { try { await wc.executeJavaScriptInIsolatedWorld(1999, [{ code }]); } catch { } }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Sessions                                                           */
+/* ------------------------------------------------------------------ */
+const PERM_LABEL = {
+  media: 'use your camera and microphone', geolocation: 'know your location', notifications: 'show notifications',
+  midi: 'use MIDI devices', midiSysex: 'use MIDI devices', 'clipboard-read': 'read your clipboard', openExternal: 'open an app on your PC',
+  hid: 'use HID devices', serial: 'use serial ports', usb: 'use USB devices', 'idle-detection': 'know when you are idle',
+  'display-capture': 'share your screen', 'storage-access': 'use cookies on other sites', 'top-level-storage-access': 'use cookies on other sites'
+};
+// sensible defaults so sites stop nagging: things nobody wants are blocked silently
+const PERM_DEFAULTS = { media: 'ask', geolocation: 'block', notifications: 'block', 'clipboard-read': 'allow', midi: 'block', midiSysex: 'block', openExternal: 'ask', 'display-capture': 'ask', 'storage-access': 'allow', 'top-level-storage-access': 'allow', other: 'ask' };
+const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock', 'window-management', 'speaker-selection']);
+let permSeq = 0;
+const pendingPerms = new Map();
+const permPolicy = p => { const pol = settings().permissions || {}; return pol[p] || PERM_DEFAULTS[p] || pol.other || PERM_DEFAULTS.other; };
+
+function setupSession(ses, incognito) {
+  ses.setUserAgent(cleanUA(ses.getUserAgent()));
+  try { ses.setSpellCheckerEnabled(PERF !== 'extreme'); } catch { }
+
+  ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (d, cb) => {
+    // HTTPS-only: quietly upgrade plain-http page loads
+    if (d.resourceType === 'mainFrame' && settings().httpsOnly !== false && d.url.startsWith('http://')) {
+      try {
+        const u = new URL(d.url);
+        if (!isLocalHost(u.hostname) && !httpAllowed.has(u.hostname)) { u.protocol = 'https:'; return cb({ redirectURL: u.href }); }
+      } catch { }
+    }
+    const src = (d.frame && d.frame.url) || d.referrer || '';
+    if (d.resourceType !== 'mainFrame' && adblockOn(src || d.url)) {
+      const r = adblock.check(d);
+      if (r) {
+        blockedCount++;
+        if (!blockedTimer) blockedTimer = setTimeout(() => { blockedTimer = null; send('adblock', blockedCount); }, 500);
+        return cb(r);
+      }
+    }
+    cb({});
+  });
+
+  ses.webRequest.onBeforeSendHeaders((d, cb) => {
+    const h = d.requestHeaders;
+    if (settings().dnt !== false) { h.DNT = '1'; h['Sec-GPC'] = '1'; }
+    if (isGoogleLogin(d.url)) {
+      h['User-Agent'] = FIREFOX_UA;
+      for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
+    }
+    cb({ requestHeaders: h });
+  });
+
+  ses.on('will-download', onDownload);
+
+  ses.setPermissionRequestHandler((wc, permission, cb, details) => {
+    if (SAFE_PERMS.has(permission)) return cb(true);
+    let origin = 'This site';
+    try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch { }
+    const key = origin + '|' + permission;
+    store.perms = store.perms || {};
+    if (!incognito && key in store.perms) return cb(store.perms[key]);
+    const pol = permPolicy(permission);
+    if (pol === 'allow') return cb(true);
+    if (pol === 'block') return cb(false);
+    // ask — with Nexio's own themed prompt instead of a Windows dialog
+    const id = ++permSeq;
+    const timer = setTimeout(() => { if (pendingPerms.has(id)) { pendingPerms.delete(id); cb(false); } }, 60000);
+    pendingPerms.set(id, { cb, key, incognito, timer });
+    sendTo(ownerOf(wc), 'perm-request', {
+      id, origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
+      media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id
+    });
+  });
+  ses.setPermissionCheckHandler((wc, permission, origin) => {
+    if (SAFE_PERMS.has(permission)) return true;
+    const key = origin + '|' + permission;
+    if (store.perms && key in store.perms) return store.perms[key];
+    return permPolicy(permission) === 'allow';
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/*  Downloads                                                          */
+/* ------------------------------------------------------------------ */
+let dlSeq = 0;
+const downloads = new Map();
+const RISKY = /\.(exe|msi|bat|cmd|com|scr|ps1|vbs|vbe|js|jse|wsf|jar|hta|lnk|reg|dll|appimage|sh|run|deb|rpm)$/i;
+function uniquePath(p) {
+  if (!fs.existsSync(p)) return p;
+  const ext = path.extname(p), base = p.slice(0, p.length - ext.length);
+  for (let i = 1; i < 10000; i++) { const c = `${base} (${i})${ext}`; if (!fs.existsSync(c)) return c; }
+  return p;
+}
+function onDownload(_e, item) {
+  const id = ++dlSeq;
+  downloads.set(id, item);
+  if (!settings().askDownload) item.setSavePath(uniquePath(path.join(app.getPath('downloads'), item.getFilename())));
+  const started = Date.now();
+  const info = state => ({
+    id, state, started, risky: RISKY.test(item.getFilename()),
+    name: path.basename(item.getSavePath() || item.getFilename()),
+    url: item.getURL(), path: item.getSavePath(),
+    received: item.getReceivedBytes(), total: item.getTotalBytes(), paused: item.isPaused()
+  });
+  send('download', info('progressing'));
+  item.on('updated', (_ev, st) => send('download', info(st === 'interrupted' ? 'interrupted' : 'progressing')));
+  item.once('done', (_ev, st) => send('download', { ...info(st), done: true }));
+}
+
+/* ------------------------------------------------------------------ */
+/*  Tor (free VPN-style routing)                                       */
+/* ------------------------------------------------------------------ */
+let torProc = null, torReady = false;
+const TOR_PORT = 9055;
+function bundledTor() {
+  const exe = IS_WIN ? 'tor.exe' : 'tor';
+  const c = [
+    path.join(process.resourcesPath || '', 'tor', exe), path.join(process.resourcesPath || '', 'tor', 'tor', exe),
+    path.join(__dirname, 'tor', exe), path.join(__dirname, 'tor', 'tor', exe)
+  ];
+  if (IS_LINUX) c.push('/usr/bin/tor', '/usr/local/bin/tor', '/usr/sbin/tor'); // use the system Tor package on Linux
+  return c.find(p => { try { return fs.existsSync(p); } catch { return false; } });
+}
+function portOpen(port) {
+  return new Promise(res => {
+    const s = net.connect({ host: '127.0.0.1', port });
+    const done = v => { s.destroy(); res(v); };
+    s.setTimeout(700, () => done(false));
+    s.once('connect', () => done(true));
+    s.once('error', () => done(false));
+  });
+}
+async function startTor() {
+  if (torProc && torReady) return { port: TOR_PORT, bundled: true };
+  const exe = bundledTor();
+  if (exe) {
+    if (!torProc && await portOpen(TOR_PORT)) return { port: TOR_PORT, bundled: true };
+    if (!torProc) {
+      const dataDir = path.join(app.getPath('userData'), 'tor-data');
+      fs.mkdirSync(dataDir, { recursive: true });
+      torReady = false;
+      const args = ['SocksPort', String(TOR_PORT), 'DataDirectory', dataDir, 'Log', 'notice stdout', 'ClientOnly', '1'];
+      const geo = path.join(path.dirname(exe), '..', 'data');
+      if (fs.existsSync(path.join(geo, 'geoip'))) args.push('GeoIPFile', path.join(geo, 'geoip'), 'GeoIPv6File', path.join(geo, 'geoip6'));
+      torProc = spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe) });
+      torProc.on('exit', () => { torProc = null; torReady = false; send('tor', { progress: 0, text: 'Tor stopped' }); });
+    }
+    return await new Promise(resolve => {
+      const timeout = setTimeout(() => resolve({ error: 'Tor took too long to connect. Try again.' }), 90000);
+      const onData = buf => {
+        const m = /Bootstrapped (\d+)%[^:]*:?\s*(.*)/.exec(buf.toString());
+        if (m) {
+          send('tor', { progress: +m[1], text: m[2].trim() });
+          if (+m[1] >= 100) { torReady = true; clearTimeout(timeout); torProc.stdout.off('data', onData); resolve({ port: TOR_PORT, bundled: true }); }
+        }
+      };
+      torProc.stdout.on('data', onData);
+      torProc.once('exit', code => { clearTimeout(timeout); resolve({ error: `Tor stopped unexpectedly (code ${code}).` }); });
+      torProc.once('error', e => { clearTimeout(timeout); resolve({ error: 'Could not start Tor: ' + e.message }); });
+    });
+  }
+  for (const p of [9150, 9050]) if (await portOpen(p)) return { port: p, bundled: false };
+  return { error: IS_LINUX ? 'Tor is not installed. Install it with your package manager (e.g. "sudo apt install tor") and try again.' : 'Tor is not available. Start Tor Browser and try again, or use a custom proxy.' };
+}
+function stopTor() { if (torProc) { try { torProc.kill(); } catch { } torProc = null; torReady = false; } }
+
+async function applyProxy(cfg) {
+  let conf = { mode: 'direct' };
+  if (cfg && cfg.enabled) {
+    let rules;
+    if (cfg.mode === 'tor') {
+      const r = await startTor();
+      if (r.error) return { error: r.error };
+      rules = `socks5://127.0.0.1:${r.port}`;
+    } else {
+      if (!cfg.host || !cfg.port) return { error: 'Enter a proxy host and port first.' };
+      if (!/^[\w.-]+$/.test(cfg.host) || !/^\d{1,5}$/.test(String(cfg.port))) return { error: 'That proxy address does not look right.' };
+      rules = `${['http', 'https', 'socks4', 'socks5'].includes(cfg.type) ? cfg.type : 'http'}://${cfg.host}:${cfg.port}`;
+    }
+    conf = { proxyRules: rules, proxyBypassRules: cfg.bypass || '<local>' };
+  } else stopTor();
+  for (const p of [PART_MAIN, PART_INCOG]) {
+    const s = session.fromPartition(p);
+    await s.setProxy(conf);
+    try { await s.closeAllConnections(); } catch { }
+  }
+  return { ok: true, rules: conf.proxyRules || 'direct' };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Page webviews                                                      */
+/* ------------------------------------------------------------------ */
+function openTab(url, opts = {}, wc = null) { sendTo(wc ? ownerOf(wc) : win, 'open-tab', { url, ...opts }); }
+/** Web links and local files (e.g. when Nexio is the default browser) passed on the command line. */
+function urlsFromArgv(argv) {
+  const out = [];
+  for (const a of argv || []) {
+    if (!a || a.startsWith('-')) continue;
+    if (/^https?:\/\//i.test(a)) out.push(a);
+    else if (/\.(html?|xhtml|pdf|svg|png|jpe?g|gif|webp|txt|json|xml|mp4|webm|mp3)$/i.test(a)) { try { if (fs.existsSync(a)) out.push(pathToFileURL(path.resolve(a)).href); } catch { } }
+  }
+  return out;
+}
+
+app.on('web-contents-created', (_e, wc) => {
+  if (wc.getType() !== 'webview') return;
+  const incog = () => wc.session === session.fromPartition(PART_INCOG);
+  wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (!/^(https?|about|blob|data):/i.test(url)) return { action: 'deny' };
+    if (disposition === 'new-window') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 560, height: 720, autoHideMenuBar: true, backgroundColor: '#111114', icon: ICON,
+          webPreferences: { session: wc.session, contextIsolation: true, nodeIntegration: false, sandbox: true }
+        }
+      };
+    }
+    openTab(url, { background: disposition === 'background-tab', incognito: incog() }, wc);
+    return { action: 'deny' };
+  });
+  // themed right-click menu: hand the details to the shell, which draws it
+  wc.on('context-menu', (_ev, p) => {
+    sendTo(ownerOf(wc), 'ctx', {
+      wcId: wc.id, x: p.x, y: p.y, linkURL: p.linkURL, linkText: p.linkText, srcURL: p.srcURL, mediaType: p.mediaType,
+      isEditable: p.isEditable, editFlags: p.editFlags, selectionText: p.selectionText, misspelledWord: p.misspelledWord,
+      suggestions: (p.dictionarySuggestions || []).slice(0, 4), pageURL: wc.getURL(), incognito: incog(),
+      canBack: wc.navigationHistory.canGoBack(), canFwd: wc.navigationHistory.canGoForward()
+    });
+  });
+  const baseUA = wc.getUserAgent();
+  wc.on('did-start-navigation', d => {
+    if (!d.isMainFrame) return;
+    const want = isGoogleLogin(d.url) ? FIREFOX_UA : baseUA;
+    if (wc.getUserAgent() !== want) wc.setUserAgent(want);
+  });
+  wc.on('dom-ready', () => injectIntoPage(wc));
+  wc.on('console-message', ev => onPageConsole(wc, ev));
+  // Ctrl + mouse wheel zoom
+  wc.on('zoom-changed', (_ev, dir) => sendTo(ownerOf(wc), 'zoom-wheel', { wcId: wc.id, dir }));
+  wc.on('before-input-event', (ev, input) => {
+    if (input.type !== 'keyDown') return;
+    const c = comboFromInput(input);
+    if (SHORTCUTS.has(c) || /^ctrl\+[1-9]$/.test(c)) { ev.preventDefault(); sendTo(ownerOf(wc), 'shortcut', c); }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  IPC — only the Nexio window itself may talk to the main process    */
+/* ------------------------------------------------------------------ */
+const trusted = e => isShell(e.sender) && (e.senderFrame ? e.senderFrame.url.startsWith('file:') : true);
+const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!trusted(e)) throw new Error('blocked'); return fn(e, ...a); });
+const on = (ch, fn) => ipcMain.on(ch, (e, ...a) => { if (trusted(e)) fn(e, ...a); });
+const STORE_KEYS = new Set(['settings', 'bookmarks', 'history', 'downloads', 'session', 'favs', 'pinned']);
+
+// password manager IPC (the vault itself stays in this process)
+const pwGuard = () => { if (!vault) throw new Error('not ready'); if (vault.locked()) throw new Error('locked'); };
+handle('pw:status', () => vault ? { available: vault.available(), hasPin: vault.hasPin(), locked: vault.locked(), count: vault.list().length, broken: vault.broken } : { available: false });
+handle('pw:list', () => { pwGuard(); return vault.list(); });
+handle('pw:reveal', (_e, id) => { pwGuard(); const it = vault.get(id); return it ? it.password : null; });
+handle('pw:copy', (_e, id, what) => { pwGuard(); const it = vault.get(id); if (!it) return false; copySecret(what === 'user' ? it.username : it.password); return true; });
+handle('pw:add', (_e, origin, username, password) => { pwGuard(); if (!/^https?:\/\//.test(origin) || !password) throw new Error('Enter a website and a password'); return vault.upsert(origin, username, password); });
+handle('pw:edit', (_e, id, fields) => { pwGuard(); return vault.edit(id, fields || {}); });
+handle('pw:remove', (_e, id) => { pwGuard(); vault.remove(id); return true; });
+handle('pw:unlock', (_e, pin) => vault.unlock(pin));
+handle('pw:lock', () => { vault.lock(); return true; });
+handle('pw:set-pin', (_e, pin) => { pwGuard(); try { return { ok: vault.setPin(pin) }; } catch (e) { return { error: e.message }; } });
+handle('pw:generate', (_e, len, sym) => vault.generate(Math.max(8, Math.min(64, len | 0 || 18)), sym !== false));
+handle('pw:copy-text', (_e, text) => { copySecret(String(text || '')); return true; });
+handle('pw:never', () => { pwGuard(); return vault.neverList(); });
+handle('pw:never-remove', (_e, o) => { pwGuard(); vault.removeNever(o); return true; });
+handle('pw:import', async () => {
+  pwGuard();
+  const r = await dialog.showOpenDialog(win, { title: 'Import passwords (CSV from Chrome, Edge, Firefox…)', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  try { return { count: vault.importCsv(fs.readFileSync(r.filePaths[0], 'utf8')) }; } catch (e) { return { error: e.message }; }
+});
+handle('pw:export', async () => {
+  pwGuard();
+  const r = await dialog.showSaveDialog(win, { defaultPath: 'nexio-passwords.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
+  if (r.canceled || !r.filePath) return false;
+  fs.writeFileSync(r.filePath, vault.exportCsv());
+  return true;
+});
+on('pw:answer', (_e, id, action) => {
+  const p = pendingSaves.get(id);
+  if (!p) return;
+  pendingSaves.delete(id);
+  if (action === 'save') vault.upsert(p.origin, p.username, p.password);
+  else if (action === 'never') vault.addNever(p.origin);
+});
+
+// reader mode, QR codes, default browser, links/files Nexio was opened with
+const { READER } = require('./lib/reader');
+handle('page:reader', async (_e, wcId) => {
+  const wc = webContents.fromId(wcId);
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return 'none';
+  try { const r = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: READER }]); return r; } catch { return 'none'; }
+});
+handle('page:qr', async (_e, text) => {
+  if (typeof text !== 'string' || text.length > 2000) return null;
+  return require('qrcode').toDataURL(text, { margin: 1, width: 280, errorCorrectionLevel: 'M', color: { dark: '#0b0b0c', light: '#ffffff' } });
+});
+handle('app:default', () => ({ isDefault: app.isDefaultProtocolClient('https'), platform: process.platform }));
+handle('app:make-default', () => {
+  if (IS_WIN) { app.setAsDefaultProtocolClient('http'); app.setAsDefaultProtocolClient('https'); return shell.openExternal('ms-settings:defaultapps?registeredAppUser=Nexio'); }
+  if (IS_LINUX) { try { spawn('xdg-settings', ['set', 'default-web-browser', 'nexio.desktop'], { stdio: 'ignore', detached: true }).unref(); } catch { } }
+  return true;
+});
+let pendingOpen = urlsFromArgv(process.argv.slice(1));
+handle('app:take-open', () => { const l = pendingOpen; pendingOpen = []; return l; });
+
+// search suggestions as you type (through the same session, so the VPN applies)
+const SUGGEST = {
+  google: q => `https://suggestqueries.google.com/complete/search?client=firefox&q=${q}`,
+  youtube: q => `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${q}`,
+  bing: q => `https://api.bing.com/osjson.aspx?query=${q}`,
+  brave: q => `https://search.brave.com/api/suggest?q=${q}`,
+  duckduckgo: q => `https://duckduckgo.com/ac/?type=list&q=${q}`,
+  ecosia: q => `https://ac.ecosia.org/autocomplete?type=list&q=${q}`,
+  startpage: q => `https://duckduckgo.com/ac/?type=list&q=${q}`
+};
+handle('net:suggest', async (_e, q, incognito) => {
+  if (typeof q !== 'string' || !q.trim() || q.length > 200) return [];
+  const mk = SUGGEST[settings().searchEngine] || SUGGEST.google;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 1500);
+  try {
+    const r = await session.fromPartition(incognito ? PART_INCOG : PART_MAIN).fetch(mk(encodeURIComponent(q.trim())), { signal: ctl.signal, cache: 'no-store' });
+    const j = JSON.parse(await r.text());
+    return (Array.isArray(j) && Array.isArray(j[1]) ? j[1] : []).filter(x => typeof x === 'string').slice(0, 6);
+  } catch { return []; } finally { clearTimeout(t); }
+});
+
+handle('store:get', () => {
+  const { perms, googleAccount, extensions, bounds, maximized, ...rest } = store;
+  return { ...rest, googleAccount };
+});
+on('store:set', (e, key, value) => {
+  if (!STORE_KEYS.has(key)) return;
+  if ((key === 'session' || key === 'pinned') && !(alive() && e.sender === win.webContents)) return; // the primary window owns these
+  store[key] = value; saveStore();
+  if (key !== 'session' && key !== 'pinned') for (const w of shellWins()) if (w.webContents !== e.sender) sendTo(w, 'store-sync', { key, value });
+});
+
+// tab tear-off: open pages in a brand new window (at the mouse, when dragged out)
+handle('win:new', (_e, opts = {}) => { createExtraWindow({ urls: Array.isArray(opts.urls) ? opts.urls : [], incognito: !!opts.incognito, x: opts.x, y: opts.y }); return true; });
+handle('win:init', e => { const d = winInit.get(e.sender.id) || null; winInit.delete(e.sender.id); return { secondary: !(alive() && e.sender === win.webContents), ...(d || {}) }; });
+handle('win:list', e => shellWins().filter(w => w.webContents !== e.sender).map(w => ({ id: w.webContents.id, title: w.getTitle(), bounds: w.getBounds() })));
+// drop a dragged tab onto another Nexio window
+handle('win:send-tab', (_e, targetId, url, incognito) => { const w = shellWins().find(x => x.webContents.id === targetId); if (!w || typeof url !== 'string') return false; sendTo(w, 'open-tab', { url, incognito: !!incognito }); w.focus(); return true; });
+handle('win:cursor', () => { const p = screen.getCursorScreenPoint(); return { x: p.x, y: p.y }; });
+
+on('win', (e, a) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (w && w !== win) {
+    if (a === 'min') w.minimize();
+    else if (a === 'max') w.isMaximized() ? w.unmaximize() : w.maximize();
+    else if (a === 'close' || a === 'close-now') w.close();
+    else if (a === 'fullscreen') w.setFullScreen(!w.isFullScreen());
+    else if (a === 'html-fs-on') { if (w.__fsPrev == null) w.__fsPrev = w.isFullScreen(); w.setFullScreen(true); }
+    else if (a === 'html-fs-off') { if (w.__fsPrev === false) w.setFullScreen(false); w.__fsPrev = null; }
+    else if (a === 'devtools') w.webContents.openDevTools({ mode: 'detach' });
+    return;
+  }
+  if (!alive()) return;
+  if (a === 'min') win.minimize();
+  else if (a === 'max') win.isMaximized() ? win.unmaximize() : win.maximize();
+  else if (a === 'close') win.close();
+  else if (a === 'close-now') finishClose();
+  else if (a === 'fullscreen') win.setFullScreen(!win.isFullScreen());
+  // a video (or any page) asked for full screen: make the whole window full screen, then restore
+  else if (a === 'html-fs-on') { if (htmlFsPrev === null) htmlFsPrev = win.isFullScreen(); win.setFullScreen(true); }
+  else if (a === 'html-fs-off') { if (htmlFsPrev === false) win.setFullScreen(false); htmlFsPrev = null; }
+  else if (a === 'devtools') win.webContents.openDevTools({ mode: 'detach' });
+  else if (a === 'relaunch') { app.relaunch(); allowClose = true; win.close(); }
+});
+
+handle('proxy:set', (_e, cfg) => applyProxy(cfg));
+handle('tor:available', () => ({ bundled: !!bundledTor() }));
+handle('net:ip', async () => {
+  const s = session.fromPartition(PART_MAIN);
+  let tor = null;
+  try { const r = await s.fetch('https://check.torproject.org/api/ip', { cache: 'no-store' }); const j = await r.json(); tor = { ip: j.IP, tor: !!j.IsTor }; } catch { }
+  try { const r = await s.fetch('https://ipinfo.io/json', { cache: 'no-store' }); const j = await r.json(); if (j && j.ip) return { ...j, tor: tor ? tor.tor : false }; } catch { }
+  return tor || { error: 'Could not reach the IP check service' };
+});
+// open the TCP/TLS connection early when the user is about to visit a site
+on('net:preconnect', (_e, url, incognito) => {
+  try { if (/^https?:\/\//.test(url)) session.fromPartition(incognito ? PART_INCOG : PART_MAIN).preconnect({ url, numSockets: 1 }); } catch { }
+});
+on('net:allow-http', (_e, host) => { if (typeof host === 'string') httpAllowed.add(host); });
+
+handle('data:clear', async (_e, what) => {
+  for (const p of [PART_MAIN, PART_INCOG]) {
+    const s = session.fromPartition(p);
+    if (what === 'cache' || what === 'all') await s.clearCache();
+    if (what === 'cookies') await s.clearStorageData({ storages: ['cookies'] });
+    if (what === 'all') await s.clearStorageData();
+  }
+  if (what === 'perms' || what === 'all') { store.perms = {}; saveStore(); }
+  return true;
+});
+
+handle('dl', (_e, action, id, p) => {
+  const item = downloads.get(id);
+  const known = p && [...downloads.values()].some(d => d.getSavePath() === p) || (p && (store.downloads || []).some(d => d.path === p));
+  if (action === 'open' && known) return shell.openPath(p);
+  if (action === 'show' && known) return shell.showItemInFolder(p);
+  if (action === 'folder') return shell.openPath(app.getPath('downloads'));
+  if (!item) return;
+  if (action === 'cancel') item.cancel();
+  if (action === 'pause') item.pause();
+  if (action === 'resume' && item.canResume()) item.resume();
+});
+
+handle('settings:export', async (_e, json) => {
+  const r = await dialog.showSaveDialog(win, { defaultPath: 'nexio-settings.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+  if (r.canceled || !r.filePath) return false;
+  fs.writeFileSync(r.filePath, json);
+  return true;
+});
+handle('settings:import', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  try { return JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { __error: 'Not a valid settings file' }; }
+});
+
+// backups
+handle('backup:list', () => listBackups());
+handle('backup:now', () => backupNow('manual'));
+handle('backup:restore', (_e, file) => {
+  if (!/^data-[\w-]+\.json$/.test(file)) return false;
+  const src = path.join(BACKUP_DIR(), file);
+  try { const data = readJson(src); backupNow('before-restore'); store = data; saveStore(true); return true; } catch { return false; }
+});
+handle('backup:folder', () => shell.openPath(BACKUP_DIR()));
+
+// files the user picks for customization
+const IMG_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'];
+handle('pick:image', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a background', properties: ['openFile'], filters: [{ name: 'Images & video', extensions: [...IMG_EXT, 'mp4', 'webm'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = path.join(app.getPath('userData'), 'backgrounds');
+  fs.mkdirSync(dir, { recursive: true });
+  const dst = path.join(dir, 'bg-' + Date.now() + path.extname(r.filePaths[0]).toLowerCase());
+  fs.copyFileSync(r.filePaths[0], dst);
+  return pathToFileURL(dst).href;
+});
+handle('pick:cursor', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a cursor image', properties: ['openFile'], filters: [{ name: 'Cursor', extensions: ['png', 'cur', 'ico', 'svg', 'gif', 'webp'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const f = r.filePaths[0];
+  if (fs.statSync(f).size > 512 * 1024) return { error: 'That image is too big — use one under 512 KB (ideally 32×32 px).' };
+  const ext = path.extname(f).slice(1).toLowerCase();
+  const mime = { png: 'image/png', cur: 'image/x-icon', ico: 'image/x-icon', svg: 'image/svg+xml', gif: 'image/gif', webp: 'image/webp' }[ext];
+  return { url: `data:${mime};base64,${fs.readFileSync(f).toString('base64')}` };
+});
+handle('pick:font', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a font file', properties: ['openFile'], filters: [{ name: 'Fonts', extensions: ['ttf', 'otf', 'woff', 'woff2'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = path.join(app.getPath('userData'), 'fonts');
+  fs.mkdirSync(dir, { recursive: true });
+  const dst = path.join(dir, path.basename(r.filePaths[0]));
+  fs.copyFileSync(r.filePaths[0], dst);
+  return { url: pathToFileURL(dst).href, family: path.basename(dst).replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') };
+});
+
+handle('tab:preview', async (_e, id) => {
+  try {
+    const wc = webContents.fromId(id);
+    if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return null;
+    const img = await wc.capturePage();
+    if (img.isEmpty()) return null;
+    return img.resize({ width: 300, quality: 'good' }).toJPEG(70).toString('base64');
+  } catch { return null; }
+});
+handle('tab:screenshot', async (_e, id) => {
+  try {
+    const wc = id ? webContents.fromId(id) : win.webContents;
+    const img = await wc.capturePage();
+    if (img.isEmpty()) return { error: 'Nothing to capture' };
+    clipboard.writeImage(img);
+    const dir = path.join(app.getPath('pictures'), APP_NAME);
+    fs.mkdirSync(dir, { recursive: true });
+    const d = new Date(), p2 = n => String(n).padStart(2, '0');
+    const file = path.join(dir, `Screenshot ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}.${p2(d.getMinutes())}.${p2(d.getSeconds())}.png`);
+    fs.writeFileSync(file, img.toPNG());
+    return { file };
+  } catch (e) { return { error: e.message }; }
+});
+
+// right-click menu actions that need the page's own webContents
+handle('ctx', async (_e, action, wcId, data = {}) => {
+  const wc = webContents.fromId(wcId);
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return;
+  const okHttp = u => typeof u === 'string' && /^(https?|data|blob):/i.test(u);
+  switch (action) {
+    case 'copy-text': clipboard.writeText(String(data.text || '')); break;
+    case 'save-url': if (okHttp(data.url)) wc.downloadURL(data.url); break;
+    case 'copy-image': wc.copyImageAt(data.x | 0, data.y | 0); break;
+    case 'undo': wc.undo(); break; case 'redo': wc.redo(); break;
+    case 'cut': wc.cut(); break; case 'copy': wc.copy(); break; case 'paste': wc.paste(); break;
+    case 'select-all': wc.selectAll(); break;
+    case 'spell': wc.replaceMisspelling(String(data.word || '')); break;
+    case 'back': if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); break;
+    case 'forward': if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); break;
+    case 'reload': wc.reload(); break;
+    case 'print': wc.print(); break;
+    case 'inspect': wc.inspectElement(data.x | 0, data.y | 0); break;
+    case 'save-page': {
+      const r = await dialog.showSaveDialog(win, { defaultPath: (wc.getTitle() || 'page').replace(/[\\/:*?"<>|]/g, '_') + '.html' });
+      if (!r.canceled && r.filePath) wc.savePage(r.filePath, 'HTMLComplete').catch(() => { });
+      break;
+    }
+  }
+});
+
+// themed permission prompt answers
+on('perm:answer', (_e, id, allow, remember) => {
+  const p = pendingPerms.get(id);
+  if (!p) return;
+  pendingPerms.delete(id);
+  clearTimeout(p.timer);
+  if (remember && !p.incognito) { store.perms = store.perms || {}; store.perms[p.key] = !!allow; saveStore(); }
+  p.cb(!!allow);
+});
+handle('perm:list', () => Object.entries(store.perms || {}).map(([k, v]) => { const i = k.lastIndexOf('|'); return { origin: k.slice(0, i), permission: k.slice(i + 1), allow: v }; }));
+handle('perm:forget', (_e, origin, permission) => { if (store.perms) { delete store.perms[origin + '|' + permission]; saveStore(); } return true; });
+handle('perm:set', (_e, origin, permission, allow) => {
+  if (!/^https?:\/\/[^/]+$/.test(String(origin)) || !/^[\w-]+$/.test(String(permission))) return false;
+  store.perms = store.perms || {};
+  store.perms[origin + '|' + permission] = !!allow; saveStore();
+  return true;
+});
+
+// site info: cookie count + clear one site's data
+const siteOrigin = o => { try { const u = new URL(o); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
+handle('site:info', async (_e, origin, incognito) => {
+  const o = siteOrigin(origin); if (!o) return null;
+  const host = new URL(o).hostname.replace(/^www\./, '');
+  let cookies = 0;
+  try { cookies = (await session.fromPartition(incognito ? PART_INCOG : PART_MAIN).cookies.get({})).filter(c => (c.domain || '').replace(/^\./, '').endsWith(host)).length; } catch { }
+  return { origin: o, cookies };
+});
+handle('site:clear', async (_e, origin, incognito) => {
+  const o = siteOrigin(origin); if (!o) return false;
+  const s = session.fromPartition(incognito ? PART_INCOG : PART_MAIN);
+  const host = new URL(o).hostname.replace(/^www\./, '');
+  await s.clearStorageData({ origin: o });
+  try {
+    for (const c of await s.cookies.get({})) {
+      const d = (c.domain || '').replace(/^\./, '');
+      if (d.endsWith(host)) await s.cookies.remove((c.secure ? 'https://' : 'http://') + d + (c.path || '/'), c.name);
+    }
+  } catch { }
+  return true;
+});
+
+// code viewer: the raw source of a page or file, fetched in the same session (so signed-in pages work)
+handle('page:source', async (_e, url, incognito) => {
+  let u; try { u = new URL(String(url)); } catch { return { error: 'That isn’t a web address' }; }
+  if (!/^https?:$/.test(u.protocol)) return { error: 'Only web pages (http/https) can be shown here' };
+  try {
+    const r = await session.fromPartition(incognito ? PART_INCOG : PART_MAIN).fetch(u.href, { cache: 'force-cache' });
+    const buf = Buffer.from(await r.arrayBuffer());
+    const MAX = 8 * 1024 * 1024;
+    return { status: r.status, type: (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase(), size: buf.length, truncated: buf.length > MAX, text: buf.subarray(0, MAX).toString('utf8'), url: r.url || u.href };
+  } catch (e) { return { error: 'Couldn’t load the source: ' + (e.message || e) }; }
+});
+handle('file:save', async (e, name, text) => {
+  const w = BrowserWindow.fromWebContents(e.sender) || win;
+  const r = await dialog.showSaveDialog(w, { defaultPath: String(name || 'source.txt').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120) });
+  if (r.canceled || !r.filePath) return false;
+  fs.writeFileSync(r.filePath, String(text || ''));
+  return true;
+});
+
+// task manager: memory + CPU per process, mapped onto tabs by webContents id
+handle('app:metrics', (_e, wcIds) => {
+  const byPid = new Map(app.getAppMetrics().map(m => [m.pid, m]));
+  const tabs = {};
+  for (const id of Array.isArray(wcIds) ? wcIds : []) {
+    try { const wc = webContents.fromId(id); if (wc && !wc.isDestroyed()) tabs[id] = wc.getOSProcessId(); } catch { }
+  }
+  return {
+    procs: [...byPid.values()].map(m => ({ pid: m.pid, type: m.type, name: m.name || m.serviceName || '', cpu: +(m.cpu && m.cpu.percentCPUUsage || 0).toFixed(1), mem: Math.round(m.memory && m.memory.workingSetSize || 0) })), // KB
+    tabs
+  };
+});
+handle('tab:kill', (_e, id) => {
+  try { const wc = webContents.fromId(id); if (wc && wc.getType() === 'webview') { wc.forcefullyCrashRenderer(); return true; } } catch { }
+  return false;
+});
+
+// plugins + extensions
+handle('plugins:list', () => PLUGINS.map(p => ({ id: p.id, name: p.name, desc: p.desc, icon: p.icon, on: pluginOn(p) })));
+handle('plugins:set', (_e, id, value) => {
+  const s = store.settings = store.settings || {};
+  s.plugins = { ...(s.plugins || {}), [id]: !!value };
+  saveStore();
+  return true;
+});
+let extensions = null;
+handle('ext:list', () => extensions ? extensions.installed() : []);
+handle('ext:install-store', async (_e, input) => {
+  try { return { ok: true, ext: await extensions.installFromStore(input, (u) => session.fromPartition(PART_MAIN).fetch(u)) }; }
+  catch (e) { return { error: e.message }; }
+});
+handle('ext:install-folder', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose an unpacked extension folder', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  try { return { ok: true, ext: await extensions.installUnpacked(r.filePaths[0]) }; } catch (e) { return { error: e.message }; }
+});
+handle('ext:remove', async (_e, id) => { await extensions.remove(id); return true; });
+
+handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: process.platform, perf: PERF }));
+
+/* ------------------------------------------------------------------ */
+/*  Google account                                                     */
+/* ------------------------------------------------------------------ */
+handle('google:status', async () => {
+  const ses = session.fromPartition(PART_MAIN);
+  try {
+    const sid = await ses.cookies.get({ url: 'https://accounts.google.com', name: 'SID' });
+    const sid2 = sid.length ? sid : await ses.cookies.get({ domain: '.google.com', name: 'SID' });
+    if (!sid2.length) { if (store.googleAccount) { delete store.googleAccount; saveStore(); } return { signedIn: false }; }
+  } catch { return { signedIn: false }; }
+  try {
+    // Google only answers this endpoint as a POST (GET returns 400)
+    const r = await ses.fetch('https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard', {
+      method: 'POST', credentials: 'include', cache: 'no-store', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: ''
+    });
+    const j = JSON.parse((await r.text()).replace(/^\)\]\}'\s*/, ''));
+    const fix = u => (u && u.startsWith('//') ? 'https:' + u : u) || null;
+    const accts = (j[1] || []).map(a => ({ name: a[2], email: a[3], avatar: fix(a[4]) })).filter(a => a.email);
+    if (accts.length) { store.googleAccount = accts[0]; saveStore(); return { signedIn: true, account: accts[0], accounts: accts }; }
+  } catch (e) { log('ListAccounts failed', e.message); }
+  return { signedIn: true, account: store.googleAccount || null };
+});
+on('google:seen', (_e, acct) => {
+  if (!acct || !acct.avatar || !/^https:\/\/[a-z0-9.-]*(googleusercontent|google)\.com\//i.test(acct.avatar)) return;
+  store.googleAccount = { ...(store.googleAccount || {}), ...acct };
+  saveStore();
+});
+
+/* ------------------------------------------------------------------ */
+/*  Import from other browsers (Windows + Linux)                       */
+/* ------------------------------------------------------------------ */
+const HOME = () => app.getPath('home');
+const L = () => process.env.LOCALAPPDATA || '';
+const R = () => process.env.APPDATA || '';
+const CFG = () => process.env.XDG_CONFIG_HOME || path.join(HOME(), '.config');
+const CHROMIUM_BROWSERS = IS_WIN ? [
+  ['chrome', 'Google Chrome', () => path.join(L(), 'Google', 'Chrome', 'User Data')],
+  ['edge', 'Microsoft Edge', () => path.join(L(), 'Microsoft', 'Edge', 'User Data')],
+  ['brave', 'Brave', () => path.join(L(), 'BraveSoftware', 'Brave-Browser', 'User Data')],
+  ['vivaldi', 'Vivaldi', () => path.join(L(), 'Vivaldi', 'User Data')],
+  ['chromium', 'Chromium', () => path.join(L(), 'Chromium', 'User Data')],
+  ['opera', 'Opera', () => path.join(R(), 'Opera Software', 'Opera Stable'), true],
+  ['operagx', 'Opera GX', () => path.join(R(), 'Opera Software', 'Opera GX Stable'), true]
+] : [
+  ['chrome', 'Google Chrome', () => path.join(CFG(), 'google-chrome')],
+  ['chromium', 'Chromium', () => path.join(CFG(), 'chromium')],
+  ['edge', 'Microsoft Edge', () => path.join(CFG(), 'microsoft-edge')],
+  ['brave', 'Brave', () => path.join(CFG(), 'BraveSoftware', 'Brave-Browser')],
+  ['vivaldi', 'Vivaldi', () => path.join(CFG(), 'vivaldi')],
+  ['opera', 'Opera', () => path.join(CFG(), 'opera'), true]
+];
+function chromiumProfiles(root, single) {
+  if (!fs.existsSync(root)) return [];
+  if (single) return fs.existsSync(path.join(root, 'Bookmarks')) || fs.existsSync(path.join(root, 'History')) ? [{ dir: root, name: 'Default' }] : [];
+  let names = {};
+  try { names = JSON.parse(fs.readFileSync(path.join(root, 'Local State'), 'utf8')).profile.info_cache || {}; } catch { }
+  return fs.readdirSync(root, { withFileTypes: true })
+    .filter(d => d.isDirectory() && /^(Default|Profile \d+)$/.test(d.name))
+    .filter(d => fs.existsSync(path.join(root, d.name, 'Bookmarks')) || fs.existsSync(path.join(root, d.name, 'History')))
+    .map(d => ({ dir: path.join(root, d.name), name: (names[d.name] && names[d.name].name) || d.name }));
+}
+function firefoxProfiles() {
+  const roots = IS_WIN ? [path.join(R(), 'Mozilla', 'Firefox', 'Profiles')]
+    : [path.join(HOME(), '.mozilla', 'firefox'), path.join(HOME(), 'snap', 'firefox', 'common', '.mozilla', 'firefox'), path.join(HOME(), '.var', 'app', 'org.mozilla.firefox', '.mozilla', 'firefox')];
+  const out = [];
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue;
+    for (const d of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!d.isDirectory() || !fs.existsSync(path.join(root, d.name, 'places.sqlite'))) continue;
+      out.push({ dir: path.join(root, d.name), name: d.name.replace(/^[^.]+\./, ''), mtime: fs.statSync(path.join(root, d.name, 'places.sqlite')).mtimeMs });
+    }
+  }
+  return out.sort((a, b) => b.mtime - a.mtime);
+}
+function withDbCopy(file, fn) {
+  const tmp = fs.mkdtempSync(path.join(app.getPath('temp'), 'nexio-import-'));
+  const dst = path.join(tmp, 'db.sqlite');
+  try {
+    fs.copyFileSync(file, dst);
+    for (const ext of ['-wal', '-shm']) if (fs.existsSync(file + ext)) fs.copyFileSync(file + ext, dst + ext);
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(dst, { readOnly: false });
+    try { return fn(db); } finally { db.close(); }
+  } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { } }
+}
+const okUrl = u => /^https?:\/\//i.test(u || '');
+let importSources = [];
+handle('import:detect', () => {
+  const out = [];
+  for (const [id, name, root, single] of CHROMIUM_BROWSERS) for (const p of chromiumProfiles(root(), single)) out.push({ id, browser: name, profile: p.name, dir: p.dir, kind: 'chromium' });
+  for (const p of firefoxProfiles()) out.push({ id: 'firefox', browser: 'Firefox', profile: p.name, dir: p.dir, kind: 'firefox' });
+  importSources = out;
+  return out.map((s, i) => ({ ...s, idx: i, dir: undefined }));
+});
+handle('import:run', (_e, idx, what) => {
+  const src = importSources[idx]; // only folders we detected ourselves can be read
+  const res = { bookmarks: [], history: [], errors: [] };
+  if (!src) { res.errors.push('Unknown browser'); return res; }
+  try {
+    if (src.kind === 'chromium') {
+      if (what.bookmarks) {
+        try {
+          const j = JSON.parse(fs.readFileSync(path.join(src.dir, 'Bookmarks'), 'utf8'));
+          const walk = n => { if (!n) return; if (n.type === 'url' && okUrl(n.url)) res.bookmarks.push({ title: n.name || n.url, url: n.url }); (n.children || []).forEach(walk); };
+          Object.values(j.roots || {}).forEach(walk);
+        } catch (e) { res.errors.push('Bookmarks: ' + e.message); }
+      }
+      if (what.history) {
+        try {
+          res.history = withDbCopy(path.join(src.dir, 'History'), db =>
+            db.prepare('SELECT url, title, CAST(last_visit_time / 1000 - 11644473600000 AS INTEGER) AS t FROM urls WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT 5000').all()
+              .filter(r => okUrl(r.url)).map(r => ({ url: r.url, title: r.title || r.url, time: Number(r.t) })));
+        } catch (e) { res.errors.push('History: ' + e.message); }
+      }
+    } else if (src.kind === 'firefox') {
+      withDbCopy(path.join(src.dir, 'places.sqlite'), db => {
+        if (what.bookmarks) res.bookmarks = db.prepare("SELECT b.title AS title, p.url AS url FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id WHERE b.type = 1 AND p.url LIKE 'http%' ORDER BY b.position").all().map(r => ({ title: r.title || r.url, url: r.url }));
+        if (what.history) res.history = db.prepare('SELECT url, title, CAST(last_visit_date / 1000 AS INTEGER) AS t FROM moz_places WHERE last_visit_date IS NOT NULL ORDER BY last_visit_date DESC LIMIT 5000').all().filter(r => okUrl(r.url)).map(r => ({ url: r.url, title: r.title || r.url, time: Number(r.t) }));
+      });
+    }
+  } catch (e) { res.errors.push(e.message); }
+  return res;
+});
+handle('import:html', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Import bookmarks file', properties: ['openFile'], filters: [{ name: 'Bookmarks HTML', extensions: ['html', 'htm'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const html = fs.readFileSync(r.filePaths[0], 'utf8');
+  const out = [];
+  const re = /<A\s[^>]*HREF="([^"]+)"[^>]*>([\s\S]*?)<\/A>/gi;
+  const dec = s => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+  let m;
+  while ((m = re.exec(html))) if (okUrl(m[1])) out.push({ url: dec(m[1]), title: dec(m[2]) || m[1] });
+  return { bookmarks: out, history: [], errors: [] };
+});
+
+/* ------------------------------------------------------------------ */
+/*  Boot                                                               */
+/* ------------------------------------------------------------------ */
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, argv) => {
+    if (!alive()) { createWindow(); return; } // never leave a launch with nothing on screen
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+    for (const url of urlsFromArgv(argv)) openTab(url);
+  });
+
+  app.whenReady().then(async () => {
+    app.userAgentFallback = cleanUA(app.userAgentFallback);
+    Menu.setApplicationMenu(null);
+    // the Nexio window itself only gets the permissions it needs (installed fonts for the font picker)
+    const SHELL_PERMS = new Set(['local-fonts', 'clipboard-sanitized-write', 'clipboard-read']);
+    session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(SHELL_PERMS.has(perm) && isShell(wc)));
+    session.defaultSession.setPermissionCheckHandler((wc, perm) => SHELL_PERMS.has(perm));
+    vault = createVault({ file: path.join(app.getPath('userData'), 'vault.bin'), safeStorage, log });
+    setupSession(session.fromPartition(PART_MAIN), false);
+    setupSession(session.fromPartition(PART_INCOG), true);
+    createWindow();
+    adblock.init();
+    extensions = createExtensions({
+      dir: path.join(app.getPath('userData'), 'extensions'), getSession: () => session.fromPartition(PART_MAIN),
+      chromeVersion: process.versions.chrome, store, save: () => saveStore(), log
+    });
+    extensions.loadAll().catch(() => { });
+  });
+
+  app.on('window-all-closed', () => shutdown());
+  app.on('before-quit', () => { stopTor(); saveStore(true); });
+}

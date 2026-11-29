@@ -1,0 +1,67 @@
+# Contributing to Nexio
+
+Thanks for helping out! Nexio is an Electron browser with a hand-written UI (no framework), so you can jump in with just HTML, CSS and JavaScript.
+
+## Get it running
+
+You need [Node.js](https://nodejs.org) 22 or newer.
+
+```bash
+git clone <this repo>
+cd Nexio
+npm install
+npm start
+```
+
+If `npm start` says Electron is missing, run `node node_modules/electron/install.js` once (some npm setups block Electron's download script).
+
+## How the code is laid out
+
+| Path | What it is |
+| --- | --- |
+| `main.js` | Main process: windows (including torn-off tab windows), sessions, ad blocking, VPN/Tor, downloads, permissions, password vault and every IPC handler. |
+| `preload.js` | The only bridge between the UI and the main process (`window.emi`). New IPC calls need a wrapper here. |
+| `lib/` | Ad-block engine, built-in plugins (`plugins.js`), Chrome-extension loader, encrypted password vault, reader mode. |
+| `src/index.html` | The browser window's layout and script order. |
+| `src/renderer.js` | The core: tabs, navigation, address bar, settings and the internal pages (`emi://newtab`, `emi://settings`…). |
+| `src/nexio.js` … `src/nexio6.js` | Feature layers, one per release. Each one is a classic script that **wraps** earlier functions, for example `const base = updateTab; updateTab = function (t) { base(t); /* more */ };`. Add new features in the newest layer (or a new `nexioN.js`, added at the end of `index.html`). |
+| `src/fx.js` | Canvas effects: live wallpapers (`FX.register(name, drawFn)`), the intro and the outro. |
+| `src/styles.css` | All styles, appended per version. Every colour is a CSS variable so themes and Settings can restyle it live. |
+| `build/` | App icon, installer artwork and the NSIS installer script. |
+| `tests/` | Automated UI tours (see below). |
+| `tor/` | The bundled Tor client for the free VPN on Windows. |
+
+### Rules of thumb
+
+- Scripts share globals, so `const`/`let` names must be unique across all `src/*.js` files.
+- Don't use a CSS class that already means something else (`pop` is the popover class, `tab` is a tab in the strip).
+- Themes live in `THEMES` (colours) and `THEME_STYLES` (a `th-<style>` class on `<body>` for anything beyond colours). See `src/nexio6.js` for full examples with their own new-tab scene.
+- Never put user data in URLs, and keep pages sandboxed (`will-attach-webview` in `main.js`).
+
+## Testing
+
+`tests/run-tour.ps1` launches Nexio with a throwaway profile, runs a list of steps, saves a screenshot after each one and prints any errors:
+
+```powershell
+powershell -File tests\run-tour.ps1                                  # the main tour
+powershell -File tests\run-tour.ps1 -Steps tests\tour26.json -Name t26
+```
+
+Screenshots land in `tests/out/<name>/`. Look at them: a tour can pass while something looks wrong. Your real Nexio profile is never touched.
+
+## Building
+
+```bash
+npm run dist        # Windows installer -> dist/Nexio-Setup.exe
+npm run dist:linux  # Linux AppImage + tar.gz (run on Linux)
+```
+
+Pushing a tag like `v2.7.0` builds both and attaches them to a GitHub Release (`.github/workflows/release.yml`).
+
+## Pull requests
+
+1. Fork, then make a branch (`feature/tab-stacks`, `fix/split-view-resize`).
+2. Keep each pull request to one thing, and describe what changed and how you tested it (a before/after screenshot helps a lot).
+3. Run the main tour before you open it.
+
+Made by emilio p, with help from everyone who contributes.

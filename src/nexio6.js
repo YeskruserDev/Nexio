@@ -1,0 +1,496 @@
+'use strict';
+/* =====================================================================
+   Nexio 2.6 — Lagoon, Plaza, Deep Wave and Pocket themes with their own
+   animated scenes, tab tear-off into new windows, a brand new setup
+   wizard, focus sessions, tab snooze, colour picker, duplicate-tab finder
+   ===================================================================== */
+
+Object.assign(I, {
+  window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/>',
+  tearoff: '<rect x="3" y="7" width="12" height="13" rx="2"/><path d="M9 3h10a2 2 0 0 1 2 2v10M13 11l8-8M15 3h6v6"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+  snooze: '<path d="M12 7v5l3 2"/><circle cx="12" cy="13" r="8"/><path d="M4 4 2 6M20 4l2 2"/>',
+  pipette: '<path d="M14.5 4.5a2.1 2.1 0 0 1 3 0l2 2a2.1 2.1 0 0 1 0 3L17 12l-5-5z"/><path d="M12 7 4.5 14.5a2 2 0 0 0-.5 1V20h4.5a2 2 0 0 0 1-.5L17 12"/>',
+  wave: '<path d="M2 12c2.5-3 5-3 7.5 0s5 3 7.5 0 3.5-2 5-1M2 17c2.5-3 5-3 7.5 0s5 3 7.5 0 3.5-2 5-1"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>'
+});
+Object.assign(DEFAULT_SETTINGS, {
+  userName: '', snoozed: [], focusUntil: 0, focusMinutes: 25,
+  focusSites: ['youtube.com', 'tiktok.com', 'instagram.com', 'reddit.com', 'x.com', 'twitter.com', 'facebook.com', 'twitch.tv', 'netflix.com']
+});
+
+/* ------------------------------------------------------------ new themes (original names, original art) */
+Object.assign(THEMES, {
+  lagoon: { name: 'Lagoon', bg: '#03161d', panel: '#062530', panel2: '#0a3340', border: '#125463', text: '#e9fffb', muted: '#7fb9b8', accent: '#2fe6c8', style: 'lagoon' },
+  plaza: { name: 'Plaza', bg: '#eef1f4', panel: '#ffffff', panel2: '#e7ebef', border: '#cfd6dd', text: '#3a4047', muted: '#8a939b', accent: '#2fb5f5', style: 'plaza' },
+  deepwave: { name: 'Deep Wave', bg: '#020a22', panel: '#05133a', panel2: '#0a1c4c', border: '#1a3270', text: '#eaf1ff', muted: '#8aa0d4', accent: '#4fa3ff', style: 'wave' },
+  pocket: { name: 'Pocket 8-bit', bg: '#0f2a10', panel: '#173a17', panel2: '#21501f', border: '#3e6e2a', text: '#d6ea8a', muted: '#8fae4c', accent: '#b4d828', style: 'pocket' }
+});
+Object.assign(THEME_STYLES, { lagoon: 'lagoon', plaza: 'plaza', deepwave: 'wave', pocket: 'pocket' });
+
+// which animated scene a theme gets when the live wallpaper is on "Auto"
+nxLiveKind = function () {
+  const s = S.settings;
+  if (s.perfMode === 'extreme' || +s.animSpeed === 0) return null;
+  const k = s.liveWallpaper || 'auto';
+  if (k === 'off') return null;
+  if (k !== 'auto') return k;
+  const b = document.body.classList;
+  if (b.contains('th-vice')) return 'synthwave';
+  if (b.contains('th-lagoon')) return 'lagoon';
+  if (b.contains('th-plaza')) return 'plaza';
+  if (b.contains('th-wave')) return 'deepwave';
+  if (b.contains('th-p5') || b.contains('th-pocket')) return null;
+  return 'constellation';
+};
+
+/* ------------------------------------------------------------ their animated scenes */
+if (typeof FX === 'object' && FX.register) {
+  const R = FX.rnd;
+  // Lagoon: tropical sun, drifting clouds, a palm island, rolling turquoise waves with foam and glitter
+  FX.register('lagoon', (st, g, w, h, t) => {
+    const hz = h * .56;
+    if (!st.init) {
+      st.init = 1;
+      st.clouds = Array.from({ length: 6 }, () => ({ x: R(0, w), y: R(h * .06, hz * .55), s: R(.08, .22), r: R(28, 60) }));
+      st.glit = Array.from({ length: 70 }, () => ({ x: R(0, 1), y: R(0, 1), ph: R(0, 7), w: R(6, 22) }));
+      st.birds = Array.from({ length: 3 }, (_, i) => ({ x: R(0, w), y: R(h * .1, hz * .5), s: R(.3, .55), ph: R(0, 7), k: i }));
+    }
+    g.clearRect(0, 0, w, h);
+    // sun + halo
+    const sx = w * .74, sy = hz * .42, sr = Math.min(w, h) * .07;
+    const halo = g.createRadialGradient(sx, sy, sr * .6, sx, sy, sr * 5);
+    halo.addColorStop(0, 'rgba(255, 244, 200, .55)'); halo.addColorStop(1, 'rgba(255, 244, 200, 0)');
+    g.fillStyle = halo; g.beginPath(); g.arc(sx, sy, sr * 5, 0, 7); g.fill();
+    g.fillStyle = '#fff6d6'; g.beginPath(); g.arc(sx, sy, sr, 0, 7); g.fill();
+    // clouds
+    for (const c of st.clouds) {
+      c.x += c.s; if (c.x - c.r * 3 > w) c.x = -c.r * 3;
+      g.fillStyle = 'rgba(255,255,255,.75)';
+      g.beginPath(); g.ellipse(c.x, c.y, c.r * 1.6, c.r * .45, 0, 0, 7); g.ellipse(c.x - c.r * .7, c.y + 4, c.r * .9, c.r * .38, 0, 0, 7); g.ellipse(c.x + c.r * .5, c.y - c.r * .22, c.r * .8, c.r * .45, 0, 0, 7); g.fill();
+    }
+    // birds
+    g.strokeStyle = 'rgba(10, 60, 70, .7)'; g.lineWidth = 1.8; g.lineCap = 'round';
+    for (const b of st.birds) {
+      b.x += b.s; if (b.x > w + 40) { b.x = -40; b.y = R(h * .1, hz * .5); }
+      const f = Math.sin(t / 200 + b.ph) * 4, z = 7 + b.k * 2;
+      g.beginPath(); g.moveTo(b.x - z, b.y - f); g.quadraticCurveTo(b.x - z / 2, b.y - 3, b.x, b.y); g.quadraticCurveTo(b.x + z / 2, b.y - 3, b.x + z, b.y - f); g.stroke();
+    }
+    // island with palms on the horizon
+    const ix = w * .16, iw = Math.min(260, w * .2);
+    g.fillStyle = '#f3dca4'; g.beginPath(); g.ellipse(ix, hz + 2, iw / 2, 10, 0, Math.PI, 0); g.fill();
+    g.fillStyle = '#2e9f6b'; g.beginPath(); g.ellipse(ix + 6, hz - 2, iw * .36, 16, 0, Math.PI, 0); g.fill();
+    const palm = (px, ph, lean) => {
+      const sway = Math.sin(t / 1300 + ph) * 4;
+      g.strokeStyle = '#6b4a2b'; g.lineWidth = 5; g.beginPath(); g.moveTo(px, hz - 4); g.quadraticCurveTo(px + lean * .5, hz - ph * .5, px + lean + sway, hz - ph); g.stroke();
+      g.strokeStyle = '#1f7d4f'; g.lineWidth = 4;
+      for (let k = 0; k < 6; k++) {
+        const a = -Math.PI / 2 + (k - 2.5) * .55, L = 34 + (k % 2) * 8;
+        const tx = px + lean + sway, ty = hz - ph;
+        g.beginPath(); g.moveTo(tx, ty); g.quadraticCurveTo(tx + Math.cos(a) * L * .6, ty + Math.sin(a) * L * .4 - 8, tx + Math.cos(a) * L, ty + Math.sin(a) * L * .5 + 14 + sway * .3); g.stroke();
+      }
+    };
+    palm(ix - 20, 70, -18); palm(ix + 26, 92, 14);
+    // sea layers, back to front
+    const layers = [['rgba(24, 196, 200, .55)', 6, 380, 2600, 0], ['rgba(16, 170, 190, .6)', 10, 300, 2100, 1.2], ['rgba(10, 130, 160, .7)', 14, 240, 1700, 2.4], ['rgba(6, 92, 128, .85)', 18, 200, 1400, 3.6]];
+    layers.forEach(([col, amp, len, sp, ph], i) => {
+      const base = hz + (h - hz) * (.08 + i * .2);
+      g.fillStyle = col; g.beginPath(); g.moveTo(0, h);
+      for (let x = 0; x <= w; x += 10) g.lineTo(x, base + Math.sin(x / len * 6 + t / sp + ph) * amp + Math.sin(x / 70 + t / 900 + ph) * amp * .25);
+      g.lineTo(w, h); g.closePath(); g.fill();
+      // foam line on each crest
+      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.5; g.beginPath();
+      for (let x = 0; x <= w; x += 10) { const y = base + Math.sin(x / len * 6 + t / sp + ph) * amp + Math.sin(x / 70 + t / 900 + ph) * amp * .25; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke();
+    });
+    // sun glitter on the water
+    for (const p of st.glit) {
+      const y = hz + 6 + p.y * (h - hz) * .7, spread = 30 + p.y * w * .25;
+      const a = Math.max(0, Math.sin(t / 300 + p.ph)) * (1 - p.y * .8) * .9;
+      g.fillStyle = `rgba(255, 252, 230, ${a})`;
+      g.fillRect(sx + (p.x - .5) * spread * 2 - p.w / 2, y, p.w * (1 - p.y * .5), 2);
+    }
+  });
+
+  // Plaza: soft floating bubbles and slowly drifting light rings on white
+  FX.register('plaza', (st, g, w, h, t) => {
+    if (!st.b) st.b = Array.from({ length: 26 }, () => ({ x: R(0, w), y: R(0, h), r: R(8, 46), s: R(.15, .5), ph: R(0, 7) }));
+    g.clearRect(0, 0, w, h);
+    for (const b of st.b) {
+      b.y -= b.s; b.x += Math.sin(t / 1800 + b.ph) * .25;
+      if (b.y < -60) { b.y = h + 60; b.x = R(0, w); }
+      const grd = g.createRadialGradient(b.x - b.r * .35, b.y - b.r * .35, b.r * .1, b.x, b.y, b.r);
+      grd.addColorStop(0, 'rgba(255,255,255,.95)'); grd.addColorStop(.7, 'rgba(120, 205, 255, .16)'); grd.addColorStop(1, 'rgba(47, 181, 245, .32)');
+      g.fillStyle = grd; g.beginPath(); g.arc(b.x, b.y, b.r, 0, 7); g.fill();
+    }
+    g.strokeStyle = 'rgba(47, 181, 245, .12)'; g.lineWidth = 2;
+    for (let k = 0; k < 3; k++) { const r = ((t / 30 + k * 220) % 660); g.globalAlpha = 1 - r / 660; g.beginPath(); g.arc(w / 2, h * .42, r, 0, 7); g.stroke(); }
+    g.globalAlpha = 1;
+  });
+
+  // Deep Wave: flowing ribbons of light over deep blue, with floating dust
+  FX.register('deepwave', (st, g, w, h, t) => {
+    if (!st.d) st.d = Array.from({ length: 80 }, () => ({ x: R(0, w), y: R(0, h), r: R(.5, 1.8), s: R(.05, .3), ph: R(0, 7) }));
+    g.clearRect(0, 0, w, h);
+    g.globalCompositeOperation = 'lighter';
+    const ribbons = [[h * .58, 70, 'rgba(79, 163, 255, ', 0, 26], [h * .64, 54, 'rgba(140, 200, 255, ', 2, 20], [h * .7, 40, 'rgba(60, 120, 255, ', 4, 16]];
+    for (const [base, amp, col, ph, lines] of ribbons) {
+      for (let k = 0; k < lines; k++) {
+        const off = k * 2.2, a = .05 + .11 * Math.sin(k / lines * Math.PI);
+        g.strokeStyle = col + a + ')'; g.lineWidth = 1.2;
+        g.beginPath();
+        for (let x = -20; x <= w + 20; x += 14) {
+          const y = base + off + Math.sin(x / 260 + t / 2400 + ph + k * .04) * amp + Math.sin(x / 120 - t / 1700 + ph) * amp * .3;
+          x < 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+    }
+    for (const p of st.d) {
+      p.y -= p.s; p.x += Math.sin(t / 2000 + p.ph) * .15;
+      if (p.y < -5) { p.y = h + 5; p.x = R(0, w); }
+      g.fillStyle = `rgba(190, 220, 255, ${.25 + .5 * Math.abs(Math.sin(t / 900 + p.ph))})`;
+      g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+  });
+}
+
+/* ------------------------------------------------------------ greeting with your name */
+const nxRenderNewTab6 = renderNewTab;
+renderNewTab = function (el) {
+  nxRenderNewTab6(el);
+  const s = S.settings, gr = $('.nt-greet', el);
+  if (!gr || !s.userName || (s.greeting && s.greeting !== 'Welcome back')) return;
+  const hr = new Date().getHours();
+  const part = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+  gr.textContent = `${part}, ${s.userName}`;
+};
+
+/* ------------------------------------------------------------ windows: new window, tear-off, sync between windows */
+async function nxNewWindow(urls, incognito) { await api.newWindow({ urls: urls || [], incognito: !!incognito }); }
+function nxTabUrl(t) { return t.internal ? 'emi://' + t.internal : t.url || 'emi://newtab'; }
+async function nxMoveTabToWindow(t, at, targetId) {
+  if (!t || t.closing) return;
+  const url = nxTabUrl(t);
+  if (targetId) await api.sendTab(targetId, url, t.incognito);
+  else {
+    if (tabs.length === 1 && !at) return toast('This is already the only tab in its window');
+    await api.newWindow({ urls: [url], incognito: t.incognito, x: at ? at.x - 160 : undefined, y: at ? at.y - 18 : undefined });
+  }
+  const last = tabs.length === 1;
+  closeTab(t);
+  if (!t.incognito && S.closed.length && S.closed[S.closed.length - 1].url === t.url) S.closed.pop(); // moved, not closed
+  if (last && targetId) api.win('close');
+}
+// dragging a tab out of the window opens it in a new one (or drops it into another Nexio window)
+document.addEventListener('dragend', async e => {
+  const el = e.target && e.target.closest && e.target.closest('#tabs .tab');
+  if (!el) return;
+  const t = tabs.find(x => x.el === el);
+  if (!t) return;
+  let p;
+  try { p = await api.cursor(); } catch { return; }
+  const pad = 30;
+  const inside = p.x >= screenX - pad && p.x <= screenX + outerWidth + pad && p.y >= screenY - pad && p.y <= screenY + outerHeight + pad;
+  if (inside) return;
+  const others = await api.winList().catch(() => []);
+  const target = others.find(o => p.x >= o.bounds.x && p.x <= o.bounds.x + o.bounds.width && p.y >= o.bounds.y && p.y <= o.bounds.y + o.bounds.height);
+  if (!target && tabs.length === 1) return;
+  nxMoveTabToWindow(t, p, target && target.id);
+}, true);
+api.on('store-sync', d => {
+  if (!d || !S.settings) return;
+  const { key, value } = d;
+  if (key === 'settings' && value) {
+    const theme = S.settings.theme;
+    S.settings = deepMerge(clone(DEFAULT_SETTINGS), value);
+    applySettings();
+    if (typeof nxApplyVTabs === 'function') nxApplyVTabs();
+    if (active && active.internal && (theme !== S.settings.theme || active.internal !== 'settings')) renderInternal(active.internal);
+  } else if (key === 'bookmarks' && Array.isArray(value)) { S.bookmarks = value; renderBookmarksBar(); updateNav(); }
+  else if (key === 'history' && Array.isArray(value)) S.history = value;
+  else if (key === 'downloads' && Array.isArray(value)) S.downloads = value;
+});
+const nxTabMenu6 = tabMenu;
+tabMenu = function (t, e) {
+  nxTabMenu6(t, e);
+  const m = openPop && openPop.el;
+  if (!m) return;
+  const mk = (ic, label, run) => { const b = document.createElement('button'); b.className = 'mi'; b.innerHTML = `${icon(ic)}<span>${esc(label)}</span>`; b.onclick = () => { closePop(); run(); }; return b; };
+  const dup = [...$$('.mi', m)].find(b => /Duplicate/.test(b.textContent));
+  const add = [];
+  if (tabs.length > 1) add.push(mk('tearoff', 'Move to new window', () => nxMoveTabToWindow(t, null)));
+  if (!t.internal && /^https?:/.test(t.url || '') && !t.pinned) add.push(mk('snooze', 'Snooze tab…', () => setTimeout(() => nxSnoozeMenu(t, e), 40)));
+  api.winList().then(list => {
+    if (!m.isConnected) return;
+    list.slice(0, 4).forEach((w, i) => { const b = mk('window', `Move to window ${i + 2}`, () => nxMoveTabToWindow(t, null, w.id)); (add[0] || dup || $('.mi', m)).after(b); });
+  }).catch(() => { });
+  if (dup) add.reverse().forEach(b => dup.after(b));
+};
+
+/* ------------------------------------------------------------ tab snooze */
+function nxSnoozeMenu(t, e) {
+  const now = new Date(), at = (h, addDays = 0) => { const d = new Date(now); d.setDate(d.getDate() + addDays); d.setHours(h, 0, 0, 0); return d.getTime(); };
+  const eve = at(18) > now.getTime() + 30 * 60000 ? at(18) : null;
+  const opts = [['In 1 hour', now.getTime() + 3600000], ['In 3 hours', now.getTime() + 3 * 3600000], ...(eve ? [['This evening (18:00)', eve]] : []), ['Tomorrow morning (9:00)', at(9, 1)], ['Next week', at(9, 7)]];
+  showMenu(null, opts.map(([label, until]) => ({ icon: 'snooze', label, run: () => nxSnooze(t, until, label) })), { at: { x: e.clientX, y: e.clientY } });
+}
+function nxSnooze(t, until, label) {
+  const s = S.settings;
+  s.snoozed = [...(s.snoozed || []), { url: t.url, title: t.title, until }];
+  saveSettings();
+  closeTab(t);
+  if (S.closed.length && S.closed[S.closed.length - 1].url === t.url) S.closed.pop();
+  nxToast(/^In /.test(label) ? `Snoozed for ${label.slice(3)}` : `Snoozed until ${label.charAt(0).toLowerCase() + label.slice(1)}`, 'ok', [{ label: 'Undo', run: () => { s.snoozed = s.snoozed.filter(x => !(x.url === t.url && x.until === until)); saveSettings(); createTab(t.url, { afterActive: true }); } }]);
+}
+setInterval(() => {
+  const s = S.settings;
+  if (!s || !(s.snoozed || []).length || (S.win && S.win.secondary)) return;
+  const now = Date.now(), due = s.snoozed.filter(x => x.until <= now);
+  if (!due.length) return;
+  s.snoozed = s.snoozed.filter(x => x.until > now); saveSettings();
+  due.forEach(x => createTab(x.url, { background: true }));
+  nxToast(due.length === 1 ? `Your snoozed tab is back: ${due[0].title || hostOf(due[0].url)}` : `${due.length} snoozed tabs are back`, 'ok', [{ label: 'Show', run: () => { const t = tabs.find(x => x.url === due[0].url); t && activate(t); } }], 8000);
+}, 30000);
+
+/* ------------------------------------------------------------ focus sessions: a timer that blocks distracting sites */
+function nxFocusLeft() { return Math.max(0, (+S.settings.focusUntil || 0) - Date.now()); }
+function nxFocusBlocked(t) {
+  if (!t || t.internal || !nxFocusLeft()) return false;
+  const h = hostOf(t.url || '');
+  return !!h && (S.settings.focusSites || []).some(d => h === d || h.endsWith('.' + d));
+}
+function nxFocusStart(min) {
+  S.settings.focusMinutes = min;
+  S.settings.focusUntil = Date.now() + min * 60000;
+  saveSettings(); nxFocusTick();
+  toast(`Focus session on for ${min} minutes — distracting sites are blocked`, 'ok', 3200, 'focus');
+}
+function nxFocusStop(done) {
+  S.settings.focusUntil = 0; saveSettings(); nxFocusTick();
+  if (done) { nxToast('Focus session complete. Nice work!', 'ok', [{ label: 'Another one', run: () => nxFocusStart(+S.settings.focusMinutes || 25) }], 9000); if (typeof nxConfetti === 'function') nxConfetti(); }
+  else toast('Focus session ended', '', 2600, 'focus');
+}
+function nxFocusMenu(anchor) {
+  if (nxFocusLeft()) return nxFocusStop(false);
+  const el = popover(anchor || $('#btn-menu'), `<div class="fc"><h4>${icon('target')}Focus session</h4><p>Blocks ${(S.settings.focusSites || []).slice(0, 4).join(', ')}${(S.settings.focusSites || []).length > 4 ? '…' : ''} until the timer ends.</p>
+    <div class="fc-opts">${[15, 25, 50, 90].map(m => `<button class="fc-o ${+S.settings.focusMinutes === m ? 'on' : ''}" data-m="${m}"><b>${m}</b><small>min</small></button>`).join('')}</div>
+    <label class="fc-sites"><small>Blocked sites (comma separated)</small><input class="inp" id="fc-sites" value="${esc((S.settings.focusSites || []).join(', '))}" spellcheck="false"></label></div>`, { cls: 'fcpop' });
+  $('#fc-sites', el).onchange = e => { S.settings.focusSites = e.target.value.split(/[\s,]+/).map(x => x.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')).filter(Boolean); saveSettings(); };
+  $$('[data-m]', el).forEach(b => b.onclick = () => { $('#fc-sites', el).dispatchEvent(new Event('change')); closePop(); nxFocusStart(+b.dataset.m); });
+}
+function nxFocusTick() {
+  const left = nxFocusLeft();
+  let chip = $('#focus-chip');
+  if (left && !chip) {
+    chip = document.createElement('button');
+    chip.id = 'focus-chip';
+    chip.title = 'Focus session — click to end it';
+    chip.onclick = () => nxFocusStop(false);
+    $('#statusbar').prepend(chip);
+  }
+  if (chip) {
+    if (!left) chip.remove();
+    else { const m = Math.floor(left / 60000), sec = Math.floor(left / 1000) % 60; chip.innerHTML = `${icon('target')}<span>${m}:${String(sec).padStart(2, '0')}</span><i style="width:${(100 - left / ((+S.settings.focusMinutes || 25) * 600)).toFixed(1)}%"></i>`; }
+  }
+  if (!left && +S.settings.focusUntil) return nxFocusStop(true);
+  // the shield over blocked sites
+  let sh = $('#focus-shield');
+  const blocked = nxFocusBlocked(active);
+  if (blocked && !sh) {
+    sh = document.createElement('div');
+    sh.id = 'focus-shield';
+    $('#content').appendChild(sh);
+    try { active.view && active.view.executeJavaScript('document.querySelectorAll("video,audio").forEach(m => m.pause())', false).catch(() => { }); } catch { }
+  }
+  if (sh && !blocked) sh.remove();
+  if (sh && blocked) {
+    const m = Math.ceil(left / 60000);
+    const host = hostOf(active.url);
+    if (sh.dataset.h !== host + m) {
+      sh.dataset.h = host + m;
+      sh.innerHTML = `<div class="fs-card"><div class="fs-ring">${icon('target')}</div><h2>Stay focused</h2><p><b>${esc(host)}</b> is blocked for ${m} more minute${m === 1 ? '' : 's'}.</p><div class="row"><button class="btn" data-f="back">${icon('back')}Go back</button><button class="btn" data-f="end">End session</button></div></div>`;
+      hydrateIcons(sh);
+      $('[data-f=back]', sh).onclick = () => { if (canBack(active)) goBack(); else navigate(active, 'emi://newtab'); };
+      $('[data-f=end]', sh).onclick = () => nxFocusStop(false);
+    }
+  }
+}
+setInterval(() => { if (S.settings) nxFocusTick(); }, 1000);
+const nxUpdateTab6 = updateTab;
+updateTab = function (t) { nxUpdateTab6(t); if (t === active && S.settings && +S.settings.focusUntil) nxFocusTick(); };
+
+/* ------------------------------------------------------------ colour picker + duplicate tabs */
+async function nxEyedropper() {
+  if (!('EyeDropper' in window)) return toast('The colour picker isn’t available here');
+  try {
+    const r = await new EyeDropper().open();
+    await navigator.clipboard.writeText(r.sRGBHex);
+    const t = nxToast(`Copied ${r.sRGBHex}`, 'ok', [{ label: 'Use as accent', run: () => { S.settings.colors = { ...S.settings.colors, accent: r.sRGBHex }; settingChanged('colors'); saveSettings(); } }]);
+    const sw = document.createElement('i'); sw.className = 'swatch'; sw.style.background = r.sRGBHex; t.prepend(sw);
+  } catch { }
+}
+const nxCreateTab6 = createTab;
+createTab = function (url, o = {}) {
+  const t = nxCreateTab6(url, o);
+  // opening a page you already have open? offer to jump to it instead
+  if (o.dupCheck !== false && typeof url === 'string' && /^https?:/.test(url) && !o.background) {
+    const twin = tabs.find(x => x !== t && !x.closing && x.url === url && x.incognito === t.incognito);
+    if (twin) nxToast('This page is already open in another tab', '', [{ label: 'Switch to it', run: () => { closeTab(t); activate(twin); } }], 5000);
+  }
+  return t;
+};
+
+/* ------------------------------------------------------------ the new setup wizard */
+nxOnboarding = async function () {
+  if ($('#onb')) return;
+  const sources = await api.importDetect().catch(() => []);
+  const s = S.settings;
+  const w = document.createElement('div');
+  w.id = 'onb';
+  w.className = 'onb2';
+  const PICKS = ['xeno', 'vice', 'lagoon', 'deepwave', 'plaza', 'pocket', 'p5', 'midnight', 'purple', 'sakura', 'matrix', 'light'];
+  const STEPS = [['Welcome', 'sparkle'], ['Your look', 'palette'], ['About you', 'smile'], ['Bring your stuff', 'import'], ['Superpowers', 'crown'], ['Default browser', 'globe'], ['Ready', 'rocket2']];
+  const mock = () => `<div class="onb-mock"><div class="mk-top"><span class="mk-logo">${logoSvg()}</span><span class="mk-tab on"><i></i>New tab</span><span class="mk-tab"><i></i>Music</span><span class="mk-tab"><i></i>Docs</span></div>
+    <div class="mk-bar"><span></span><span></span><span class="mk-url">Search or enter address</span></div>
+    <div class="mk-page"><div class="mk-scene"></div><b class="mk-clock">${new Date().toTimeString().slice(0, 5)}</b><span class="mk-greet">${esc(s.userName ? 'Hi, ' + s.userName : 'Welcome back')}</span><span class="mk-search"></span><div class="mk-tiles">${'<i></i>'.repeat(6)}</div></div></div>`;
+  const steps = [
+    () => `<div class="onb-hero"><div class="onb-orbit"><div class="onb-logo">${logoSvg()}</div><i></i><i></i><i></i></div><h1>Welcome to <span class="grad">Nexio</span></h1>
+      <p class="onb-type">A browser that’s <span id="onb-word">fast.</span></p><button class="btn primary big" data-next>${icon('rocket2')}Let’s set it up</button><small class="onb-time">Takes about 30 seconds</small></div>`,
+    () => `<h2>${icon('palette')}Pick your look</h2><p class="onb-sub">Every theme comes with its own animated new tab page. Change it any time.</p>
+      <div class="onb-look">${mock()}<div class="onb-themes">${PICKS.filter(k => THEMES[k]).map((k, n) => `<button class="onb-theme ${s.theme === k ? 'on' : ''}" data-theme-pick="${k}" style="animation-delay:${dur(n * 35)}ms"><span class="pv pv-${k}" style="background:${THEMES[k].bg}"><i style="background:${THEMES[k].accent}"></i><i style="background:${THEMES[k].panel2}"></i></span><b>${esc(THEMES[k].name)}</b></button>`).join('')}</div></div>
+      <label class="onb-row"><span>${icon('sparkle')}Animated live wallpaper</span><span class="switch"><input type="checkbox" id="onb-live" ${s.liveWallpaper !== 'off' ? 'checked' : ''}><b></b></span></label>`,
+    () => `<h2>${icon('smile')}A bit about you</h2><p class="onb-sub">Nexio greets you by name and fits how you like to work.</p>
+      <label class="onb-name"><small>What should Nexio call you?</small><input class="inp" id="onb-name" maxlength="24" placeholder="Your name (optional)" value="${esc(s.userName || '')}" spellcheck="false"></label>
+      <div class="onb-choice"><small>Tabs</small><div class="onb-cards">
+        <button class="onb-card2 ${!s.verticalTabs ? 'on' : ''}" data-vt="0"><span class="lay lay-h"><i></i><i></i><i></i><b></b></span><b>On top</b><small>The classic</small></button>
+        <button class="onb-card2 ${s.verticalTabs ? 'on' : ''}" data-vt="1"><span class="lay lay-v"><i></i><i></i><i></i><b></b></span><b>On the side</b><small>Great for lots of tabs</small></button></div></div>
+      <div class="onb-choice"><small>Motion</small><div class="onb-cards three">
+        ${[['silky', 'sparkle', 'Silky', 'All the animations'], ['balanced', 'gauge', 'Balanced', 'Smooth and light'], ['extreme', 'rocket', 'Extreme', 'Max speed, less eye candy']].map(([k, ic, t, d]) => `<button class="onb-card2 ${(s.perfMode || 'balanced') === k ? 'on' : ''}" data-perf="${k}"><span class="pw-i">${icon(ic)}</span><b>${t}</b><small>${d}</small></button>`).join('')}</div></div>`,
+    () => `<h2>${icon('import')}Bring your stuff</h2><p class="onb-sub">Copy bookmarks and history from the browser you used before.</p>
+      <div class="onb-list">${sources.length ? sources.map((x, i) => `<label class="imp-src"><input type="radio" name="onbsrc" value="${i}" ${i === 0 ? 'checked' : ''}><span class="imp-mark">${BROWSER_MARK[x.id] || '?'}</span><span class="imp-name"><b>${esc(x.browser)}</b><small>${esc(x.profile)}</small></span><i class="imp-dot"></i></label>`).join('') : '<div class="imp-none">No other browsers found — no problem!</div>'}</div>
+      <div class="onb-status" id="onb-imp"></div>
+      ${sources.length ? `<button class="btn" id="onb-import">${icon('import')}Import now</button>` : ''}`,
+    () => `<h2>${icon('crown')}Superpowers</h2><p class="onb-sub">Turn on what you like. All free, all private.</p>
+      <div class="onb-powers">${[['adblock', 'shieldcheck', 'Ad & tracker blocker', 'Faster, cleaner pages'], ['yt', 'play', 'YouTube ad skipper', 'Skips video ads automatically'], ['passwordManager', 'key', 'Password manager', 'Encrypted, with autofill'], ['searchSuggest', 'search', 'Search suggestions', 'Ideas as you type'], ['sidebar', 'sidebar', 'Sidebar', 'Chat, music & notes on the side'], ['memorySaver', 'cpu', 'Memory saver', 'Sleeps tabs you aren’t using']]
+        .map(([k, ic, t, d], n) => `<label class="onb-power" style="animation-delay:${dur(n * 50)}ms"><span class="pw-i">${icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${k === 'yt' ? ((s.plugins || {})['yt-adskip'] !== false ? 'checked' : '') : k === 'sidebar' ? (s.sidebar ? 'checked' : '') : k === 'memorySaver' ? (+s.memorySaver ? 'checked' : '') : (s[k] !== false ? 'checked' : '')}><b></b></span></label>`).join('')}</div>`,
+    () => `<h2>${icon('globe')}Make Nexio your default</h2><p class="onb-sub">Links you click in other apps will open in Nexio.</p>
+      <div class="onb-default"><div class="onb-logo small">${logoSvg()}</div><button class="btn primary big" id="onb-default">${icon('check')}Set as default browser</button><small>${navigator.platform.startsWith('Win') ? 'Windows opens its Default apps page — pick Nexio there.' : ''}</small></div>`,
+    () => `<div class="onb-hero done"><div class="onb-check">${icon('check')}</div><h1>You’re all set${s.userName ? ', ' + esc(s.userName) : ''}!</h1>
+      <div class="onb-summary">${[[icon('palette'), (THEMES[s.theme] || {}).name || 'Custom theme'], [icon(s.verticalTabs ? 'vtabs' : 'tabs'), s.verticalTabs ? 'Side tabs' : 'Top tabs'], [icon('gauge'), { silky: 'Silky', balanced: 'Balanced', extreme: 'Extreme' }[s.perfMode] || 'Balanced'], [icon('shieldcheck'), s.adblock !== false ? 'Ad blocker on' : 'Ad blocker off']].map(([i, t], n) => `<span style="animation-delay:${dur(200 + n * 90)}ms">${i}${esc(t)}</span>`).join('')}</div>
+      <p>Tip: <kbd class="k">Ctrl</kbd>+<kbd class="k">Shift</kbd>+<kbd class="k">P</kbd> opens the command palette, and you can drag a tab out to give it its own window.</p><button class="btn primary big" data-finish>${icon('rocket2')}Start browsing</button></div>`
+  ];
+  let i = 0;
+  w.innerHTML = `<canvas class="onb-bg"></canvas><div class="onb-glow"></div>
+    <div class="onb-card"><aside class="onb-rail"><div class="onb-brand"><span class="onb-logo small">${logoSvg()}</span><b>Nexio</b></div>
+      <ol class="onb-steps">${STEPS.map(([t, ic], k) => `<li data-k="${k}"><span class="st-i">${icon(ic)}</span><span>${t}</span></li>`).join('')}</ol>
+      <small class="onb-by">Made by emilio p</small></aside>
+    <div class="onb-main"><div class="onb-body"></div><div class="onb-foot"><div class="onb-prog"><i></i></div><button class="btn" data-skip>Skip setup</button><button class="btn" data-back>Back</button><button class="btn primary" data-next>Next</button></div></div></div>`;
+  hydrateIcons(w);
+  document.body.appendChild(w);
+  const bgScene = () => { if (typeof FX !== 'object' || S.settings.perfMode === 'extreme') return; FX.startLive($('.onb-bg', w), nxLiveKind() || 'aurora'); };
+  bgScene();
+  const body = $('.onb-body', w);
+  let wordTimer = null;
+  const finish = () => { clearInterval(wordTimer); s.onboarded = true; saveSettings(); w.classList.add('out'); setTimeout(() => { w.remove(); if (active && active.internal === 'newtab') renderInternal('newtab'); }, dur(450) + 50); };
+  const show = dir => {
+    clearInterval(wordTimer);
+    body.classList.remove('in-l', 'in-r'); void body.offsetWidth;
+    body.innerHTML = steps[i]();
+    body.classList.add(dir < 0 ? 'in-l' : 'in-r');
+    hydrateIcons(body);
+    w.dataset.step = i;
+    $$('.onb-steps li', w).forEach((d, k) => { d.classList.toggle('on', k === i); d.classList.toggle('done', k < i); });
+    $('.onb-prog i', w).style.width = (i / (steps.length - 1) * 100) + '%';
+    $('[data-back]', w).style.visibility = i > 0 && i < steps.length - 1 ? 'visible' : 'hidden';
+    $('.onb-foot [data-next]', w).style.display = i === 0 || i === steps.length - 1 ? 'none' : '';
+    $('[data-skip]', w).style.display = i === steps.length - 1 ? 'none' : '';
+    bind();
+    if (i === 0) { const words = ['fast.', 'private.', 'beautiful.', 'yours.']; let k = 0; wordTimer = setInterval(() => { const el = $('#onb-word', body); if (!el) return clearInterval(wordTimer); k = (k + 1) % words.length; el.classList.remove('swap'); void el.offsetWidth; el.textContent = words[k]; el.classList.add('swap'); }, 1600); }
+    if (i === steps.length - 1) nxConfetti();
+  };
+  const bind = () => {
+    $$('[data-next]', body).forEach(b => b.onclick = () => { i++; show(1); });
+    const fin = $('[data-finish]', body); if (fin) fin.onclick = finish;
+    $$('[data-theme-pick]', body).forEach(b => b.onclick = () => {
+      applyTheme(b.dataset.themePick);
+      $$('[data-theme-pick]', body).forEach(x => x.classList.toggle('on', x === b));
+      const mk = $('.onb-mock', body); if (mk) { mk.classList.remove('bump'); void mk.offsetWidth; mk.classList.add('bump'); }
+      bgScene();
+    });
+    const live = $('#onb-live', body); if (live) live.onchange = () => { s.liveWallpaper = live.checked ? 'auto' : 'off'; saveSettings(); bgScene(); };
+    const nm = $('#onb-name', body); if (nm) { nm.oninput = () => { s.userName = nm.value.trim().slice(0, 24); saveSettings(); }; nm.onkeydown = e => { if (e.key === 'Enter') { i++; show(1); } }; setTimeout(() => nm.focus(), 120); }
+    $$('[data-vt]', body).forEach(b => b.onclick = () => { s.verticalTabs = b.dataset.vt === '1'; saveSettings(); if (typeof nxApplyVTabs === 'function') nxApplyVTabs(); $$('[data-vt]', body).forEach(x => x.classList.toggle('on', x === b)); });
+    $$('[data-perf]', body).forEach(b => b.onclick = () => { nxSetPerf(b.dataset.perf); $$('[data-perf]', body).forEach(x => x.classList.toggle('on', x === b)); });
+    const imp = $('#onb-import', body);
+    if (imp) imp.onclick = async () => {
+      const src = sources[+(($('input[name=onbsrc]:checked', body) || {}).value)];
+      if (!src) return;
+      imp.disabled = true; $('#onb-imp', body).innerHTML = `<span class="spinner"></span>Importing from ${esc(src.browser)}…`;
+      const r = await api.importRun(src.idx, { bookmarks: true, history: true });
+      const { nb, nh } = mergeImport(r, src.browser);
+      $('#onb-imp', body).innerHTML = `<span class="imp-ok">${icon('check')}</span>Imported ${nb} bookmarks and ${nh.toLocaleString()} history entries`;
+      imp.remove();
+    };
+    $$('[data-power]', body).forEach(c => c.onchange = () => {
+      const k = c.dataset.power;
+      if (k === 'yt') s.plugins = { ...(s.plugins || {}), 'yt-adskip': c.checked };
+      else if (k === 'sidebar') { s.sidebar = c.checked; nxRenderSidebar(); }
+      else if (k === 'memorySaver') s.memorySaver = c.checked ? 8 : 0;
+      else s[k] = c.checked;
+      saveSettings();
+    });
+    const def = $('#onb-default', body); if (def) def.onclick = async () => { await api.makeDefault(); def.innerHTML = `${icon('check')}Done — pick Nexio in the window that opened`; };
+  };
+  $('[data-skip]', w).onclick = finish;
+  $('[data-back]', w).onclick = () => { if (i > 0) { i--; show(-1); } };
+  $('.onb-foot [data-next]', w).onclick = () => { if (i < steps.length - 1) { i++; show(1); } };
+  $$('.onb-steps li', w).forEach(li => li.onclick = () => { const k = +li.dataset.k; if (k < i) { i = k; show(-1); } });
+  w.addEventListener('keydown', e => { if (e.key === 'ArrowRight' && e.target.tagName !== 'INPUT' && i > 0 && i < steps.length - 1) { i++; show(1); } if (e.key === 'ArrowLeft' && e.target.tagName !== 'INPUT' && i > 0 && i < steps.length - 1) { i--; show(-1); } });
+  show(1);
+};
+
+/* ------------------------------------------------------------ shortcuts, palette, menu, settings */
+SC['ctrl+n'] = () => nxNewWindow();
+SC['ctrl+shift+f'] = () => nxFocusMenu();
+const nxPalette6 = paletteCommands;
+paletteCommands = function () {
+  const c = (label, ic, k, run) => ({ label, ico: icon(ic), k, run });
+  const sn = (S.settings.snoozed || []);
+  return [...nxPalette6(),
+    c('New window', 'window', 'Ctrl+N', () => nxNewWindow()),
+    c('New incognito window', 'incog', '', () => nxNewWindow([], true)),
+    ...(tabs.length > 1 ? [c('Move tab to a new window', 'tearoff', '', () => nxMoveTabToWindow(active, null))] : []),
+    c(nxFocusLeft() ? 'End focus session' : 'Start a focus session', 'target', 'Ctrl+Shift+F', () => nxFocusLeft() ? nxFocusStop(false) : nxFocusMenu()),
+    c('Pick a colour from the screen', 'pipette', '', nxEyedropper),
+    ...sn.map(x => c('Wake snoozed tab: ' + (x.title || hostOf(x.url)), 'snooze', '', () => { S.settings.snoozed = sn.filter(y => y !== x); saveSettings(); createTab(x.url); }))];
+};
+const nxMainMenu6 = mainMenu;
+mainMenu = function () {
+  nxMainMenu6();
+  const m = openPop && openPop.el;
+  if (!m) return;
+  const mk = (ic, label, k, run) => { const b = document.createElement('button'); b.className = 'mi'; b.innerHTML = `${icon(ic)}<span>${label}</span>${k ? `<span class="k">${k}</span>` : ''}`; b.onclick = () => { closePop(); setTimeout(run, 30); }; return b; };
+  const first = $('.mi', m);
+  if (first) first.after(mk('window', 'New window', 'Ctrl+N', () => nxNewWindow()));
+  const ref = [...$$('.mi', m)].find(b => /Read aloud/.test(b.textContent));
+  if (ref) ref.after(mk('target', nxFocusLeft() ? 'End focus session' : 'Focus session', 'Ctrl+Shift+F', () => nxFocusLeft() ? nxFocusStop(false) : nxFocusMenu()), mk('pipette', 'Colour picker', '', nxEyedropper));
+  const z = S.settings.uiScale / 100, H = innerHeight / z;
+  if (m.offsetTop + m.offsetHeight > H - 8) m.style.top = Math.max(8, H - m.offsetHeight - 8) + 'px';
+};
+const nxRenderSettings6 = renderSettings;
+renderSettings = function (el) {
+  nxRenderSettings6(el);
+  const s = S.settings;
+  const nt = $('#sec-newtab', el);
+  if (nt) {
+    nt.insertAdjacentHTML('beforeend', `<div class="opt"><div class="ol"><b>Your name</b><small>The new tab greets you by name (when the greeting is “Welcome back”)</small></div><div class="oc"><input class="inp" id="nx-uname" maxlength="24" value="${esc(s.userName || '')}" placeholder="Optional" spellcheck="false"></div></div>`);
+    $('#nx-uname', el).onchange = e => { s.userName = e.target.value.trim(); saveSettings(); };
+  }
+  const br = $('#sec-browsing', el);
+  if (br) {
+    br.insertAdjacentHTML('beforeend', `<div class="opt"><div class="ol"><b>Focus sessions</b><small>Sites blocked while a focus timer runs (Ctrl+Shift+F)</small></div><div class="oc"><input class="inp" id="nx-fsites" value="${esc((s.focusSites || []).join(', '))}" spellcheck="false" style="width:260px"></div></div>`);
+    $('#nx-fsites', el).onchange = e => { s.focusSites = e.target.value.split(/[\s,]+/).map(x => x.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')).filter(Boolean); saveSettings(); };
+  }
+};

@@ -1,0 +1,101 @@
+{
+  "name": "nexio",
+  "productName": "Nexio",
+  "version": "2.7.0",
+  "description": "Nexio",
+  "main": "main.js",
+  "author": "emilio p",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "icon": "node build/gen-icon.js",
+    "dist": "node build/gen-icon.js && node build/gen-installer-art.js && electron-builder --win nsis --x64",
+    "dist:portable": "node build/gen-icon.js && electron-builder --win portable --x64",
+    "dist:linux": "node build/gen-icon.js && electron-builder --linux AppImage tar.gz --x64"
+  },
+  "build": {
+    "appId": "com.emi.broswer",
+    "productName": "Nexio",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**/*",
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "tor",
+        "to": "tor",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "legalTrademarks": "Nexio"
+    },
+    "portable": {
+      "artifactName": "Nexio.exe"
+    },
+    "nsis": {
+      "artifactName": "Nexio-Setup.exe",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nexio",
+      "uninstallDisplayName": "Nexio",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh"
+    },
+    "copyright": "Nexio — made by emilio p",
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Network",
+      "icon": "build/icon.png",
+      "executableName": "nexio",
+      "artifactName": "Nexio-${version}.${ext}",
+      "synopsis": "Nexio web browser"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.3.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@ghostery/adblocker": "^2.20.3",
+    "adm-zip": "^0.6.1",
+    "qrcode": "^1.5.4"
+  },
+  "desktopName": "nexio.desktop"
+}

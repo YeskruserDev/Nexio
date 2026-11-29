@@ -1,0 +1,21 @@
+[
+  ["setup", "document.querySelector('#onb [data-skip]').click(); navigate(active, 'https://en.wikipedia.org/wiki/Lagoon'); createTab('https://en.wikipedia.org/wiki/Coral_reef', {background: true}); void 0", 5000],
+  ["rl", "nxRLToggle(); createTab(); setTimeout(() => console.log('RL ' + nxRL().length), 300); void 0", 1500],
+  ["th-xeno", "applyTheme('xeno'); renderInternal('newtab')", 1800],
+  ["th-midnight", "applyTheme('midnight'); renderInternal('newtab')", 1800],
+  ["th-purple", "applyTheme('purple'); renderInternal('newtab')", 1800],
+  ["th-crimson", "applyTheme('crimson'); renderInternal('newtab')", 1800],
+  ["th-matrix", "applyTheme('matrix'); renderInternal('newtab')", 2200],
+  ["th-ocean", "applyTheme('ocean'); renderInternal('newtab')", 1800],
+  ["th-sunset", "applyTheme('sunset'); renderInternal('newtab')", 1800],
+  ["th-sakura", "applyTheme('sakura'); renderInternal('newtab')", 2200],
+  ["th-mono", "applyTheme('mono'); renderInternal('newtab')", 1800],
+  ["th-light", "applyTheme('light'); renderInternal('newtab')", 1800],
+  ["th-paper", "applyTheme('paper'); renderInternal('newtab')", 2200],
+  ["th-p5", "applyTheme('p5'); renderInternal('newtab')", 1500],
+  ["settings-themes", "applyTheme('xeno'); openPage('settings', 'appearance')", 2000],
+  ["rl-pop", "activate(tabs[0]); setTimeout(() => nxRLPopover(document.querySelector('#btn-rl')), 600)", 1500],
+  ["convert", "closePop(); const u = document.querySelector('#url'); u.focus(); u.value = '10 km in miles'; u.dispatchEvent(new Event('input')); setTimeout(() => console.log('CONV ' + nxConvert('10 km in miles') + ' | ' + nxConvert('100 f to c') + ' | ' + nxConvert('2 gb in mb')), 200)", 1200],
+  ["hints", "document.querySelector('#url').blur(); document.querySelector('#suggest').classList.remove('show'); nxLinkHints()", 1500],
+  ["end", "active.view.executeJavaScript('window.__nxHintsOff && window.__nxHintsOff()'); console.log('TOUR-END')", 400]
+]

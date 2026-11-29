@@ -1,0 +1,13 @@
+[
+  ["sv-0", "document.querySelector('#onb [data-skip]').click(); navigate(active, 'https://en.wikipedia.org/wiki/Lagoon'); void 0", 5000],
+  ["sv-html", "viewSource(); setTimeout(() => console.log('SV tab=' + active.internal + ' title=' + active.title + ' omni=' + document.querySelector('#url').value + ' lines=' + document.querySelectorAll('.sv-chunk').length + ' filled=' + document.querySelectorAll('.sv-chunk[data-f]').length), 3000)", 3600],
+  ["sv-find", "openFind(); const q = document.querySelector('#sv-q'); q.value = 'lagoon'; q.dispatchEvent(new Event('input')); setTimeout(() => { document.querySelector('[data-a=next]').click(); document.querySelector('[data-a=next]').click(); console.log('SV find=' + document.querySelector('#sv-count').textContent); }, 600)", 1600],
+  ["sv-deep", "document.querySelector('.sv-scroll').scrollTop = 1e9; setTimeout(() => console.log('SV deep filled=' + document.querySelectorAll('.sv-chunk[data-f]').length + ' top=' + document.querySelector('.sv-scroll').scrollTop), 500)", 1200],
+  ["sv-wrap", "document.querySelector('[data-a=wrap]').click()", 1200],
+  ["sv-js", "document.querySelector('[data-a=wrap]').click(); navigate(active, 'view-source:https://en.wikipedia.org/w/load.php?lang=en&modules=startup&only=scripts&raw=1&skin=vector-2022'); void 0", 3500],
+  ["sv-pretty", "document.querySelector('[data-a=pretty]').click(); setTimeout(() => console.log('SV pretty lines=' + document.querySelector('.sv-title small').textContent), 1500)", 2200],
+  ["sv-css", "navigate(active, 'view-source:https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022'); void 0", 3500],
+  ["sv-back", "goBack(); goBack(); setTimeout(() => console.log('SV back=' + active.url + ' internal=' + active.internal), 800)", 1500],
+  ["sv-switch", "createTab(); setTimeout(() => cycleTab(-1), 600); setTimeout(() => console.log('SV after switch internal=' + active.internal + ' scroll=' + (document.querySelector('.sv-scroll') || {}).scrollTop), 1400)", 2000],
+  ["end", "console.log('TOUR-END')", 300]
+]

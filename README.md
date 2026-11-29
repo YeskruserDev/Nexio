@@ -1,0 +1,98 @@
+<p align="center">
+  <img src="build/icon.png" width="120" alt="Nexio logo">
+</p>
+
+<h1 align="center">Nexio</h1>
+
+<p align="center"><b>A fast, private and endlessly customizable web browser.</b><br>Made by emilio p.</p>
+
+---
+
+## Features
+
+**Browsing**
+- Tabs with drag-to-reorder, pinned tabs, tab sleeping, hover previews and a gliding tab indicator
+- **Code viewer** (`Ctrl+U`) with syntax colours, instant scrolling through huge files, search, pretty print, word wrap and clickable links
+- **Reading list**, keyboard **link hints** (`Alt+F`) and a unit converter in the address bar ("10 km in miles")
+- **Multiple windows** — drag a tab out of the strip to give it its own window, or drop it onto another Nexio window (`Ctrl+N` for a new one)
+- **Focus sessions** (`Ctrl+Shift+F`) that block distracting sites, **tab snooze**, a screen colour picker and a duplicate-tab finder
+- **Tab groups** — named, coloured, collapsible (`Ctrl+Shift+G`), and an optional **vertical tabs** layout
+- **Tab search** (`Ctrl+Shift+A`) across open and recently closed tabs
+- **Task manager** (`Shift+Esc`) with memory and CPU per tab, plus a **Memory saver** that sleeps tabs you aren't using
+- **Site info** from the lock icon: permissions, cookies, per-site ad blocking and one-click "clear site data"
+- **Boosts** — your own CSS for any site, with presets like dark mode and bigger text
+- Media controls in the toolbar, **read aloud** (`Alt+R`), and weather on the new tab page
+- **Split view** — two pages side by side
+- **Peek** — preview a link in a floating window without leaving the page
+- **Workspaces** — save your open tabs and reopen them all in one click
+- Command palette (`Ctrl+Shift+P`), search suggestions, an address-bar calculator and a "go to copied link" chip
+- Reader mode (`F7`), translate page, share via QR code, screenshots, picture-in-picture, zen mode
+- Real full screen for videos, plus an immersive `F11` mode
+- Sidebar with web panels (ChatGPT, WhatsApp, Discord…) and quick notes
+- Bookmarks with folders, history, a smooth downloads manager, and per-site zoom memory
+
+**Privacy & security**
+- Built-in ad & tracker blocker (EasyList-based) and a free YouTube ad skipper
+- Free VPN mode through the Tor network (Tor is bundled on Windows), or use your own proxy
+- Encrypted password manager with autofill, a strong-password generator, an optional PIN lock and CSV import
+- HTTPS-only mode, sandboxed pages, quiet permission defaults, and automatic daily backups of your data
+- Incognito tabs with their own "ghost" theme
+
+**Make it yours**
+- 17 themes, each with its own animated new tab: Xeno Dark, Midnight City, Purple Haze, Ember, Code Rain, Deep Sea, Desert Dusk, Sakura, Graphite, Daylight, Paper, Phantom, Vice Sunset, Lagoon, Plaza, Deep Wave and Pocket 8-bit
+- A guided setup wizard with a live theme preview
+- **Theme Studio** — code your own theme in CSS
+- Live animated wallpapers, custom backgrounds, any font, a custom cursor and adjustable shortcut tiles
+- Performance modes: Silky smooth, Balanced or Extreme performance
+- Built-in plugins (site skins, cookie-popup hider, video speed controller, force dark mode…) and experimental Chrome extension support
+- Import bookmarks and history from Chrome, Edge, Brave, Opera, Opera GX, Vivaldi and Firefox
+
+## Download
+
+Get the latest installer from the [Releases](../../releases) page:
+
+- **Windows:** `Nexio-Setup.exe`
+- **Linux:** `Nexio-x.y.z.AppImage` or `.tar.gz`
+
+Windows SmartScreen may warn on first launch because the installer isn't code-signed. Click **More info → Run anyway**.
+
+## Build it yourself
+
+You need [Node.js](https://nodejs.org) 22 or newer.
+
+```bash
+npm install
+npm start          # run Nexio from source
+npm run dist       # build the Windows installer   -> dist/Nexio-Setup.exe
+npm run dist:linux # build Linux AppImage + tar.gz  (run this on Linux)
+```
+
+> **Windows tip:** if the build fails with a "could not open file" error, the folder path is too long for the installer tool. Move the project somewhere short, like `C:\Nexio`.
+
+Pushing a tag such as `v2.7.0` makes the GitHub Actions workflow in `.github/workflows/release.yml` build Windows and Linux and attach the installers to a GitHub Release automatically.
+
+## Project layout
+
+| Path | What it is |
+| --- | --- |
+| `main.js` | Main process: windows, sessions, ad blocking, VPN/Tor, downloads, permissions, password vault, IPC |
+| `preload.js` | The safe bridge between the browser UI and the main process |
+| `lib/` | Ad-block engine, plugins, Chrome-extension loader, password vault, reader mode |
+| `src/` | The browser UI: `index.html`, `styles.css`, `renderer.js`, feature modules `nexio*.js` and `fx.js` (animations) |
+| `build/` | App icon, installer artwork and installer script, plus the generators that draw them |
+| `tests/` | Automated UI tours (`tests/run-tour.ps1`) that drive Nexio with a throwaway profile and screenshot every step |
+| `tor/` | The bundled Tor client for the free VPN mode on Windows (see `tor/README.txt`) |
+
+## Contributing
+
+Ideas, bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits
+
+- Built with [Electron](https://www.electronjs.org) (Chromium)
+- Ad blocking by the [Ghostery adblocker](https://github.com/ghostery/adblocker) engine with EasyList / EasyPrivacy lists
+- Free VPN mode powered by [Tor](https://www.torproject.org)
+
+## License
+
+MIT — see [LICENSE](LICENSE). Made by emilio p.

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob: file:; media-src file: blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src *; font-src * data: file:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Nexio</title>
+  <link rel="stylesheet" href="styles.css">
+  <style id="font-css"></style>
+  <style id="theme-css"></style>
+  <style id="cursor-css"></style>
+  <style id="custom-css"></style>
+</head>
+<body>
+  <div id="app-bg"></div>
+
+  <!-- Startup intro -->
+  <div id="splash">
+    <div class="splash-inner">
+      <div class="splash-logo" data-logo></div>
+      <div class="splash-name"></div>
+      <div class="splash-bar"><i></i></div>
+    </div>
+  </div>
+
+  <div id="app">
+    <!-- Title bar + tabs -->
+    <header id="titlebar" class="chrome">
+      <div class="brand" title="Nexio"><span class="brand-logo" data-logo></span></div>
+      <div id="tabstrip">
+        <div id="tabs"></div>
+        <button id="newtab-btn" class="icon-btn" title="New tab (Ctrl+T)"><i data-ic="plus"></i></button>
+      </div>
+      <div class="drag-fill"></div>
+      <div class="win-ctrls">
+        <button data-win="min" title="Minimize"><i data-ic="min"></i></button>
+        <button data-win="max" title="Maximize"><i data-ic="max"></i></button>
+        <button data-win="close" class="close" title="Close"><i data-ic="x"></i></button>
+      </div>
+    </header>
+
+    <!-- Toolbar -->
+    <nav id="toolbar" class="chrome">
+      <button class="tb-btn" id="btn-back" title="Back (Alt+Left)"><i data-ic="back"></i><span>Back</span></button>
+      <button class="tb-btn" id="btn-fwd" title="Forward (Alt+Right)"><i data-ic="fwd"></i><span>Forward</span></button>
+      <button class="tb-btn" id="btn-reload" title="Reload (Ctrl+R)"><i data-ic="reload" class="ic-reload"></i><i data-ic="x" class="ic-stop"></i><span>Reload</span></button>
+      <button class="tb-btn" id="btn-home" title="Home (Alt+Home)"><i data-ic="home"></i><span>Home</span></button>
+
+      <div id="omnibox">
+        <span id="omni-icon"></span>
+        <input id="url" spellcheck="false" autocomplete="off" placeholder="Search or enter address">
+        <button id="btn-star" class="omni-btn" title="Bookmark this page (Ctrl+D)"><i data-ic="star"></i></button>
+        <div id="suggest"></div>
+      </div>
+
+      <button class="tb-btn" id="btn-vpn" title="VPN"><i data-ic="shield"></i><span>VPN</span></button>
+      <button class="tb-btn" id="btn-downloads" title="Downloads (Ctrl+J)"><i data-ic="download"></i><span>Downloads</span><b class="dl-ring"></b></button>
+      <button class="tb-btn icon-only" id="btn-plugins" title="Plugins &amp; extensions"><i data-ic="puzzle"></i></button>
+      <button class="tb-btn icon-only" id="btn-profile" title="Google account"><span class="avatar"><i data-ic="user"></i></span></button>
+      <button class="tb-btn icon-only" id="btn-menu" title="Menu"><i data-ic="menu"></i></button>
+    </nav>
+
+    <div id="bookmarks-bar" class="chrome"></div>
+
+    <div id="main-row">
+      <aside id="sidebar" class="chrome">
+        <div id="sb-rail"></div>
+        <div id="sb-panel"><div id="sb-panel-head"><span id="sb-panel-title"></span><button class="icon-btn" id="sb-panel-pop" title="Open in a tab"><i data-ic="newtab"></i></button><button class="icon-btn" id="sb-panel-close" title="Close panel"><i data-ic="x"></i></button></div><div id="sb-views"></div><div id="sb-resize"></div></div>
+      </aside>
+
+      <!-- Page area -->
+      <main id="content">
+        <div id="loadbar"><i></i></div>
+        <div id="views"></div>
+        <div id="internal"></div>
+        <div id="errpage"></div>
+        <div id="perm-bar"></div>
+        <div id="findbar">
+          <i data-ic="search"></i>
+          <input id="find-input" placeholder="Find in page" spellcheck="false">
+          <span id="find-count">0/0</span>
+          <button class="icon-btn" id="find-prev" title="Previous (Shift+Enter)"><i data-ic="up"></i></button>
+          <button class="icon-btn" id="find-next" title="Next (Enter)"><i data-ic="down"></i></button>
+          <button class="icon-btn" id="find-close" title="Close (Esc)"><i data-ic="x"></i></button>
+        </div>
+      </main>
+    </div>
+
+    <!-- Status bar -->
+    <footer id="statusbar" class="chrome">
+      <span class="sb-item" id="sb-state"><b class="dot"></b><span></span></span>
+      <span class="sb-link" id="sb-link"></span>
+      <span class="sb-spacer"></span>
+      <button class="sb-item" id="sb-zoom" title="Reset zoom">100%</button>
+      <button class="sb-item" id="sb-ads" title="Ad blocker"><i data-ic="shieldcheck"></i><span>0</span></button>
+      <button class="sb-item" id="sb-vpn" title="VPN status"><i data-ic="globe"></i><span>VPN off</span></button>
+      <span class="sb-item" id="sb-tabs"><i data-ic="tabs"></i><span>1</span></span>
+      <span class="sb-item sb-brand">Nexio</span>
+    </footer>
+  </div>
+
+  <div id="tab-preview"><img alt=""><div class="tp-t"></div><div class="tp-u"></div></div>
+  <div id="bye">
+    <div class="bye-inner">
+      <div class="bye-logo" data-logo></div>
+      <div class="bye-txt">See you soon</div>
+    </div>
+    <div class="bye-line"></div>
+  </div>
+  <div id="layer"></div>
+  <div id="toasts"></div>
+  <script src="fx.js"></script>
+  <script src="renderer.js"></script>
+  <script src="nexio.js"></script>
+  <script src="nexio2.js"></script>
+  <script src="nexio3.js"></script>
+  <script src="nexio4.js"></script>
+  <script src="nexio5.js"></script>
+  <script src="nexio6.js"></script>
+  <script src="nexio7.js"></script>
+  <script src="nexio8.js"></script>
+</body>
+</html>
