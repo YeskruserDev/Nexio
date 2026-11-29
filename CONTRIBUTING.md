@@ -52,6 +52,8 @@ Screenshots land in `tests/out/<name>/`. Look at them: a tour can pass while som
 
 The security tour uses a local fixture and prints `SECURITY-TOUR-END` on completion. Check the log for any `step error` entries.
 
+Run `node tests/credential-tour.js` in a desktop session with working secure storage to exercise password save and fill over HTTPS. Install OpenSSL or set `NEXIO_OPENSSL` to its executable path. The tour uses a temporary certificate and profile and checks the guest console for the fixture password.
+
 ## Building
 
 ```bash
