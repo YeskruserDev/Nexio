@@ -15,6 +15,7 @@
 - **Screenshot editor** (`Ctrl+Shift+S`): crop, draw, arrows, text and blur, then copy or save
 - **Mouse gestures**, a per-tab **volume booster** (up to 300 %), automatic picture-in-picture and instant startup
 - **Code viewer** (`Ctrl+U`) with syntax colours, instant scrolling through huge files, search, pretty print, word wrap and clickable links
+- Open local PDFs with `Ctrl+O` and read local or inline web PDFs in Chromium's built-in viewer. When opening several local files, the background tabs render on first use.
 - **Reading list**, keyboard **link hints** (`Alt+F`) and a unit converter in the address bar ("10 km in miles")
 - **Multiple windows** — drag a tab out of the strip to give it its own window, or drop it onto another Nexio window (`Ctrl+N` for a new one)
 - **Focus sessions** (`Ctrl+Shift+F`) that block distracting sites, **tab snooze**, a screen colour picker and a duplicate-tab finder
@@ -34,8 +35,9 @@
 - Bookmarks with folders, history, a smooth downloads manager, and per-site zoom memory
 
 **Privacy & security**
-- Built-in ad & tracker blocker (EasyList-based) and a free YouTube ad skipper
-- Free VPN mode through the Tor network (Tor is bundled on Windows), or use your own proxy
+- Ad and tracker blocking is on by default. It uses uBlock Origin's public filter lists with the Ghostery matching engine.
+- Open Google services from the profile button to use a separate browser session without Chrome extensions or Nexio password capture. Google handles sign-in. The session stays on this device and has its own cookies.
+- Route browser traffic through Tor (bundled on Windows) or a custom browser proxy. See [Tor Project guidance](https://support.torproject.org/tor-browser/security/using-tor-with-other-browsers/) for anonymity.
 - Encrypted password manager with autofill, a strong-password generator, an optional PIN lock and CSV import
 - HTTPS-only mode, sandboxed pages, quiet permission defaults, and automatic daily backups of your data
 - Incognito tabs with their own "ghost" theme
@@ -56,11 +58,11 @@ Get the latest installer from the [Releases](../../releases) page:
 - **Windows:** `Nexio-Setup.exe`
 - **Linux:** `Nexio-x.y.z.AppImage` or `.tar.gz`
 
-Windows SmartScreen may warn on first launch because the installer isn't code-signed. Click **More info → Run anyway**.
+The Windows installer is unsigned. Windows SmartScreen may warn on first launch.
 
 ## Build it yourself
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```bash
 npm install
@@ -88,12 +90,13 @@ Pushing a tag such as `v2.8.0` makes the GitHub Actions workflow in `.github/wor
 ## Contributing
 
 Ideas, bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+See the [roadmap](ROADMAP.md) for security, performance, Linux support, and feature work.
 
 ## Credits
 
 - Built with [Electron](https://www.electronjs.org) (Chromium)
-- Ad blocking by the [Ghostery adblocker](https://github.com/ghostery/adblocker) engine with EasyList / EasyPrivacy lists
-- Free VPN mode powered by [Tor](https://www.torproject.org)
+- Ad blocking by the [Ghostery adblocker](https://github.com/ghostery/adblocker) engine with [uBlock Origin filters](https://github.com/uBlockOrigin/uAssets), EasyList, EasyPrivacy, and Peter Lowe's list
+- Tor routing powered by the [Tor Project](https://www.torproject.org)
 
 ## License
 

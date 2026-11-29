@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.3 — live wallpapers, cinematic intro, setup wizard, what's new,
    reader mode, share/QR, translate, notes, shortcut sheet, default browser
@@ -86,7 +87,7 @@ async function nxOnboarding() {
       ${sources.length ? `<button class="btn" id="onb-import">${icon('import')}Import now</button>` : ''}`,
     () => `<h2>${icon('crown')}Superpowers</h2><p class="onb-sub">Turn on what you like. All free, all private.</p>
       <div class="onb-powers">${[['adblock', 'shieldcheck', 'Ad & tracker blocker', 'Faster, cleaner pages'], ['yt', 'play', 'YouTube ad skipper', 'Skips video ads automatically'], ['passwordManager', 'key', 'Password manager', 'Encrypted, with autofill'], ['searchSuggest', 'search', 'Search suggestions', 'Ideas as you type'], ['sidebar', 'sidebar', 'Sidebar', 'Chat, music & notes on the side']]
-        .map(([k, ic, t, d]) => `<label class="onb-power"><span class="pw-i">${icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${k === 'yt' ? ((s.plugins || {})['yt-adskip'] !== false ? 'checked' : '') : (k === 'sidebar' ? (s.sidebar ? 'checked' : '') : (s[k] !== false ? 'checked' : ''))}><b></b></span></label>`).join('')}</div>`,
+        .map(([k, ic, t, d]) => `<label class="onb-power"><span class="pw-i">${icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${k === 'yt' ? ((s.plugins || {})['yt-adskip'] !== false ? 'checked' : '') : (k === 'sidebar' ? (s.sidebar ? 'checked' : '') : (s[k] ? 'checked' : ''))}><b></b></span></label>`).join('')}</div>`,
     () => `<h2>${icon('globe')}Make Nexio your default</h2><p class="onb-sub">Links you click in other apps will open in Nexio.</p>
       <div class="onb-default"><div class="onb-logo small">${logoSvg()}</div><button class="btn primary big" id="onb-default">${icon('check')}Set as default browser</button><small>${navigator.platform.startsWith('Win') ? 'Windows opens its Default apps page — pick Nexio there.' : ''}</small></div>`,
     () => `<div class="onb-hero done"><div class="onb-check">${icon('check')}</div><h1>You’re all set!</h1><p>Tip: press <kbd class="k">Ctrl</kbd>+<kbd class="k">Shift</kbd>+<kbd class="k">P</kbd> for the command palette, or <kbd class="k">Ctrl</kbd>+<kbd class="k">/</kbd> to see every shortcut.</p><button class="btn primary big" data-finish>${icon('rocket2')}Start browsing</button></div>`
@@ -290,7 +291,7 @@ renderSettings = function (el) {
   const br = $('#sec-browsing', el);
   if (br) {
     br.insertAdjacentHTML('beforeend', `<div class="opt"><div class="ol"><b>Default browser</b><small id="nx-def-state">Checking…</small></div><div class="oc"><button class="btn sm" id="nx-def">${icon('globe')}Make Nexio default</button></div></div>
-      <div class="opt"><div class="ol"><b>Search suggestions</b><small>Show ideas from your search engine while you type in the address bar</small></div><div class="oc"><label class="switch"><input type="checkbox" id="nx-sug" ${s.searchSuggest !== false ? 'checked' : ''}><b></b></label></div></div>`);
+      <div class="opt"><div class="ol"><b>Search suggestions</b><small>Show ideas from your search engine while you type in the address bar</small></div><div class="oc"><label class="switch"><input type="checkbox" id="nx-sug" ${s.searchSuggest ? 'checked' : ''}><b></b></label></div></div>`);
     hydrateIcons(br);
     api.appDefault().then(d => { const st = $('#nx-def-state', el); if (st) st.textContent = d.isDefault ? 'Nexio is your default browser ✓' : 'Links from other apps open in another browser'; });
     $('#nx-def', el).onclick = () => api.makeDefault();

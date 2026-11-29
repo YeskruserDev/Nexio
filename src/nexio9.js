@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.8 — instant startup (restored tabs load when you open them),
    mouse gestures, a screenshot editor, a per-tab volume booster,
@@ -26,7 +27,9 @@ const nxBootAt = performance.now();
 let nxLazyNext = false;
 const nxCreateTab9 = createTab;
 createTab = function (url, o = {}) {
-  nxLazyNext = !!(o.background && S.settings && S.settings.lazyRestore !== false && performance.now() - nxBootAt < 6000 && /^https?:/i.test(url || ''));
+  nxLazyNext = !!(o.background && (o.lazy || (
+    S.settings?.lazyRestore !== false && performance.now() - nxBootAt < 6000 && /^https?:/i.test(url || '')
+  )));
   try { return nxCreateTab9(url, o); } finally { nxLazyNext = false; }
 };
 const nxCreateView9 = createView;
@@ -43,7 +46,11 @@ createView = function (t, url) {
   }
   nxCreateView9(t, url);
   const v = t.view;
-  v.addEventListener('dom-ready', () => { if (S.settings.gestures !== false) v.executeJavaScript(nxGestureJs()).catch(() => { }); nxApplyVolume(t); });
+  v.addEventListener('dom-ready', () => {
+    if (t.google || isPdfUrl(v.getURL())) return;
+    if (S.settings.gestures !== false) v.executeJavaScript(nxGestureJs()).catch(() => { });
+    nxApplyVolume(t);
+  });
   v.addEventListener('console-message', e => {
     const m = e.message || '';
     if (m.startsWith(NX_G_TOKEN)) nxRunGesture(t, m.slice(NX_G_TOKEN.length));

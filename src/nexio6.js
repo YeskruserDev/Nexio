@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.6 — Lagoon, Plaza, Deep Wave and Pocket themes with their own
    animated scenes, tab tear-off into new windows, a brand new setup
@@ -172,6 +173,7 @@ async function nxNewWindow(urls, incognito) { await api.newWindow({ urls: urls |
 function nxTabUrl(t) { return t.internal ? 'emi://' + t.internal : t.url || 'emi://newtab'; }
 async function nxMoveTabToWindow(t, at, targetId) {
   if (!t || t.closing) return;
+  if (t.google) return toast('Google session tabs stay in their original window');
   const url = nxTabUrl(t);
   if (targetId) await api.sendTab(targetId, url, t.incognito);
   else {
@@ -374,7 +376,7 @@ nxOnboarding = async function () {
       ${sources.length ? `<button class="btn" id="onb-import">${icon('import')}Import now</button>` : ''}`,
     () => `<h2>${icon('crown')}Superpowers</h2><p class="onb-sub">Turn on what you like. All free, all private.</p>
       <div class="onb-powers">${[['adblock', 'shieldcheck', 'Ad & tracker blocker', 'Faster, cleaner pages'], ['yt', 'play', 'YouTube ad skipper', 'Skips video ads automatically'], ['passwordManager', 'key', 'Password manager', 'Encrypted, with autofill'], ['searchSuggest', 'search', 'Search suggestions', 'Ideas as you type'], ['sidebar', 'sidebar', 'Sidebar', 'Chat, music & notes on the side'], ['memorySaver', 'cpu', 'Memory saver', 'Sleeps tabs you aren’t using']]
-        .map(([k, ic, t, d], n) => `<label class="onb-power" style="animation-delay:${dur(n * 50)}ms"><span class="pw-i">${icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${k === 'yt' ? ((s.plugins || {})['yt-adskip'] !== false ? 'checked' : '') : k === 'sidebar' ? (s.sidebar ? 'checked' : '') : k === 'memorySaver' ? (+s.memorySaver ? 'checked' : '') : (s[k] !== false ? 'checked' : '')}><b></b></span></label>`).join('')}</div>`,
+        .map(([k, ic, t, d], n) => `<label class="onb-power" style="animation-delay:${dur(n * 50)}ms"><span class="pw-i">${icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${k === 'yt' ? ((s.plugins || {})['yt-adskip'] !== false ? 'checked' : '') : k === 'sidebar' ? (s.sidebar ? 'checked' : '') : k === 'memorySaver' ? (+s.memorySaver ? 'checked' : '') : (s[k] ? 'checked' : '')}><b></b></span></label>`).join('')}</div>`,
     () => `<h2>${icon('globe')}Make Nexio your default</h2><p class="onb-sub">Links you click in other apps will open in Nexio.</p>
       <div class="onb-default"><div class="onb-logo small">${logoSvg()}</div><button class="btn primary big" id="onb-default">${icon('check')}Set as default browser</button><small>${navigator.platform.startsWith('Win') ? 'Windows opens its Default apps page — pick Nexio there.' : ''}</small></div>`,
     () => `<div class="onb-hero done"><div class="onb-check">${icon('check')}</div><h1>You’re all set${s.userName ? ', ' + esc(s.userName) : ''}!</h1>

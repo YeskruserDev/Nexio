@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.5 — tab groups, vertical tabs, site info, task manager,
    Boosts (per-site CSS), media hub, read aloud, weather, tab search,
@@ -220,7 +221,10 @@ async function nxSiteInfo() {
   const origin = new URL(t.url).origin, host = hostOf(t.url);
   const secure = /^https:/.test(t.url);
   const s = S.settings;
-  const [info, perms] = await Promise.all([api.siteInfo(origin, t.incognito).catch(() => null), api.permList().catch(() => [])]);
+  const [info, perms] = await Promise.all([
+    api.siteInfo(origin, t.incognito, t.google).catch(() => null),
+    t.incognito || t.google ? [] : api.permList().catch(() => [])
+  ]);
   const mine = perms.filter(p => p.origin === origin);
   const paused = (s.adblockAllow || []).includes(host);
   const boosted = !!(s.boosts || {})[host];
@@ -247,7 +251,7 @@ async function nxSiteInfo() {
   const zb = $('#si-zoom', el); if (zb) zb.onclick = () => { closePop(); zoomReset(); };
   $('#si-clear', el).onclick = async () => {
     closePop();
-    await api.siteClear(origin, t.incognito);
+    await api.siteClear(origin, t.incognito, t.google);
     toast(`Cleared cookies and storage for ${host}`, 'ok');
     reload();
   };

@@ -4,7 +4,7 @@ Thanks for helping out! Nexio is an Electron browser with a hand-written UI (no 
 
 ## Get it running
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```bash
 git clone <this repo>
@@ -45,9 +45,12 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 ```powershell
 powershell -File tests\run-tour.ps1                                  # the main tour
 powershell -File tests\run-tour.ps1 -Steps tests\tour26.json -Name t26
+powershell -File tests\run-tour.ps1 -Steps tests\tour-security.json -Name security
 ```
 
 Screenshots land in `tests/out/<name>/`. Look at them: a tour can pass while something looks wrong. Your real Nexio profile is never touched.
+
+The security tour uses a local fixture and prints `SECURITY-TOUR-END` on completion. Check the log for any `step error` entries.
 
 ## Building
 

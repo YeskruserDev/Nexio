@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.0 — additions on top of renderer.js
    (loaded right after it; shares its globals)
@@ -66,7 +67,7 @@ function iconChain(u) {
 const nxUpdateTabBase = updateTab;
 updateTab = function (t) {
   nxUpdateTabBase(t);
-  if (t.favicon && !t.incognito && /^https?:/.test(t.url) && /^https:/.test(t.favicon)) {
+  if (t.favicon && !t.incognito && !t.google && /^https?:/.test(t.url) && /^https:/.test(t.favicon)) {
     const h = hostOf(t.url);
     if (h && S.favs[h] !== t.favicon) {
       S.favs[h] = t.favicon;
@@ -189,7 +190,7 @@ api.on('zoom-wheel', ({ wcId, dir }) => {
 });
 
 /* ------------------------------------------------------------ faster loading: warm up connections */
-function nxPreconnect(url) { if (/^https?:\/\//.test(url || '')) api.preconnect(url, active && active.incognito); }
+function nxPreconnect(url) { if (!active?.google && /^https?:\/\//.test(url || '')) api.preconnect(url, active && active.incognito); }
 $('#url').addEventListener('input', () => debounce('pc', () => {
   const v = $('#url').value.trim();
   const r = resolveInput(v);
@@ -230,13 +231,13 @@ api.on('ctx', p => {
   const short = s => (s.length > 28 ? s.slice(0, 28) + '…' : s);
   const it = [];
   if (p.linkURL) it.push(
-    { icon: 'eye', label: 'Peek link', run: () => typeof nxPeek === 'function' && nxPeek(p.linkURL) },
-    { icon: 'newtab', label: 'Open link in new tab', run: () => createTab(p.linkURL, { background: true, incognito: p.incognito, afterActive: true }) },
+    { icon: 'eye', label: 'Peek link', run: () => typeof nxPeek === 'function' && nxPeek(p.linkURL, p) },
+    { icon: 'newtab', label: 'Open link in new tab', run: () => createTab(p.linkURL, { background: true, incognito: p.incognito, google: p.google, afterActive: true }) },
     { icon: 'incog', label: 'Open link in incognito tab', run: () => createTab(p.linkURL, { incognito: true, afterActive: true }) },
     { icon: 'copy', label: 'Copy link address', run: A('copy-text', { text: p.linkURL }) },
     { icon: 'download', label: 'Save link as…', run: A('save-url', { url: p.linkURL }) }, '-');
   if (p.mediaType === 'image' && p.srcURL) it.push(
-    { icon: 'image', label: 'Open image in new tab', run: () => createTab(p.srcURL, { background: true, incognito: p.incognito, afterActive: true }) },
+    { icon: 'image', label: 'Open image in new tab', run: () => createTab(p.srcURL, { background: true, incognito: p.incognito, google: p.google, afterActive: true }) },
     { icon: 'copy', label: 'Copy image', run: A('copy-image', { x: p.x, y: p.y }) },
     { icon: 'globe', label: 'Copy image address', run: A('copy-text', { text: p.srcURL }) },
     { icon: 'download', label: 'Save image as…', run: A('save-url', { url: p.srcURL }) }, '-');
@@ -252,7 +253,7 @@ api.on('ctx', p => {
   } else if (p.selectionText && p.selectionText.trim()) {
     const q = p.selectionText.trim();
     it.push({ icon: 'copy', label: 'Copy', k: 'Ctrl+C', run: A('copy') },
-      { icon: 'search', label: `Search for “${short(q)}”`, run: () => createTab(resolveInput(q), { afterActive: true, incognito: p.incognito }) }, '-');
+      { icon: 'search', label: `Search for “${short(q)}”`, run: () => createTab(resolveInput(q), { afterActive: true, incognito: p.incognito, google: p.google }) }, '-');
   }
   if (p.canBack) it.push({ icon: 'back', label: 'Back', k: 'Alt+←', run: A('back') });
   if (p.canFwd) it.push({ icon: 'fwd', label: 'Forward', k: 'Alt+→', run: A('forward') });
@@ -277,11 +278,11 @@ function nxShowPerm() {
   if (p.permission === 'media' && p.media.length) what = p.media.includes('video') && p.media.includes('audio') ? 'use your camera and microphone' : p.media.includes('video') ? 'use your camera' : 'use your microphone';
   const ic = { media: 'camera', geolocation: 'compass', notifications: 'info', openExternal: 'fwd', 'display-capture': 'pip' }[p.permission] || 'shield';
   bar.innerHTML = `<div class="perm-card"><span class="perm-ic">${icon(ic)}</span><div class="perm-txt"><b>${esc(host)}</b> wants to ${esc(what)}${p.external ? `<small>${esc(p.external)}</small>` : ''}</div>
-    <label class="perm-rem"><input type="checkbox" checked> Remember</label><button class="btn sm" data-a="0">Block</button><button class="btn sm primary" data-a="1">Allow</button></div>`;
+    ${p.privateSession ? '' : '<label class="perm-rem"><input type="checkbox"> Remember</label>'}<button class="btn sm" data-a="0">Block</button><button class="btn sm primary" data-a="1">Allow</button></div>`;
   void bar.offsetWidth;
   bar.classList.add('show');
   $$('[data-a]', bar).forEach(b => b.onclick = () => {
-    api.permAnswer(p.id, b.dataset.a === '1', $('.perm-rem input', bar).checked);
+    api.permAnswer(p.id, b.dataset.a === '1', !!$('.perm-rem input', bar)?.checked);
     nxPermQueue.shift();
     bar.classList.remove('show');
     setTimeout(nxShowPerm, dur(260) + 30);
@@ -546,7 +547,7 @@ function nxExtendSettings(el) {
     optToggle('httpsOnly', 'HTTPS-only mode', 'Always use secure connections; you’ll be asked before opening an insecure site') +
     `<h3 class="sub-h">Site permissions</h3><p class="d">What sites may do without asking. “Ask” shows a small Nexio prompt.</p>` +
     [['media', 'Camera & microphone'], ['geolocation', 'Location'], ['notifications', 'Notifications'], ['display-capture', 'Screen sharing'], ['clipboard-read', 'Read clipboard'], ['openExternal', 'Open apps on your PC']]
-      .map(([k, l]) => nxOpt(l, '', `<select class="inp" data-key="permissions.${k}">${['ask', 'allow', 'block'].map(v => `<option value="${v}" ${(getPath(s, 'permissions.' + k) || { media: 'ask', geolocation: 'block', notifications: 'block', 'display-capture': 'ask', 'clipboard-read': 'allow', openExternal: 'ask' }[k]) === v ? 'selected' : ''}>${{ ask: 'Ask', allow: 'Allow', block: 'Block' }[v]}</option>`).join('')}</select>`)).join('') +
+      .map(([k, l]) => nxOpt(l, '', `<select class="inp" data-key="permissions.${k}">${['ask', 'allow', 'block'].map(v => `<option value="${v}" ${(getPath(s, 'permissions.' + k) || { media: 'ask', geolocation: 'block', notifications: 'block', 'display-capture': 'ask', 'clipboard-read': 'ask', openExternal: 'ask' }[k]) === v ? 'selected' : ''}>${{ ask: 'Ask', allow: 'Allow', block: 'Block' }[v]}</option>`).join('')}</select>`)).join('') +
     `<div id="perm-saved" class="perm-saved"></div>` +
     `<h3 class="sub-h">Backups</h3><p class="d">Nexio backs up your bookmarks, history and settings every day (last 10 kept). If your profile ever gets damaged, it restores itself automatically.</p>
      <div class="btns"><button class="btn" id="bk-now">${icon('download')}Back up now</button><button class="btn" id="bk-folder">${icon('folder')}Open backups folder</button></div><div class="bk-list" id="bk-list"></div>`));

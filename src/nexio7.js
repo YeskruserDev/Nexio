@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.7 — the code viewer: Nexio's own view-source page with syntax
    highlighting, virtual scrolling for huge files, search, pretty print,
@@ -159,6 +160,7 @@ function nxPrettyCode(text, lang) {
 /* ------------------------------------------------------------ opening the viewer */
 let nxPendingSrc = null;
 function nxOpenSource(url, o = {}) {
+  if (o.google || active?.google) return toast('Page source is unavailable in Google session tabs');
   if (!/^https?:/i.test(url || '')) return toast('Only web pages can be shown in the code viewer');
   nxPendingSrc = { url, incognito: !!o.incognito };
   if (o.here && active) { navigate(active, 'view-source:' + url); }
