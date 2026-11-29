@@ -6,17 +6,23 @@ Nexio’s priorities are timely security updates, clear privacy boundaries, and 
 
 ### Ship signed browser-engine updates
 
+The release workflow now tracks Electron via Dependabot and requires Authenticode and signed checksums for tagged publication. Configure the upstream signing environments, verify an actual release, and finish the in-app update channel.
+
 The release has no in-app updater, and the Windows installer is unsigned. A developer who skips a release can leave everyone on an older Chromium build. Track stable Electron and Chromium security releases, have dependency automation open a patch PR, and run clean-profile and upgraded-profile smoke tests before publishing. Sign Windows packages and update manifests, publish verifiable Linux checksums, and use a signed update channel wherever the package format supports it. Document manual verification and updates for other Linux packages. Give only the GitHub release job write access, pin CI actions to reviewed commits, and protect release tags and signing credentials.
 
 **Done when** a patched release can reach installed users through a verified update path and the release pipeline rejects tampered artifacts. A known exploited browser-engine issue should have a same-day triage owner.
 
 ### Remove passwords from console messages
 
+Password requests now use a sandboxed guest preload and guarded main-process IPC. The versioned vault reads older encrypted entries and recovers from ciphertext backups. Complete the Windows and Linux guest and keyring checks.
+
 Google session tabs and Google sign-in pages skip Nexio’s password integration. On other supported sites, the legacy “save password” feature still sends a submitted password through the guest console. Move credential events to narrow, authenticated IPC from a hardened sandboxed preload. Validate the primary frame, document, exact HTTPS origin, and user interaction in the main process. Bind each fill or save request to that document until it completes. Keep passwords out of DevTools output, crash diagnostics, IPC traces, and logs. Preserve the vault's OS-backed encryption, enforce the PIN consistently across every operation, and offer a clear explanation when a Linux keyring is unavailable. Add a migration that preserves saved entries and exercises encrypted backups.
 
 **Done when** test credentials do not appear in DevTools or application logs and the tests cover locked, incognito, Google, cross-origin navigation, and Linux keyring cases.
 
 ### Verify proxy privacy under failure
+
+Tor mode waits for bootstrap from the process Nexio launched and blocks web requests on exit. Chromium’s implicit local bypass is disabled and the UI calls out direct custom bypasses. Packet captures and cross-platform privacy checks are still pending.
 
 Nexio now blocks HTTP requests while restoring a configured proxy and waits before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Authenticate Tor readiness instead of trusting that a local SOCKS port has opened. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
 
@@ -43,6 +49,8 @@ Private and Google downloads now stay out of the persistent download list. Downl
 **Done when** closing a private session leaves only user-requested files and the app can explain how to clear older download and history records.
 
 ### Make Linux a supported release target
+
+The Linux packages advertise HTTP, HTTPS, and PDF handlers. The desktop install script and application argument handling cover AppImage and tarball launches. Desktop and keyring testing across distributions is still pending.
 
 Test the AppImage and tarball on representative Ubuntu, Fedora, and Debian versions under Wayland and X11. Add installable desktop and MIME registration with safe argument handling. Verify opening PDFs and URLs from the file manager, default browser registration, keyring behavior, GPU fallback, portals for dialogs and screen sharing, and system Tor discovery. Measure startup before adding more distribution formats. Keep the Chromium sandbox enabled, with a documented recovery path for distributions that restrict unprivileged namespaces.
 

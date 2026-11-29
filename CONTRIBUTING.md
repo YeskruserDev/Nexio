@@ -19,7 +19,7 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 
 | Path | What it is |
 | --- | --- |
-| `main.js` | Main process: windows (including torn-off tab windows), sessions, ad blocking, VPN/Tor, downloads, permissions, password vault and every IPC handler. |
+| `main.js` | Main process: windows (including torn-off tab windows), sessions, ad blocking, browser proxy, downloads, permissions, password vault and every IPC handler. |
 | `preload.js` | The only bridge between the UI and the main process (`window.emi`). New IPC calls need a wrapper here. |
 | `lib/` | Ad-block engine, built-in plugins (`plugins.js`), Chrome-extension loader, encrypted password vault, reader mode. |
 | `src/index.html` | The browser window's layout and script order. |
@@ -29,7 +29,7 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 | `src/styles.css` | All styles, appended per version. Every colour is a CSS variable so themes and Settings can restyle it live. |
 | `build/` | App icon, installer artwork and the NSIS installer script. |
 | `tests/` | Automated UI tours (see below). |
-| `tor/` | The bundled Tor client for the free VPN on Windows. |
+| `tor/` | The bundled Tor client for the browser proxy on Windows. |
 
 ### Rules of thumb
 
@@ -59,7 +59,9 @@ npm run dist        # Windows installer -> dist/Nexio-Setup.exe
 npm run dist:linux  # Linux AppImage + tar.gz (run on Linux)
 ```
 
-Pushing a tag like `v2.7.0` builds both and attaches them to a GitHub Release (`.github/workflows/release.yml`).
+Before cutting a release, protect the `v*` tags and require reviewers on the GitHub environments `windows-signing` and `release`. Set the Windows signing certificate and password as `WINDOWS_CERT` and `WINDOWS_CERT_PASSWORD` in `windows-signing`. Set an ASCII-armored CI signing key in `RELEASE_GPG_PRIVATE_KEY` and set its 40-character public fingerprint as `RELEASE_GPG_FINGERPRINT` in `release`. Publish the public key and fingerprint through a maintainer-controlled channel.
+
+Dependabot tracks Electron updates daily. The maintainer handling releases should triage known exploited engine issues the same day and test an upgrade with a copy of a profile from the previous release before tagging. A `v*` tag builds the Windows and Linux packages, verifies the Windows installer and signs the release checksums before publication.
 
 ## Pull requests
 

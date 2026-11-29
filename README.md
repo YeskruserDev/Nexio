@@ -79,13 +79,13 @@ Pushing a tag such as `v2.8.0` makes the GitHub Actions workflow in `.github/wor
 
 | Path | What it is |
 | --- | --- |
-| `main.js` | Main process: windows, sessions, ad blocking, VPN/Tor, downloads, permissions, password vault, IPC |
+| `main.js` | Main process: windows, sessions, ad blocking, browser proxy, downloads, permissions, password vault, IPC |
 | `preload.js` | The safe bridge between the browser UI and the main process |
 | `lib/` | Ad-block engine, plugins, Chrome-extension loader, password vault, reader mode |
 | `src/` | The browser UI: `index.html`, `styles.css`, `renderer.js`, feature modules `nexio*.js` and `fx.js` (animations) |
 | `build/` | App icon, installer artwork and installer script, plus the generators that draw them |
 | `tests/` | Automated UI tours (`tests/run-tour.ps1`) that drive Nexio with a throwaway profile and screenshot every step |
-| `tor/` | The bundled Tor client for the free VPN mode on Windows (see `tor/README.txt`) |
+| `tor/` | The bundled Tor client for the browser proxy on Windows (see `tor/README.txt`) |
 
 ## Contributing
 
@@ -101,3 +101,23 @@ See the [roadmap](ROADMAP.md) for security, performance, Linux support, and feat
 ## License
 
 MIT — see [LICENSE](LICENSE). Made by emilio p.
+
+
+## Linux desktop integration
+
+Extract the tarball into a permanent folder, then run `sh linux-desktop.sh` from that folder. For an AppImage, download the script from this repository, make the AppImage executable, and run `sh linux-desktop.sh "/path/to/Nexio.AppImage"`.
+
+The desktop entry registers Nexio for HTTP, HTTPS, and PDFs. Choose Nexio in your desktop’s default applications to change your browser or PDF handler. Run `sh linux-desktop.sh --uninstall` to remove the entry and choose a new default if needed.
+
+Use your desktop’s unlocked Secret Service keyring (such as GNOME Keyring) or KWallet to store passwords. If Chromium cannot start because your distribution restricts unprivileged user namespaces, check the distribution’s Electron sandbox and AppArmor guidance for allowing your Nexio executable. Keep the sandbox enabled. If the app opens with a blank window, try launching it with `--disable-gpu`, or run it under X11 with `--ozone-platform=x11`.
+
+## Verify a release before updating
+
+Download the matching asset, `SHA256SUMS`, and `SHA256SUMS.asc` from the release. Obtain the release public key and confirm its fingerprint through a maintainer-controlled channel before importing it. From the download directory:
+
+```sh
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing --strict SHA256SUMS
+```
+
+Proceed only if GPG reports a valid signature from the expected key and the asset you downloaded is marked `OK`. On Windows, also check `(Get-AuthenticodeSignature .\Nexio-Setup.exe).Status` in PowerShell and expect `Valid`. Close Nexio before running the new installer or replacing the extracted Linux files. Run the desktop integration script again if the executable path changed.
