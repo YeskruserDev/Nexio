@@ -1047,11 +1047,13 @@ function dlItems(limit) {
     </div>`;
   }).join('');
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('.dli [data-a]');
   if (!b) return;
   const d = S.downloads[+b.closest('.dli').dataset.k];
-  if (d) api.dl(b.dataset.a, d.id, d.path);
+  if (!d) return;
+  const result = await api.dl(b.dataset.a, d.id, d.path);
+  if (result === false) toast('This download action is unavailable in this window.', 'err');
 });
 function downloadsPopover() {
   const el = popover($('#btn-downloads'), `<div class="dlpop"><h4>Downloads <button class="btn sm" id="dl-all">Show all</button></h4><div id="dl-list">${dlItems(6)}</div></div>`, { cls: 'dlwrap' });

@@ -4,6 +4,12 @@ Nexio’s priorities are timely security updates, clear privacy boundaries, and 
 
 ## Critical
 
+### Triage the local security audit before the next release
+
+Mouse gestures now use trusted input from an isolated preload. Tab commands resolve the live guest against the requesting shell, and download controls use main-process records. Completed regular downloads can still open from shared history when the main process recorded the file path.
+
+Finish extension package verification, navigation-bound permissions, and the proxy and private-session checks. Keep detailed findings in the local audit.
+
 ### Ship signed browser-engine updates
 
 The release workflow now tracks Electron via Dependabot and requires Authenticode and signed checksums for tagged publication. Configure the upstream signing environments, verify an actual release, and finish the in-app update channel.

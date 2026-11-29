@@ -181,6 +181,12 @@ const extraWins = new Set();
 const winInit = new Map(); // webContents id -> what a new window should open
 const shellWins = () => [win, ...extraWins].filter(w => w && !w.isDestroyed());
 const isShell = wc => shellWins().some(w => w.webContents === wc);
+function ownGuest(sender, id) {
+  if (!Number.isSafeInteger(id) || id < 1) return null;
+  const guest = webContents.fromId(id);
+  return guest && !guest.isDestroyed() && guest.getType() === 'webview' &&
+    guest.hostWebContents === sender ? guest : null;
+}
 const sendTo = (w, ch, ...a) => { if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
 /** The Nexio window that hosts a page (webview) — events about that page go only there. */
 const ownerOf = wc => { const host = wc && !wc.isDestroyed() && wc.hostWebContents; return shellWins().find(w => w.webContents === host) || (BrowserWindow.getFocusedWindow() && isShell(BrowserWindow.getFocusedWindow().webContents) ? BrowserWindow.getFocusedWindow() : win); };
@@ -266,6 +272,9 @@ function hardenShell(w) {
 }
 
 function onShellClosed(w) {
+  for (const [id, record] of downloads) {
+    if (record.owner === w && record.privateSession) downloads.delete(id);
+  }
   if (w === win) {
     const next = [...extraWins].find(x => !x.isDestroyed());
     if (next) { extraWins.delete(next); win = next; allowClose = false; closeRequested = false; return; }
@@ -303,8 +312,11 @@ function runShots() {
   win.webContents.once('did-finish-load', async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     await wait(+process.env.EMI_SHOT_DELAY || 2600);
-    for (const [name, js, ms] of steps) {
-      try { if (js) await win.webContents.executeJavaScript(js); } catch (e) { console.log('step error', name, e.message); }
+    for (const [name, js, ms, extraWindow] of steps) {
+      try {
+        const target = extraWindow === true && !app.isPackaged ? [...extraWins].find(w => !w.isDestroyed()) : win;
+        if (js) await target.webContents.executeJavaScript(js);
+      } catch (e) { console.log('step error', name, e.message); }
       await wait(ms || 1200);
       const img = await win.webContents.capturePage();
       fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG());
@@ -443,6 +455,7 @@ function slopReact(w, reaction) {
 }
 
 function setupSession(ses, { privateSession = false, google = false } = {}) {
+  if (!google) ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'lib', 'gesture-preload.js') });
   if (!privateSession) ses.cookies.on('changed', (_event, { domain }, cause, removed) => {
     if (settings().slop !== true || removed || cause !== 'inserted' || !domain) return;
     const wc = webContents.getFocusedWebContents();
@@ -526,6 +539,23 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
 /* ------------------------------------------------------------------ */
 let dlSeq = 0;
 const downloads = new Map();
+// This record is written by the download session, separately from imported history.
+const downloadPathFile = () => path.join(app.getPath('userData'), 'completed-downloads.json');
+const completedDownloadPaths = new Set();
+try {
+  const paths = readJson(downloadPathFile());
+  if (Array.isArray(paths)) for (const file of paths.slice(-2000)) {
+    if (typeof file === 'string' && path.isAbsolute(file)) completedDownloadPaths.add(file);
+  }
+} catch { }
+function rememberDownloadPath(file) {
+  completedDownloadPaths.delete(file);
+  completedDownloadPaths.add(file);
+  if (completedDownloadPaths.size > 2000) completedDownloadPaths.delete(completedDownloadPaths.values().next().value);
+  try { writeAtomic(downloadPathFile(), JSON.stringify([...completedDownloadPaths])); } catch (err) {
+    log('could not record completed download:', err.code || err.name);
+  }
+}
 const RISKY = /\.(exe|msi|bat|cmd|com|scr|ps1|vbs|vbe|js|jse|wsf|jar|hta|lnk|reg|dll|appimage|sh|run|deb|rpm)$/i;
 function uniquePath(p) {
   if (!fs.existsSync(p)) return p;
@@ -535,9 +565,10 @@ function uniquePath(p) {
 }
 function onDownload(item, privateSession, wc) {
   const id = ++dlSeq;
-  const owner = privateSession ? ownerOf(wc) : null;
-  const report = data => privateSession ? sendTo(owner, 'download', data) : send('download', data);
-  downloads.set(id, item);
+  const host = wc?.hostWebContents;
+  const owner = shellWins().find(w => w.webContents === wc || w.webContents === host);
+  downloads.set(id, { item, owner, privateSession, completed: false });
+  const report = data => data.done && !privateSession ? send('download', data) : sendTo(owner, 'download', data);
   if (!settings().askDownload) item.setSavePath(uniquePath(path.join(app.getPath('downloads'), item.getFilename())));
   const started = Date.now();
   const info = state => ({
@@ -548,7 +579,15 @@ function onDownload(item, privateSession, wc) {
   });
   report(info('progressing'));
   item.on('updated', (_ev, st) => report(info(st === 'interrupted' ? 'interrupted' : 'progressing')));
-  item.once('done', (_ev, st) => report({ ...info(st), done: true }));
+  item.once('done', (_ev, st) => {
+    const record = downloads.get(id);
+    if (st === 'completed') {
+      if (record) { record.completed = true; record.file = item.getSavePath(); }
+      if (!privateSession && item.getSavePath()) rememberDownloadPath(item.getSavePath());
+    }
+    report({ ...info(st), done: true });
+    if (st !== 'completed' || !privateSession || !owner || owner.isDestroyed()) downloads.delete(id);
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -697,6 +736,21 @@ function openTab(url, opts = {}, wc = null) { sendTo(wc ? ownerOf(wc) : win, 'op
 function isPdfUrl(url) {
   try { return /\.pdf$/i.test(new URL(url).pathname); } catch { return false; }
 }
+const GESTURE_STROKES = new Set(['L', 'R', 'U', 'D', 'UD', 'DU', 'DR', 'DL', 'UR', 'UL', 'RL']);
+function gestureOwner(event) {
+  const wc = event.sender;
+  if (wc.isDestroyed() || wc.getType() !== 'webview' || !event.senderFrame ||
+      event.senderFrame !== wc.mainFrame || settings().gestures === false ||
+      isGoogleTab(wc) || isPdfUrl(wc.getURL())) return null;
+  return shellWins().find(w => w.webContents === wc.hostWebContents) ?? null;
+}
+ipcMain.handle('guest-gesture:enabled', event => !!gestureOwner(event));
+ipcMain.on('guest-gesture', (event, stroke) => {
+  if (!GESTURE_STROKES.has(stroke)) return;
+  const owner = gestureOwner(event);
+  if (owner) sendTo(owner, 'guest-gesture', { id: event.sender.id, stroke });
+});
+
 app.on('web-contents-created', (_e, wc) => {
   if (wc.getType() !== 'webview') return;
   const incog = () => wc.session === session.fromPartition(PART_INCOG);
@@ -790,9 +844,9 @@ on('pw:answer', (e, id, action) => {
 
 // reader mode, QR codes, default browser, links/files Nexio was opened with
 const { READER } = require('./lib/reader');
-handle('page:reader', async (_e, wcId) => {
-  const wc = webContents.fromId(wcId);
-  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return 'none';
+handle('page:reader', async (e, wcId) => {
+  const wc = ownGuest(e.sender, wcId);
+  if (!wc) return 'none';
   try { const r = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: READER }]); return r; } catch { return 'none'; }
 });
 handle('page:qr', async (_e, text) => {
@@ -922,16 +976,22 @@ handle('data:clear', async (_e, what) => {
   return true;
 });
 
-handle('dl', (_e, action, id, p) => {
-  const item = downloads.get(id);
-  const known = p && [...downloads.values()].some(d => d.getSavePath() === p) || (p && (store.downloads || []).some(d => d.path === p));
-  if (action === 'open' && known) return shell.openPath(p);
-  if (action === 'show' && known) return shell.showItemInFolder(p);
+handle('dl', (e, action, id, file) => {
   if (action === 'folder') return shell.openPath(app.getPath('downloads'));
-  if (!item) return;
-  if (action === 'cancel') item.cancel();
-  if (action === 'pause') item.pause();
-  if (action === 'resume' && item.canResume()) item.resume();
+  const record = Number.isSafeInteger(id) ? downloads.get(id) : null;
+  const ownsDownload = record?.owner && !record.owner.isDestroyed() && record.owner.webContents === e.sender;
+  if (action === 'open' || action === 'show') {
+    if (typeof file !== 'string' || file.length > 32768 || !path.isAbsolute(file)) return false;
+    const completedHere = ownsDownload && record.completed && record.file === file;
+    const inHistory = completedDownloadPaths.has(file) &&
+      Array.isArray(store.downloads) && store.downloads.some(item => item?.state === 'completed' && item.path === file);
+    if (!completedHere && !inHistory) return false;
+    return action === 'open' ? shell.openPath(file) : shell.showItemInFolder(file);
+  }
+  if (!ownsDownload || record.completed) return false;
+  if (action === 'cancel') record.item.cancel();
+  if (action === 'pause') record.item.pause();
+  if (action === 'resume' && record.item.canResume()) record.item.resume();
 });
 
 handle('settings:export', async (_e, json) => {
@@ -994,18 +1054,19 @@ handle('pick:font', async () => {
   return { url: pathToFileURL(dst).href, family: path.basename(dst).replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') };
 });
 
-handle('tab:preview', async (_e, id) => {
+handle('tab:preview', async (e, id) => {
   try {
-    const wc = webContents.fromId(id);
-    if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return null;
+    const wc = ownGuest(e.sender, id);
+    if (!wc) return null;
     const img = await wc.capturePage();
     if (img.isEmpty()) return null;
     return img.resize({ width: 300, quality: 'good' }).toJPEG(70).toString('base64');
   } catch { return null; }
 });
-handle('tab:screenshot', async (_e, id) => {
+handle('tab:screenshot', async (e, id) => {
   try {
-    const wc = id ? webContents.fromId(id) : win.webContents;
+    const wc = id == null ? e.sender : ownGuest(e.sender, id);
+    if (!wc) return { error: 'Nothing to capture' };
     const img = await wc.capturePage();
     if (img.isEmpty()) return { error: 'Nothing to capture' };
     clipboard.writeImage(img);
@@ -1021,8 +1082,8 @@ handle('tab:screenshot', async (_e, id) => {
 // screenshot editor: grab the visible page as an image, then copy or save what the user drew on it
 handle('tab:capture', async (e, id) => {
   try {
-    const wc = id ? webContents.fromId(id) : e.sender;
-    if (!wc || wc.isDestroyed() || (id && wc.getType() !== 'webview')) return { error: 'Nothing to capture' };
+    const wc = id == null ? e.sender : ownGuest(e.sender, id);
+    if (!wc) return { error: 'Nothing to capture' };
     const img = await wc.capturePage();
     if (img.isEmpty()) return { error: 'Nothing to capture' };
     return { url: img.toDataURL(), size: img.getSize() };
@@ -1047,26 +1108,26 @@ handle('image:save', async (e, dataUrl, ask) => {
 handle('file:show', (_e, file) => { const dir = path.join(app.getPath('pictures'), APP_NAME); if (typeof file === 'string' && path.resolve(file).startsWith(dir)) shell.showItemInFolder(file); return true; });
 
 // right-click menu actions that need the page's own webContents
-handle('ctx', async (_e, action, wcId, data = {}) => {
-  const wc = webContents.fromId(wcId);
-  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return;
-  const okHttp = u => typeof u === 'string' && /^(https?|data|blob):/i.test(u);
+handle('ctx', async (e, action, wcId, data = {}) => {
+  const wc = ownGuest(e.sender, wcId);
+  if (!wc || !data || typeof data !== 'object') return;
+  const okHttp = u => typeof u === 'string' && u.length <= 2 * 1024 * 1024 && /^(https?|data|blob):/i.test(u);
   switch (action) {
-    case 'copy-text': clipboard.writeText(String(data.text || '')); break;
+    case 'copy-text': if (typeof data.text === 'string' && data.text.length <= 1024 * 1024) clipboard.writeText(data.text); break;
     case 'save-url': if (okHttp(data.url)) wc.downloadURL(data.url); break;
     case 'copy-image': wc.copyImageAt(data.x | 0, data.y | 0); break;
     case 'undo': wc.undo(); break; case 'redo': wc.redo(); break;
     case 'cut': wc.cut(); break; case 'copy': wc.copy(); break; case 'paste': wc.paste(); break;
     case 'select-all': wc.selectAll(); break;
-    case 'spell': wc.replaceMisspelling(String(data.word || '')); break;
+    case 'spell': if (typeof data.word === 'string' && data.word.length <= 256) wc.replaceMisspelling(data.word); break;
     case 'back': if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); break;
     case 'forward': if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); break;
     case 'reload': wc.reload(); break;
     case 'print': wc.print(); break;
     case 'inspect': wc.inspectElement(data.x | 0, data.y | 0); break;
     case 'save-page': {
-      const r = await dialog.showSaveDialog(win, { defaultPath: (wc.getTitle() || 'page').replace(/[\\/:*?"<>|]/g, '_') + '.html' });
-      if (!r.canceled && r.filePath) wc.savePage(r.filePath, 'HTMLComplete').catch(() => { });
+      const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { defaultPath: (wc.getTitle() || 'page').replace(/[\\/:*?"<>|]/g, '_') + '.html' });
+      if (!r.canceled && r.filePath && ownGuest(e.sender, wcId) === wc) wc.savePage(r.filePath, 'HTMLComplete').catch(() => { });
       break;
     }
   }
@@ -1142,20 +1203,27 @@ handle('file:save', async (e, name, text) => {
 });
 
 // task manager: memory + CPU per process, mapped onto tabs by webContents id
-handle('app:metrics', (_e, wcIds) => {
+handle('app:metrics', (e, wcIds) => {
   const byPid = new Map(app.getAppMetrics().map(m => [m.pid, m]));
   const tabs = {};
-  for (const id of Array.isArray(wcIds) ? wcIds : []) {
-    try { const wc = webContents.fromId(id); if (wc && !wc.isDestroyed()) tabs[id] = wc.getOSProcessId(); } catch { }
+  for (const id of Array.isArray(wcIds) ? wcIds.slice(0, 500) : []) {
+    const wc = ownGuest(e.sender, id);
+    if (wc) tabs[id] = wc.getOSProcessId();
   }
   return {
     procs: [...byPid.values()].map(m => ({ pid: m.pid, type: m.type, name: m.name || m.serviceName || '', cpu: +(m.cpu && m.cpu.percentCPUUsage || 0).toFixed(1), mem: Math.round(m.memory && m.memory.workingSetSize || 0) })), // KB
     tabs
   };
 });
-handle('tab:kill', (_e, id) => {
-  try { const wc = webContents.fromId(id); if (wc && wc.getType() === 'webview') { wc.forcefullyCrashRenderer(); return true; } } catch { }
-  return false;
+handle('tab:kill', (e, id) => {
+  const wc = ownGuest(e.sender, id);
+  if (!wc) return false;
+  const pid = wc.getOSProcessId();
+  if (!pid || webContents.getAllWebContents().some(other =>
+    other !== wc && !other.isDestroyed() && other.getOSProcessId() === pid &&
+    other.hostWebContents !== e.sender)) return false;
+  wc.forcefullyCrashRenderer();
+  return true;
 });
 
 // plugins + extensions

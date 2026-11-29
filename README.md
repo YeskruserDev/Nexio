@@ -103,6 +103,10 @@ See the [roadmap](ROADMAP.md) for security, performance, Linux support, and feat
 MIT — see [LICENSE](LICENSE). Made by emilio p.
 
 
+## Downloads in multiple windows
+
+Use the window that started a download to pause, resume, or cancel it. Completed regular downloads appear in shared history. For older entries without a verified file path, use the download folder to find the file.
+
 ## Linux desktop integration
 
 Extract the tarball into a permanent folder, then run `sh linux-desktop.sh` from that folder. For an AppImage, download the script from this repository, make the AppImage executable, and run `sh linux-desktop.sh "/path/to/Nexio.AppImage"`.

@@ -48,58 +48,24 @@ createView = function (t, url) {
   const v = t.view;
   v.addEventListener('dom-ready', () => {
     if (t.google || isPdfUrl(v.getURL())) return;
-    if (S.settings.gestures !== false) v.executeJavaScript(nxGestureJs()).catch(() => { });
     nxApplyVolume(t);
-  });
-  v.addEventListener('console-message', e => {
-    const m = e.message || '';
-    if (m.startsWith(NX_G_TOKEN)) nxRunGesture(t, m.slice(NX_G_TOKEN.length));
   });
 };
 
-/* ------------------------------------------------------------ 2. mouse gestures: hold the right button and draw */
-const NX_G_TOKEN = '⁣nxg' + Math.random().toString(36).slice(2, 10) + ':';
+/* ------------------------------------------------------------ 2. mouse gestures */
 const NX_GESTURES = { L: ['back', 'Back'], R: ['fwd', 'Forward'], U: ['up', 'Top of page'], D: ['down', 'Bottom of page'], UD: ['reload', 'Reload'], DU: ['reload', 'Reload'], DR: ['x', 'Close tab'], DL: ['history', 'Reopen closed tab'], UR: ['fwd', 'Next tab'], UL: ['back', 'Previous tab'], RL: ['newtab', 'New tab'] };
-function nxGestureJs() {
-  const accent = (S.settings.colors && S.settings.colors.accent) || '#ffffff';
-  return `(() => {
-  if (window.__nxG) return; window.__nxG = 1;
-  const TOK = ${JSON.stringify(NX_G_TOKEN)}, COL = ${JSON.stringify(accent)};
-  let down = null, pts = [], drawn = false, eat = false, cv = null, g = null;
-  const dirOf = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1]; return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy > 0 ? 'D' : 'U'); };
-  const shape = () => { let out = '', anchor = pts[0]; for (const p of pts) { if (Math.hypot(p[0] - anchor[0], p[1] - anchor[1]) < 34) continue; const d = dirOf(anchor, p); if (out[out.length - 1] !== d) out += d; anchor = p; } return out.slice(0, 3); };
-  const clear = () => { if (cv) { cv.remove(); cv = null; g = null; } };
-  addEventListener('mousedown', e => { if (e.button === 2) { down = [e.clientX, e.clientY]; pts = [down]; drawn = false; } else { down = null; clear(); } }, true);
-  addEventListener('mousemove', e => {
-    if (!down || !(e.buttons & 2)) return;
-    pts.push([e.clientX, e.clientY]);
-    if (!drawn && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 18) {
-      drawn = true;
-      cv = document.createElement('canvas'); cv.width = innerWidth; cv.height = innerHeight;
-      cv.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none';
-      document.documentElement.appendChild(cv); g = cv.getContext('2d');
-    }
-    if (g) { g.clearRect(0, 0, cv.width, cv.height); g.lineWidth = 4; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = COL; g.shadowColor = COL; g.shadowBlur = 10; g.globalAlpha = .85; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
-  }, true);
-  addEventListener('mouseup', e => {
-    if (e.button !== 2 || !down) return;
-    const s = drawn ? shape() : '';
-    down = null; clear();
-    if (!s) return;
-    eat = true; setTimeout(() => { eat = false; }, 400);
-    if (s === 'U') { scrollTo({ top: 0, behavior: 'smooth' }); console.debug(TOK + 'U'); return; }
-    if (s === 'D') { scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }); console.debug(TOK + 'D'); return; }
-    console.debug(TOK + s);
-  }, true);
-  addEventListener('contextmenu', e => { if (eat) { e.preventDefault(); e.stopImmediatePropagation(); eat = false; } }, true);
-})()`;
-}
+api.on('guest-gesture', ({ id, stroke }) => {
+  if (S.settings.gestures === false || !active?.ready || active.view.getWebContentsId() !== id) return;
+  nxRunGesture(active, stroke);
+});
+
 function nxRunGesture(t, s) {
   const g = NX_GESTURES[s];
   if (!g) return;
   nxGestureBadge(g[0], g[1]);
   if (t !== active) return;
-  const run = { L: goBack, R: goFwd, UD: () => reload(), DU: () => reload(), DR: () => closeTab(t), DL: reopenClosed, UR: () => cycleTab(1), UL: () => cycleTab(-1), RL: () => createTab() }[s];
+  const scroll = top => t.view.executeJavaScript(top ? 'scrollTo({ top: 0, behavior: "smooth" })' : 'scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" })').catch(() => {});
+  const run = { U: () => scroll(true), D: () => scroll(false), L: goBack, R: goFwd, UD: () => reload(), DU: () => reload(), DR: () => closeTab(t), DL: reopenClosed, UR: () => cycleTab(1), UL: () => cycleTab(-1), RL: () => createTab() }[s];
   if (run) run();
   if (!S.settings.gesturesSeen) { S.settings.gesturesSeen = true; saveSettings(); setTimeout(() => toast('Mouse gestures: hold right-click and draw. ← back, → forward, ↓→ close tab, ↑↓ reload (Settings → Browsing)', 'ok', 6500), 500); }
 }
@@ -369,7 +335,7 @@ renderSettings = function (el) {
     br.insertAdjacentHTML('beforeend', opt('nx-gest', 'Mouse gestures', 'Hold right-click and draw: ← back, → forward, ↓→ close tab, ↓← reopen tab, ↑↓ reload, ↑→ / ↑← next / previous tab.', s.gestures !== false)
       + opt('nx-pip', 'Automatic picture-in-picture', 'A playing video pops out into a mini player when you switch to another tab.', !!s.autoPip)
       + opt('nx-lazy', 'Load restored tabs when opened', 'Starts Nexio much faster: tabs from last time only load when you click them.', s.lazyRestore !== false));
-    $('#nx-gest', el).onchange = e => { s.gestures = e.target.checked; saveSettings(); toast(e.target.checked ? 'Mouse gestures on (reload open pages to use them there)' : 'Mouse gestures off'); };
+    $('#nx-gest', el).onchange = e => { s.gestures = e.target.checked; saveSettings(); toast(e.target.checked ? 'Mouse gestures on' : 'Mouse gestures off'); };
     $('#nx-pip', el).onchange = e => { s.autoPip = e.target.checked; saveSettings(); };
     $('#nx-lazy', el).onchange = e => { s.lazyRestore = e.target.checked; saveSettings(); };
   }
