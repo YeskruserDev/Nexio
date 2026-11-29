@@ -9,9 +9,9 @@
   "scripts": {
     "start": "electron .",
     "icon": "node build/gen-icon.js",
-    "dist": "node build/gen-icon.js && node build/gen-installer-art.js && electron-builder --win nsis --x64",
-    "dist:portable": "node build/gen-icon.js && electron-builder --win portable --x64",
-    "dist:linux": "node build/gen-icon.js && electron-builder --linux AppImage tar.gz --x64"
+    "dist": "node build/gen-icon.js && node build/gen-installer-art.js && electron-builder --win nsis --x64 --publish never",
+    "dist:portable": "node build/gen-icon.js && electron-builder --win portable --x64 --publish never",
+    "dist:linux": "node build/gen-icon.js && electron-builder --linux AppImage tar.gz --x64 --publish never"
   },
   "build": {
     "appId": "com.emi.broswer",
