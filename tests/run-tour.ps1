@@ -1,6 +1,7 @@
 # Run the UI tour with a throwaway profile and save its log and screenshots.
 param([string]$Steps = "$PSScriptRoot/tour.json", [string]$Name = "tour", [string]$Size = "1440x900")
 
+$ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $PSScriptRoot "out/$Name"
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -14,7 +15,7 @@ if ($env:OS -eq 'Windows_NT') { $serverArgs.WindowStyle = 'Hidden' }
 
 Push-Location $root
 try {
-    $electron = node -p "require('electron')"
+    $electron = node -p "require('electron')" | Select-Object -Last 1
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $electron)) { throw 'Install Electron before running the tour' }
     $server = Start-Process @serverArgs
     Start-Sleep -Milliseconds 800
@@ -27,7 +28,7 @@ try {
     $env:EMI_SHOT_DELAY = '4500'
     $env:EMI_STEPS = $stepsJson
     $browser = Start-Process $electron -ArgumentList '.' -PassThru -RedirectStandardOutput "$out/log.txt" -RedirectStandardError "$out/err.txt"
-    $null = $browser.Handle
+    if ($env:OS -eq 'Windows_NT') { $null = $browser.Handle }
     if (!$browser.WaitForExit(300000)) { throw 'Browser tour timed out' }
     "shots: " + (Get-ChildItem "$out/*.png").Count
     Get-Content "$out/log.txt" | Select-String 'error|uncaught|TOUR-END|warn' | Select-Object -First 40

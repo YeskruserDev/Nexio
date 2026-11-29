@@ -71,13 +71,14 @@ async function run() {
 
     async function fill() {
       const view = credentialFill.view;
-      view.focus();
-      const field = await view.executeJavaScript("(() => { const r = document.querySelector('#p').getBoundingClientRect(); return {x: Math.round(r.left + 10), y: Math.round(r.top + 8)}; })()");
-      view.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...field });
-      view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...field });
-      await new Promise(resolve => setTimeout(resolve, 450));
-      const point = await view.executeJavaScript("(() => { const r = document.querySelector('nexio-autofill')?.getBoundingClientRect(); return r ? {x: Math.round(r.left + 25), y: Math.round(r.bottom - 18)} : null; })()");
-      if (!point) throw new Error('Autofill menu missing');
+      let point;
+      for (let attempt = 0; attempt < 6 && !point; attempt++) {
+        view.focus();
+        await view.executeJavaScript("document.querySelector('#p').blur(); document.querySelector('#p').focus()");
+        await new Promise(resolve => setTimeout(resolve, 300));
+        point = await view.executeJavaScript("(() => { const r = document.querySelector('nexio-autofill')?.getBoundingClientRect(); return r?.height ? {x: Math.round(r.left + 25), y: Math.round(r.bottom - 18)} : null; })()");
+      }
+      if (!point) throw new Error('Autofill menu missing after focusing the password field');
       view.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
       view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
       await new Promise(resolve => setTimeout(resolve, 400));
