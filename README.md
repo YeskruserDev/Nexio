@@ -14,6 +14,8 @@
 - Tabs with drag-to-reorder, pinned tabs, tab sleeping, hover previews and a gliding tab indicator
 - **Screenshot editor** (`Ctrl+Shift+S`): crop, draw, arrows, text and blur, then copy or save
 - **Mouse gestures**, a per-tab **volume booster** (up to 300 %), automatic picture-in-picture and instant startup
+- **Dev kit** (`Ctrl+Shift+D`): load timings, request count and DOM size for the current page, which framework it was built with, element outlines, editable page text, phone/tablet/laptop widths, a user agent switcher and copy as cURL
+- **JSON viewer** for API responses: fold the tree, switch to raw or pretty, click a key to copy its path
 - **Code viewer** (`Ctrl+U`) with syntax colours, instant scrolling through huge files, search, pretty print, word wrap and clickable links
 - Open local PDFs with `Ctrl+O` and read local or inline web PDFs in Chromium's built-in viewer. When opening several local files, the background tabs render on first use.
 - **Reading list**, keyboard **link hints** (`Alt+F`) and a unit converter in the address bar ("10 km in miles")

@@ -2362,3 +2362,49 @@ body.light .sv-page { --sv-tag: #1259c3; --sv-attr: #7b3fbf; --sv-str: #1a7f37; 
 /* switch-to-tab suggestions */
 .sg.tabsw .u.sw { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 600; }
 .sg.tabsw .u.sw svg { width: 13px; height: 13px; }
+
+/* ===================================================================== dev kit (nexio10.js) */
+.pop.devkit { width: 384px; padding: 12px 14px; }
+.dk-head { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; }
+.dk-face { width: 40px; height: 40px; flex: none; background: url('assets/dev/slop-moods.png') 0 0 / 300% 200% no-repeat; cursor: pointer; transform-origin: 50% 90%; }
+.dk-face.boop { animation: dk-boop 320ms var(--ease); }
+@keyframes dk-boop { 35% { transform: scale(1.12, .86); } 70% { transform: scale(.95, 1.06); } }
+.dk-title { flex: 1; min-width: 0; display: grid; }
+.dk-title b { font-size: 14px; }
+.dk-title small { color: var(--muted); font: 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--border); }
+.dk-stats > div { background: var(--panel); padding: 6px 8px; display: grid; }
+.dk-stats > div:last-child:nth-child(7) { grid-column: span 2; }
+.dk-stats > div:last-child:nth-child(6) { grid-column: span 3; }
+.dk-stats small { color: var(--muted); font-size: 10.5px; }
+.dk-stats b { font: 600 12.5px var(--mono); }
+.dk-wait { grid-column: 1 / -1; background: var(--panel); padding: 10px; color: var(--muted); }
+.dk-fw { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 0 2px; min-height: 22px; }
+.dk-fw small { color: var(--muted); margin-right: 2px; }
+.dk-fw span { padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; font: 11px var(--mono); }
+.dk-sec { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 6px; }
+.dk-row { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; cursor: pointer; }
+.dk-row > span:first-child, .dk-label { display: flex; align-items: center; gap: 8px; }
+.dk-row .ic, .dk-label .ic { width: 15px; height: 15px; color: var(--muted); }
+.dk-label { color: var(--muted); font-size: 11.5px; margin: 6px 0 5px; }
+.dk-ports { display: flex; gap: 4px; }
+.dk-ports button { flex: 1; height: 26px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); font: 12px var(--mono); }
+.dk-ports button.on { border-color: var(--accent); color: var(--accent); }
+.dk-ports button[data-vp="slop"] { font-family: inherit; }
+.dk-ua { width: 100%; height: 28px; }
+.dk-foot { display: flex; flex-wrap: wrap; gap: 5px; border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+
+#views.rsp-on { background: radial-gradient(color-mix(in srgb, var(--muted) 35%, transparent) 1px, transparent 1.5px) 0 0 / 16px 16px, var(--bg); }
+#views webview.view.rsp { left: 0; right: 0; top: 46px; margin: 0 auto; width: min(var(--rw), calc(100% - 24px)); height: min(var(--rh), calc(100% - 58px)); box-shadow: 0 0 0 1px var(--border), 0 10px 30px #0004; }
+#rsp-bar { position: absolute; z-index: 30; top: 9px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); font-size: 12px; }
+#rsp-bar span { color: var(--muted); }
+#rsp-bar b { font: 600 12px var(--mono); }
+#rsp-bar .icon-btn { width: 24px; height: 24px; }
+#rsp-bar.slop::before { content: ''; width: 26px; height: 22px; margin-left: -6px; background: url('assets/dev/slop.png') center / contain no-repeat; }
+.html-fs #rsp-bar { display: none; }
+
+.sv-page { position: relative; }
+.sv-slop { position: absolute; left: 26px; bottom: 0; width: 120px; z-index: 5; pointer-events: none; animation: sv-slop-in 420ms cubic-bezier(.3, 1.4, .5, 1) both; }
+.sv-slop.out { animation: sv-slop-out 380ms var(--ease) forwards; }
+@keyframes sv-slop-in { from { transform: translateY(100%); } }
+@keyframes sv-slop-out { to { transform: translateY(100%); } }

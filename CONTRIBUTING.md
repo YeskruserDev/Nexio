@@ -24,7 +24,7 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 | `lib/` | Ad-block engine, built-in plugins (`plugins.js`), Chrome-extension loader, encrypted password vault, reader mode. |
 | `src/index.html` | The browser window's layout and script order. |
 | `src/renderer.js` | The core: tabs, navigation, address bar, settings and the internal pages (`emi://newtab`, `emi://settings`â€¦). |
-| `src/nexio.js` â€¦ `src/nexio9.js` | Feature layers, one per release. Each one is a classic script that **wraps** earlier functions, for example `const base = updateTab; updateTab = function (t) { base(t); /* more */ };`. Add new features in the newest layer (or a new `nexioN.js`, added at the end of `index.html`). |
+| `src/nexio.js` â€¦ `src/nexio10.js` | Feature layers, one per release. Each one is a classic script that **wraps** earlier functions, for example `const base = updateTab; updateTab = function (t) { base(t); /* more */ };`. Add new features in the newest layer (or a new `nexioN.js`, added at the end of `index.html`). |
 | `src/fx.js` | Canvas effects: live wallpapers (`FX.register(name, drawFn)`), the intro and the outro. |
 | `src/styles.css` | All styles, appended per version. Every colour is a CSS variable so themes and Settings can restyle it live. |
 | `build/` | App icon, installer artwork and the NSIS installer script. |
