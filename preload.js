@@ -1,13 +1,15 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'zoom-wheel', 'pw-save', 'toast', 'store-sync'];
+const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'zoom-wheel', 'guest-gesture', 'pw-save', 'toast', 'store-sync', 'slop:reaction'];
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 
 contextBridge.exposeInMainWorld('emi', {
   storeGet: () => inv('store:get'),
   storeSet: (k, v) => ipcRenderer.send('store:set', k, v),
   win: a => ipcRenderer.send('win', a),
+  proxyStartup: () => inv('proxy:startup'),
   setProxy: cfg => inv('proxy:set', cfg),
   torAvailable: () => inv('tor:available'),
   checkIp: () => inv('net:ip'),
@@ -25,10 +27,11 @@ contextBridge.exposeInMainWorld('emi', {
   permList: () => inv('perm:list'),
   permForget: (origin, perm) => inv('perm:forget', origin, perm),
   permSet: (origin, perm, allow) => inv('perm:set', origin, perm, !!allow),
-  siteInfo: (origin, incognito) => inv('site:info', origin, !!incognito),
-  siteClear: (origin, incognito) => inv('site:clear', origin, !!incognito),
+  siteInfo: (origin, incognito, google) => inv('site:info', origin, !!incognito, !!google),
+  siteClear: (origin, incognito, google) => inv('site:clear', origin, !!incognito, !!google),
   metrics: ids => inv('app:metrics', ids),
   pageSource: (url, incognito) => inv('page:source', url, !!incognito),
+  openPdfs: () => inv('file:open-pdfs'),
   saveFile: (name, text) => inv('file:save', name, text),
   capture: id => inv('tab:capture', id),
   imageCopy: d => inv('image:copy', d),
@@ -40,8 +43,6 @@ contextBridge.exposeInMainWorld('emi', {
   winList: () => inv('win:list'),
   sendTab: (id, url, incognito) => inv('win:send-tab', id, url, !!incognito),
   cursor: () => inv('win:cursor'),
-  googleStatus: () => inv('google:status'),
-  googleSeen: acct => ipcRenderer.send('google:seen', acct),
   importDetect: () => inv('import:detect'),
   importRun: (idx, what) => inv('import:run', idx, what),
   importHtml: () => inv('import:html'),

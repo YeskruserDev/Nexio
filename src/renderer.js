@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio — browser shell (renderer)
    ===================================================================== */
@@ -133,7 +134,7 @@ const DEFAULT_SETTINGS = {
   animSpeed: 1, splash: true, glow: true, blur: true, ntBlobs: true, ntGrid: true, ripple: true,
   toolbarLabels: true, showBookmarksBar: true, showStatusBar: true, tabWidth: 190, compact: false,
   searchEngine: 'google', homepage: 'emi://newtab', startup: 'newtab',
-  adblock: true, dnt: true, askDownload: false, closeWindowOnLastTab: false,
+  adblock: true, dnt: true, slop: false, slopSound: false, slopFacts: true, askDownload: false, closeWindowOnLastTab: false,
   sleepMinutes: 15, pauseWhenUnfocused: true, tabPreviews: true, closeAnimation: true, incognitoTheme: true,
   greeting: 'Welcome back', showClock: true, clock24: true, ntBg: '',
   speedDial: [
@@ -147,12 +148,12 @@ const DEFAULT_SETTINGS = {
     { t: 'Roblox', u: 'https://www.roblox.com' }
   ],
   customCss: '/* Your own CSS — applied live to Nexio.\n   Example:\n.tab.active { border-color: var(--accent); }\n*/\n',
-  vpn: { enabled: false, mode: 'tor', type: 'socks5', host: '', port: '', bypass: '<local>' }
+  vpn: { enabled: false, mode: 'tor', type: 'socks5', host: '', port: '', bypass: '' }
 };
 
 const S = {
   settings: null, bookmarks: [], history: [], downloads: [], closed: [],
-  blocked: 0, vpnBusy: false, ip: null, torAvailable: false, info: {}
+  blocked: 0, vpnBusy: false, vpnError: null, ip: null, torAvailable: false, info: {}
 };
 
 function deepMerge(base, add) {
@@ -177,8 +178,8 @@ function flushSaves() {
 const saveSettings = () => debounce('settings', () => api.storeSet('settings', S.settings));
 const saveBookmarks = () => debounce('bookmarks', () => api.storeSet('bookmarks', S.bookmarks));
 const saveHistory = () => debounce('history', () => api.storeSet('history', S.history.slice(0, 5000)), 800);
-const saveDownloads = () => debounce('downloads', () => api.storeSet('downloads', S.downloads.slice(0, 300)), 800);
-const saveSession = () => debounce('session', () => api.storeSet('session', tabs.filter(t => !t.incognito).map(t => t.url).filter(Boolean)), 500);
+const saveDownloads = () => debounce('downloads', () => api.storeSet('downloads', S.downloads.filter(d => !d.privateSession).slice(0, 300)), 800);
+const saveSession = () => debounce('session', () => api.storeSet('session', tabs.filter(t => !t.incognito && !t.google).map(t => t.url).filter(Boolean)), 500);
 
 const dur = ms => ms * (S.settings ? S.settings.animSpeed : 1);
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -214,6 +215,7 @@ function applySettings() {
   b.classList.toggle('compact', !!s.compact);
   b.classList.toggle('mono-url', !!s.monoUrl);
   $('#custom-css').textContent = s.customCss || '';
+  nxSyncSlop();
 }
 
 /* ------------------------------------------------------------ helpers: ui */
@@ -243,6 +245,31 @@ function closePop() {
   p.onClose && p.onClose();
   setTimeout(() => p.el.remove(), dur(150) + 10);
 }
+function nxBindDevEgg(button, file, description) {
+  button.addEventListener('click', () => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'dev-egg';
+    dialog.setAttribute('aria-label', 'Developer easter egg');
+
+    const art = new Image();
+    art.src = 'assets/dev/' + file;
+    art.alt = description;
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'icon-btn';
+    close.setAttribute('aria-label', 'Close');
+    close.innerHTML = icon('x');
+    close.onclick = () => dialog.close();
+
+    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.append(art, close);
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 function popover(anchor, html, { cls = '', align = 'right', at = null, onClose = null } = {}) {
   closePop();
   const el = document.createElement('div');
@@ -345,10 +372,10 @@ let tabSeq = 0;
 let dragTab = null;
 
 function createTab(url = 'emi://newtab', o = {}) {
-  const t = { id: ++tabSeq, url: '', title: 'New Tab', favicon: null, loading: false, internal: null, view: null, ready: false, incognito: !!o.incognito, zoom: 1, internalOrigin: null, audible: false, muted: false, error: null, lastActive: Date.now(), sleeping: false };
+  const t = { id: ++tabSeq, url: '', title: 'New Tab', favicon: null, loading: false, internal: null, view: null, ready: false, incognito: !!o.incognito, google: !!o.google && !o.incognito, zoom: 1, internalOrigin: null, audible: false, muted: false, error: null, lastActive: Date.now(), sleeping: false };
   const el = document.createElement('div');
   el.className = 'tab enter' + (t.incognito ? ' incognito' : '');
-  el.draggable = true;
+  el.draggable = !t.google;
   el.innerHTML = `<span class="tab-ico"></span><span class="tab-title">New Tab</span><button class="tab-audio" title="Mute tab"></button><button class="tab-x" title="Close (Ctrl+W)">${icon('x')}</button>`;
   t.el = el;
 
@@ -402,7 +429,7 @@ function closeTab(t) {
   if (!t || t.closing) return;
   if (tabs.length === 1 && S.settings.closeWindowOnLastTab) return api.win('close');
   t.closing = true;
-  if (!t.incognito && t.url) S.closed.push({ url: t.url, index: tabs.indexOf(t) });
+  if (!t.incognito && !t.google && t.url) S.closed.push({ url: t.url, index: tabs.indexOf(t) });
   const i = tabs.indexOf(t);
   tabs.splice(i, 1);
   if (!tabs.length) createTab();
@@ -482,6 +509,7 @@ function showActive() {
   else { internal.classList.remove('show'); internal.innerHTML = ''; }
   renderError(t);
   document.body.classList.toggle('incog-mode', !!t.incognito && S.settings.incognitoTheme !== false);
+  nxSlopNoticeAi(t);
   updateOmni();
   updateNav();
   updateStatus();
@@ -493,11 +521,13 @@ const MINI_LOADER = '<svg class="mini-loader" viewBox="0 0 64 64"><circle class=
 function updateTab(t) {
   const el = t.el;
   $('.tab-title', el).textContent = t.title || t.url || 'New Tab';
-  el.title = t.title + (t.url && !t.internal ? '\n' + t.url : '');
+  el.title = t.title + (t.google ? '\nGoogle session' : '') + (t.url && !t.internal ? '\n' + t.url : '');
   const ico = $('.tab-ico', el);
   let html;
   if (t.loading && !t.internal) html = MINI_LOADER;
   else if (t.internal) html = icon(PAGES[t.internal].icon);
+  else if (t.google) html = icon('google');
+  else if (isPdfUrl(t.url)) html = icon('file');
   else if (t.incognito && !t.favicon) html = icon('incog');
   else if (t.favicon) html = `<img src="${esc(t.favicon)}" alt="">`;
   else html = icon('globe');
@@ -548,7 +578,7 @@ function navigate(t, input) {
 function createView(t, url) {
   const v = document.createElement('webview');
   v.className = 'view';
-  v.setAttribute('partition', t.incognito ? 'emi-incognito' : 'persist:emi');
+  v.setAttribute('partition', t.incognito ? 'emi-incognito' : t.google ? 'persist:emi-google' : 'persist:emi');
   v.setAttribute('allowpopups', '');
   v.setAttribute('webpreferences', 'contextIsolation=yes, sandbox=yes');
   v.src = url;
@@ -564,12 +594,16 @@ function createView(t, url) {
   v.addEventListener('did-stop-loading', () => {
     t.loading = false; updateTab(t);
     if (t === active) { loadbar(false); updateNav(); }
-    if (!t.incognito && /(^|\.)google\.com$/.test(hostOf(t.url))) scrapeGoogleAccount(t);
   });
   v.addEventListener('did-navigate', e => { t.url = e.url; onNav(t); });
   v.addEventListener('did-navigate-in-page', e => { if (e.isMainFrame) { t.url = e.url; onNav(t); } });
   v.addEventListener('page-title-updated', e => { t.title = e.title; updateTab(t); addHistory(t); });
-  v.addEventListener('page-favicon-updated', e => { t.favicon = (e.favicons && e.favicons[0]) || null; updateTab(t); addHistory(t, true); });
+  v.addEventListener('page-favicon-updated', e => {
+    if (t.google || t.incognito) return;
+    t.favicon = e.favicons?.[0] || null;
+    updateTab(t);
+    addHistory(t, true);
+  });
   v.addEventListener('update-target-url', e => { if (t === active) setStatusLink(e.url); });
   v.addEventListener('found-in-page', e => { if (t === active && e.result) $('#find-count').textContent = `${e.result.activeMatchOrdinal || 0}/${e.result.matches || 0}`; });
   v.addEventListener('enter-html-full-screen', () => document.body.classList.add('html-fs'));
@@ -596,11 +630,11 @@ function onNav(t) {
   updateTab(t);
   addHistory(t);
   if (t === active) { updateNav(); setStatusLink(''); }
-  if (!t.incognito && /(^|\.)(google|youtube)\.com$/.test(hostOf(t.url))) debounce('google', refreshGoogle, 1500);
+  if (t === active) nxSlopNoticeAi(t);
   saveSession();
 }
 
-function duplicateTab(t) { createTab(t.url || 'emi://newtab', { afterActive: true, incognito: t.incognito }); }
+function duplicateTab(t) { createTab(t.url || 'emi://newtab', { afterActive: true, incognito: t.incognito, google: t.google }); }
 function toggleMute(t) {
   if (!t.view || !t.ready) return;
   t.muted = !t.muted;
@@ -692,7 +726,7 @@ function updateNav() {
   const star = $('#btn-star');
   const on = !!(t && !t.internal && S.bookmarks.some(b => b.url === t.url));
   star.classList.toggle('on', on);
-  star.style.display = t && t.internal ? 'none' : '';
+  star.style.display = t && (t.internal || t.google) ? 'none' : '';
 }
 
 /* ------------------------------------------------------------ omnibox */
@@ -707,6 +741,7 @@ function updateOmni() {
   else if (/^http:/i.test(t.url)) { html = icon('unlock'); cls = 'insecure'; }
   else html = icon('globe');
   if (ic.dataset.h !== html + cls) { ic.dataset.h = html + cls; ic.innerHTML = html; ic.className = cls; }
+  ic.title = t.google ? 'Google session' : 'Site information';
   if (document.activeElement !== urlInput) urlInput.value = t.internal === 'newtab' ? '' : t.url;
   urlInput.placeholder = t.incognito ? 'Search privately or enter address' : `Search ${(ENGINES[S.settings.searchEngine] || ENGINES.google).name} or enter address`;
 }
@@ -744,6 +779,7 @@ function pickSuggestion(i, newTab) {
   const s = sugg[i];
   $('#suggest').classList.remove('show');
   if (!s) return;
+  if (s.kind === 'search') nxSlopSearch(s.title);
   urlInput.blur();
   if (newTab) createTab(s.url); else navigate(active, s.url);
 }
@@ -763,6 +799,7 @@ urlInput.addEventListener('keydown', e => {
     e.preventDefault();
     if (box.classList.contains('show') && suggSel > 0) return pickSuggestion(suggSel, e.altKey);
     const v = urlInput.value;
+    nxSlopSearch(v, resolveInput(v));
     $('#suggest').classList.remove('show');
     urlInput.blur();
     if (e.altKey) createTab(v); else navigate(active, v);
@@ -803,7 +840,7 @@ function updateStatus() {
   const v = S.settings.vpn;
   const sb = $('#sb-vpn');
   sb.classList.toggle('on', !!v.enabled);
-  $('span', sb).textContent = S.vpnBusy ? 'VPN connecting…' : v.enabled ? `VPN on · ${v.mode === 'tor' ? 'Tor' : 'Proxy'}${S.ip && S.ip.country ? ' · ' + S.ip.country : ''}` : 'VPN off';
+  $('span', sb).textContent = S.vpnBusy ? 'Proxy connecting…' : S.vpnError ? 'Proxy unavailable · web blocked' : v.enabled ? `Proxy on · ${v.mode === 'tor' ? 'Tor' : 'Proxy'}${S.ip && S.ip.country ? ' · ' + S.ip.country : ''}` : 'Proxy off';
   $('#btn-vpn').classList.toggle('on', !!v.enabled);
   $('#btn-vpn').classList.toggle('busy', S.vpnBusy);
 }
@@ -819,7 +856,7 @@ function renderError(t) {
     <h2>${offline ? "This site can't be reached" : 'Something went wrong'}</h2>
     <p>${esc(hostOf(e.url) || e.url)}</p>
     <code>${esc(e.desc || 'Unknown error')} (${esc(e.code)})</code>
-    ${/PROXY|TUNNEL|SOCKS/i.test(e.desc || '') && S.settings.vpn.enabled ? '<p style="margin-top:10px">Your VPN / proxy may be down. Try switching it off.</p>' : ''}
+    ${/PROXY|TUNNEL|SOCKS/i.test(e.desc || '') && S.settings.vpn.enabled ? '<p style="margin-top:10px">Your browser proxy may be down. Try switching it off.</p>' : ''}
     <div class="btns"><button class="btn primary" id="err-retry">${icon('reload')}Try again</button><button class="btn" id="err-home">${icon('home')}Home</button></div>
   </div>`;
   el.classList.add('show');
@@ -879,7 +916,7 @@ const zoomReset = () => active && setZoom(1);
 
 /* ------------------------------------------------------------ history */
 function addHistory(t, faviconOnly) {
-  if (t.incognito || t.internal || !t.url || !/^https?:/i.test(t.url)) return;
+  if (t.incognito || t.google || t.internal || !t.url || !/^https?:/i.test(t.url)) return;
   const h = S.history[0];
   if (h && h.url === t.url) {
     h.title = t.title || h.title;
@@ -892,7 +929,7 @@ function addHistory(t, faviconOnly) {
 
 /* ------------------------------------------------------------ bookmarks */
 function addBookmark(t) {
-  if (!t || t.internal || !t.url) return;
+  if (!t || t.google || t.internal || !t.url) return;
   if (S.bookmarks.some(b => b.url === t.url)) return;
   S.bookmarks.push({ url: t.url, title: t.title || hostOf(t.url), fav: t.favicon || null, time: Date.now() });
   saveBookmarks(); renderBookmarksBar(); updateNav();
@@ -900,7 +937,7 @@ function addBookmark(t) {
 }
 function toggleBookmark() {
   const t = active;
-  if (!t || t.internal) return;
+  if (!t || t.google || t.internal) return;
   const i = S.bookmarks.findIndex(b => b.url === t.url);
   if (i >= 0) { S.bookmarks.splice(i, 1); saveBookmarks(); renderBookmarksBar(); updateNav(); toast('Bookmark removed'); }
   else addBookmark(t);
@@ -1010,11 +1047,13 @@ function dlItems(limit) {
     </div>`;
   }).join('');
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('.dli [data-a]');
   if (!b) return;
   const d = S.downloads[+b.closest('.dli').dataset.k];
-  if (d) api.dl(b.dataset.a, d.id, d.path);
+  if (!d) return;
+  const result = await api.dl(b.dataset.a, d.id, d.path);
+  if (result === false) toast('This download action is unavailable in this window.', 'err');
 });
 function downloadsPopover() {
   const el = popover($('#btn-downloads'), `<div class="dlpop"><h4>Downloads <button class="btn sm" id="dl-all">Show all</button></h4><div id="dl-list">${dlItems(6)}</div></div>`, { cls: 'dlwrap' });
@@ -1022,29 +1061,29 @@ function downloadsPopover() {
   $('#dl-all', el).onclick = () => { closePop(); openPage('downloads'); };
 }
 
-/* ------------------------------------------------------------ VPN */
+/* ------------------------------------------------------------ Browser proxy */
 function vpnFormHtml() {
   const v = S.settings.vpn;
   const tor = v.mode === 'tor';
   return `
     <div class="vpn-hero ${v.enabled ? 'on' : ''} ${S.vpnBusy ? 'busy' : ''}">
       <div class="vpn-orb">${icon('shield')}</div>
-      <div class="txt"><b>${S.vpnBusy ? 'Connecting…' : v.enabled ? 'Protected' : 'Not connected'}</b>
-        <small id="vpn-sub">${v.enabled ? (tor ? 'Routing through the Tor network' : `Via ${esc(v.type)}://${esc(v.host)}:${esc(v.port)}`) : 'Your traffic goes direct'}</small></div>
+      <div class="txt"><b>${S.vpnBusy ? 'Connecting…' : S.vpnError ? 'Web requests blocked' : v.enabled ? 'Proxy enabled' : 'Not connected'}</b>
+        <small id="vpn-sub">${S.vpnError ? esc(S.vpnError) : v.enabled ? (tor ? 'Routing through the Tor network' : `Via ${esc(v.type)}://${esc(v.host)}:${esc(v.port)}`) : 'Your traffic goes direct'}</small></div>
       <label class="switch big-switch"><input type="checkbox" id="vpn-toggle" ${v.enabled ? 'checked' : ''} ${S.vpnBusy ? 'disabled' : ''}><b></b></label>
     </div>
     <div class="torbar" id="torbar"><i></i></div>
     <div class="seg" id="vpn-seg"><span class="seg-pill"></span>
       <button data-m="tor" class="${tor ? 'on' : ''}">Tor network (free)</button>
-      <button data-m="custom" class="${!tor ? 'on' : ''}">Custom VPN / proxy</button>
+      <button data-m="custom" class="${!tor ? 'on' : ''}">Custom proxy</button>
     </div>
-    ${tor ? `<div class="vpn-note">Free, no account. Hides your IP by routing all tabs through the <b>Tor network</b>. ${S.torAvailable ? '<b>Built-in Tor is installed</b> — just flip the switch.' : 'Uses Tor Browser if it is open on your PC (or put <b>tor.exe</b> in Nexio\'s <b>tor</b> folder for a fully built-in one).'} Slower than a paid VPN.</div>`
+    ${tor ? `<div class="vpn-note">Routes browser web requests through Nexio’s Tor client. ${S.torAvailable ? 'Tor is installed.' : 'Install Tor from your package manager on Linux, or reinstall Nexio on Windows.'}</div>`
     : `<div class="vpn-form">
         <div class="full"><label>Protocol</label><select class="inp" data-v="type">${['http', 'https', 'socks4', 'socks5'].map(p => `<option ${v.type === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
         <div><label>Server / host</label><input class="inp" data-v="host" value="${esc(v.host)}" placeholder="e.g. 127.0.0.1 or proxy.example.com" spellcheck="false"></div>
         <div><label>Port</label><input class="inp" data-v="port" value="${esc(v.port)}" placeholder="1080" spellcheck="false"></div>
         <div class="full"><label>Bypass list</label><input class="inp" data-v="bypass" value="${esc(v.bypass)}" placeholder="<local>;*.example.com" spellcheck="false"></div>
-        <div class="full vpn-note" style="padding:0">Works with any HTTP/SOCKS proxy, or a VPN app that exposes a local proxy (e.g. ProtonVPN, Windscribe, Mullvad, WARP in proxy mode).</div>
+        <div class="full vpn-note" style="padding:0">Each bypass rule connects to matching destinations directly and exposes your network address to them. Leave this empty to proxy all matching web traffic.</div>
       </div>`}
     <div class="ipbox"><div class="ip" id="vpn-ip">${ipText()}</div><button class="btn sm" id="vpn-check">${icon('globe')}Check IP</button></div>`;
 }
@@ -1090,15 +1129,15 @@ function vpnPopover() {
 async function setVpn(on, quiet) {
   const v = S.settings.vpn;
   S.vpnBusy = true; updateStatus(); rerenderVpnViews();
-  const r = await api.setProxy({ ...v, enabled: on });
+  const r = await api.setProxy({ ...v, enabled: on }).catch(() => ({ error: 'Could not configure the proxy' }));
   S.vpnBusy = false;
-  if (r && r.error) {
-    v.enabled = false;
-    await api.setProxy({ ...v, enabled: false });
+  S.vpnError = r?.error || null;
+  if (S.vpnError) {
+    v.enabled = true;
     toast(r.error, 'err', 5200);
   } else {
     v.enabled = on;
-    if (!quiet) toast(on ? 'VPN connected' : 'VPN disconnected', on ? 'ok' : '');
+    if (!quiet) toast(on ? 'Browser proxy enabled' : 'Browser proxy disabled', on ? 'ok' : '');
   }
   saveSettings();
   $('#torbar') && $('#torbar').classList.remove('show');
@@ -1113,57 +1152,41 @@ function rerenderVpnViews() {
 async function checkIp() { S.ip = await api.checkIp(); updateStatus(); return S.ip; }
 
 /* ------------------------------------------------------------ Google account */
-S.google = { signedIn: false };
-const GOOGLE_SIGNIN = 'https://accounts.google.com/ServiceLogin?continue=' + encodeURIComponent('https://www.google.com/');
-async function refreshGoogle() {
-  try { S.google = await api.googleStatus() || { signedIn: false }; } catch { S.google = { signedIn: false }; }
-  renderAvatar();
-  if (active && active.internal === 'settings') { const b = $('#set-acct-box'); if (b) { b.innerHTML = accountHtml(true); bindAccount(b); } }
-}
-function avatarHtml(big) {
-  const g = S.google, a = g.account;
-  if (g.signedIn && a && a.avatar) return `<img src="${esc(a.avatar)}" alt="" data-init="${esc((a.name || a.email || '?')[0].toUpperCase())}">`;
-  if (g.signedIn && a) return `<b>${esc((a.name || a.email || '?')[0].toUpperCase())}</b>`;
-  return icon(big ? 'user' : 'user');
-}
-function fixAvatarImgs(root) { $$('img[data-init]', root).forEach(i => i.onerror = () => { i.outerHTML = `<b>${i.dataset.init}</b>`; }); }
-function renderAvatar() {
-  const b = $('#btn-profile');
-  $('.avatar', b).innerHTML = avatarHtml();
-  fixAvatarImgs(b);
-  b.classList.toggle('signed', !!S.google.signedIn);
-  b.title = S.google.signedIn && S.google.account ? `Google account\n${S.google.account.name || ''}\n${S.google.account.email || ''}` : 'Sign in to Google';
-}
-function accountHtml(inSettings) {
-  const g = S.google, a = g.account;
-  if (!g.signedIn) return `<div class="acct">
-    <div class="acct-hero"><div class="acct-av">${icon('user')}</div><div><b>Not signed in</b><small>Sign in to use Gmail, YouTube, Drive and your other Google services with your account.</small></div></div>
-    <button class="btn primary wide" data-g="signin">${icon('google')}Sign in with Google</button>
-    <p class="acct-note">You sign in on Google's own page. Nexio never sees your password.</p></div>`;
-  return `<div class="acct">
-    <div class="acct-hero on"><div class="acct-av">${avatarHtml(true)}</div><div><b>${esc(a ? a.name || 'Google account' : 'Google account')}</b><small>${esc(a ? a.email : 'Signed in')}</small></div><span class="acct-ok">${icon('check')}</span></div>
-    <div class="acct-links">
-      <button class="btn sm" data-g="https://mail.google.com/">${icon('mail')}Gmail</button>
-      <button class="btn sm" data-g="https://www.youtube.com/">${icon('play')}YouTube</button>
-      <button class="btn sm" data-g="https://drive.google.com/">${icon('folder')}Drive</button>
-      <button class="btn sm" data-g="https://myaccount.google.com/">${icon('user')}Manage account</button>
-    </div>
-    ${!inSettings ? '' : ''}<button class="btn danger wide" data-g="signout">${icon('logout')}Sign out of Google</button></div>`;
+const GOOGLE_PAGES = {
+  signin: 'https://accounts.google.com/ServiceLogin',
+  gmail: 'https://mail.google.com/',
+  youtube: 'https://www.youtube.com/',
+  drive: 'https://drive.google.com/',
+  account: 'https://myaccount.google.com/',
+  signout: 'https://accounts.google.com/Logout'
+};
+function accountHtml() {
+  return '<div class="acct">' +
+    '<div class="acct-hero"><div class="acct-av">' + icon('google') + '</div><div><b>Google session</b><small>Use Google services in a separate browser session.</small></div></div>' +
+    '<button class="btn primary wide" data-g="signin">Open Google sign-in</button>' +
+    '<div class="acct-links"><button class="btn sm" data-g="gmail">Gmail</button><button class="btn sm" data-g="youtube">YouTube</button><button class="btn sm" data-g="drive">Drive</button><button class="btn sm" data-g="account">Manage account</button></div>' +
+    '<button class="btn sm" data-g="signout">Open Google sign-out</button>' +
+    '<p class="acct-note">Google handles sign-in. Nexio keeps this session separate from regular tabs and Chrome extensions.</p></div>';
 }
 function bindAccount(root) {
-  fixAvatarImgs(root);
-  $$('[data-g]', root).forEach(b => b.addEventListener('click', () => {
-    const v = b.dataset.g;
+  $$('[data-g]', root).forEach(button => button.addEventListener('click', () => {
     closePop();
-    if (v === 'signin') createTab(GOOGLE_SIGNIN, { afterActive: true });
-    else if (v === 'signout') { createTab('https://accounts.google.com/Logout', { afterActive: true }); setTimeout(refreshGoogle, 2500); setTimeout(refreshGoogle, 6000); }
-    else createTab(v, { afterActive: true });
+    createTab(GOOGLE_PAGES[button.dataset.g], { afterActive: true, google: true });
   }));
 }
 function profilePopover() {
-  const el = popover($('#btn-profile'), accountHtml(false), { cls: 'acctpop' });
-  bindAccount(el);
-  refreshGoogle().then(() => { if (openPop && openPop.el === el) { el.innerHTML = accountHtml(false); hydrateIcons(el); bindAccount(el); } });
+  bindAccount(popover($('#btn-profile'), accountHtml(), { cls: 'acctpop' }));
+}
+
+async function openPdfFiles() {
+  const incognito = !!active?.incognito;
+  try {
+    const files = await api.openPdfs();
+    files.forEach((url, i) => createTab(url, { background: i > 0, lazy: i > 0, incognito }));
+  } catch { toast('Could not open PDF files', 'err'); }
+}
+function isPdfUrl(url) {
+  try { return /\.pdf$/i.test(new URL(url).pathname); } catch { return false; }
 }
 
 /* ------------------------------------------------------------ import from other browsers */
@@ -1239,20 +1262,6 @@ function applyTheme(k) {
   if (active && active.internal) renderInternal(active.internal);
 }
 
-/* ------------------------------------------------------------ Google account picture fallback */
-function scrapeGoogleAccount(t) {
-  if (!S.google.signedIn || (S.google.account && S.google.account.avatar) || !t.ready) return;
-  t.view.executeJavaScript(`(() => { const a = document.querySelector('a[href*="SignOutOptions"], a[aria-label*="@"]'); if (!a) return null; const i = a.querySelector('img'); return { label: a.getAttribute('aria-label') || '', avatar: i ? i.src : null }; })()`)
-    .then(r => {
-      if (!r || !r.avatar) return;
-      const m = /:\s*([^\n(]*?)\s*\(?([^\s()]+@[^\s()]+)\)?/.exec(r.label) || [];
-      const acct = { name: (m[1] || '').trim() || null, email: m[2] || null, avatar: r.avatar.replace(/=s\d+(-[a-z]+)*$/, '=s96-c') };
-      S.google.account = { ...(S.google.account || {}), ...Object.fromEntries(Object.entries(acct).filter(([, v]) => v)) };
-      api.googleSeen(S.google.account);
-      renderAvatar();
-    }).catch(() => { });
-}
-
 /* ------------------------------------------------------------ incognito new tab */
 function incogHero() {
   const vpn = S.settings.vpn.enabled;
@@ -1264,7 +1273,7 @@ function incogHero() {
       <div class="ig-card"><b>${icon('check')}Not saved</b><span>Browsing history · Cookies · Site data · Form entries</span></div>
       <div class="ig-card warn"><b>${icon('info')}Still visible to</b><span>Websites you visit · Your network & internet provider</span></div>
     </div>
-    <button class="btn sm ig-vpn ${vpn ? 'on' : ''}" id="ig-vpn">${icon('shield')}${vpn ? 'VPN is on — your IP is hidden' : 'Hide your IP too — turn on the VPN'}</button>
+    <button class="btn sm ig-vpn ${vpn ? 'on' : ''}" id="ig-vpn">${icon('shield')}${vpn ? 'Browser proxy is on' : 'Turn on the browser proxy'}</button>
   </div>`;
 }
 
@@ -1324,7 +1333,7 @@ function paletteCommands() {
     c('Take screenshot', 'camera', 'Ctrl+Shift+S', takeScreenshot),
     c('Picture-in-picture video', 'pip', 'Ctrl+Shift+X', pictureInPicture),
     c('Zen mode', 'expand', 'F9', () => toggleZen()),
-    c(S.settings.vpn.enabled ? 'Turn VPN off' : 'Turn VPN on', 'shield', '', () => setVpn(!S.settings.vpn.enabled)),
+    c(S.settings.vpn.enabled ? 'Turn proxy off' : 'Turn proxy on', 'shield', '', () => setVpn(!S.settings.vpn.enabled)),
     c('Mute / unmute all tabs', 'mute', '', muteAll),
     c('Sleep background tabs', 'moon', '', () => tabs.forEach(sleepTab)),
     c('Find in page', 'search', 'Ctrl+F', openFind),
@@ -1333,7 +1342,7 @@ function paletteCommands() {
     c('Duplicate tab', 'duplicate', '', () => active && duplicateTab(active)),
     c('Close other tabs', 'tabs', '', () => tabs.filter(x => x !== active).forEach(closeTab)),
     c('Import from another browser', 'import', '', () => importDialog(false)),
-    c(S.google.signedIn ? 'Google account' : 'Sign in to Google', 'google', '', profilePopover),
+    c('Google session', 'google', '', profilePopover),
     c('History', 'history', 'Ctrl+H', () => openPage('history')),
     c('Downloads', 'download', 'Ctrl+J', () => openPage('downloads')),
     c('Bookmarks', 'bookmark', '', () => openPage('bookmarks')),
@@ -1433,13 +1442,14 @@ function mainMenu() {
   const zoomRow = `<div class="mrow"><span class="lbl">${icon('zoomin')}Zoom</span><button class="icon-btn" id="mz-out">${icon('min')}</button><span class="val" id="mz-val">${Math.round((t ? t.zoom : 1) * 100)}%</span><button class="icon-btn" id="mz-in">${icon('plus')}</button><button class="icon-btn" id="mz-fs" title="Full screen (F11)">${icon('expand')}</button></div>`;
   const el = showMenu($('#btn-menu'), [
     { icon: 'newtab', label: 'New tab', k: 'Ctrl+T', run: () => createTab() },
+    { icon: 'file', label: 'Open PDFs…', k: 'Ctrl+O', run: openPdfFiles },
     { icon: 'incog', label: 'New incognito tab', k: 'Ctrl+Shift+N', run: () => createTab('emi://newtab', { incognito: true }) },
     '-',
     { icon: 'history', label: 'History', k: 'Ctrl+H', run: () => openPage('history') },
     { icon: 'download', label: 'Downloads', k: 'Ctrl+J', run: () => openPage('downloads') },
     { icon: 'bookmark', label: 'Bookmarks', k: 'Ctrl+Shift+B', run: () => openPage('bookmarks') },
     { icon: 'import', label: 'Import from another browser…', run: () => importDialog(false) },
-    { icon: 'google', label: S.google.signedIn ? 'Google account' : 'Sign in to Google', run: () => profilePopover() },
+    { icon: 'google', label: 'Google session', run: () => profilePopover() },
     '-',
     { html: zoomRow },
     { icon: 'command', label: 'Command palette', k: 'Ctrl+Shift+P', run: openPalette },
@@ -1530,7 +1540,13 @@ function renderNewTab(el) {
       else { const p = img.parentElement; p.classList.remove('has-img'); p.textContent = img.dataset.letter; }
     };
   });
-  $('#nt-form', el).addEventListener('submit', e => { e.preventDefault(); const q = $('#nt-q', el).value; if (q.trim()) navigate(active, q); });
+  $('#nt-form', el).addEventListener('submit', e => {
+    e.preventDefault();
+    const q = $('#nt-q', el).value.trim();
+    if (!q) return;
+    nxSlopSearch(q, resolveInput(q));
+    navigate(active, q);
+  });
   $$('.tile[data-i]', el).forEach(tile => {
     tile.addEventListener('click', e => {
       if (e.target.closest('[data-del]')) return;
@@ -1668,7 +1684,7 @@ const SECTIONS = [
   ['newtab', 'newtab', 'New tab'],
   ['browsing', 'compass', 'Browsing'],
   ['performance', 'gauge', 'Performance'],
-  ['vpn', 'shield', 'VPN & proxy'],
+  ['vpn', 'shield', 'Browser proxy'],
   ['css', 'code', 'Custom CSS'],
   ['shortcuts', 'keyboard', 'Shortcuts'],
   ['data', 'database', 'Privacy & data'],
@@ -1695,12 +1711,15 @@ function renderSettings(el) {
     <nav class="set-nav">${SECTIONS.map(([id, ic, label], i) => `<button data-sec="${id}" style="animation-delay:${dur(i * 25)}ms">${icon(ic)}${label}</button>`).join('')}</nav>
     <div class="set-body stagger">
       <section class="card" id="sec-account"><h2>${icon('user')}Google account</h2><p class="d">Sign in to Google to use Gmail, YouTube, Drive and more with your account.</p>
-        <div id="set-acct-box" style="padding:6px 0 16px;max-width:460px">${accountHtml(true)}</div>
+        <div id="set-acct-box" style="padding:6px 0 16px;max-width:460px">${accountHtml()}</div>
       </section>
       <section class="card" id="sec-import"><h2>${icon('import')}Import data</h2><p class="d">Bring bookmarks and history from Chrome, Edge, Brave, Opera, Opera GX, Vivaldi or Firefox, or from an exported bookmarks .html file.</p>
         <div class="btns"><button class="btn primary" id="set-import-browser">${icon('import')}Import from another browser…</button></div>
       </section>
       <section class="card" id="sec-appearance"><h2>${icon('palette')}Appearance</h2><p class="d">Pick a preset, then fine-tune any color.</p>
+        ${optToggle('slop', 'Slop the browser pet', 'Slop reacts when Nexio accepts cookies, encrypts the password vault, or blocks ads.')}
+        ${optToggle('slopSound', 'Slop sound effects', 'Play soft, retro barks when Slop reacts.')}
+        ${optToggle('slopFacts', 'Slop facts and tips', 'Occasional tech tips and facts about software in the furry community.')}
         <div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${s.theme === k ? 'on' : ''}" data-theme="${k}"><div class="pv" style="background:${t.bg}"><div class="a" style="background:${t.accent}"></div><div class="b" style="background:${t.panel2};border:1px solid ${t.border}"></div><div class="c" style="background:${t.muted}"></div></div><span class="nm">${esc(t.name)}</span></button>`).join('')}
           <button class="theme ${s.theme === 'custom' ? 'on' : ''}" data-theme="custom" title="Your own colors"><div class="pv" style="background:conic-gradient(from 90deg, #ff3b5c, #ff8a3d, #22ff66, #1fd1ff, #a874ff, #ff3b5c)"></div><span class="nm">Custom</span></button></div>
         <div class="colors">${[['bg', 'Background'], ['panel', 'Panels'], ['panel2', 'Raised'], ['border', 'Borders'], ['text', 'Text'], ['muted', 'Muted text'], ['accent', 'Accent']].map(([k, l]) => `<label><input type="color" data-color="${k}" value="${esc(s.colors[k].slice(0, 7))}"><span>${l}</span><code>${esc(s.colors[k].slice(0, 7))}</code></label>`).join('')}</div>
@@ -1723,7 +1742,7 @@ function renderSettings(el) {
       <section class="card" id="sec-layout"><h2>${icon('layout')}Layout</h2>
         ${optToggle('toolbarLabels', 'Button labels', 'Show text next to toolbar icons (Back, Forward, Reload…)')}
         ${optToggle('showBookmarksBar', 'Bookmarks bar', 'Ctrl+Shift+B')}
-        ${optToggle('showStatusBar', 'Status bar', 'Bottom bar with link preview, zoom, blocked ads and VPN')}
+        ${optToggle('showStatusBar', 'Status bar', 'Bottom bar with link preview, zoom, blocked ads and proxy status')}
         ${optToggle('compact', 'Compact mode', 'Tighter, smaller chrome')}
         ${optRange('tabWidth', 'Tab width', '', 110, 300, 5, 'px')}
         ${optToggle('closeWindowOnLastTab', 'Close window with last tab', 'Otherwise a fresh new tab opens')}
@@ -1750,7 +1769,7 @@ function renderSettings(el) {
         ${optToggle('tabPreviews', 'Tab hover previews', 'Show a live thumbnail when hovering a tab')}
         <div class="opt"><div class="ol"><b>Sleep all background tabs now</b><small>Instantly frees memory used by other tabs</small></div><div class="oc"><button class="btn sm" id="set-sleep-now">${icon('moon')}Sleep tabs</button></div></div>
       </section>
-      <section class="card" id="sec-vpn"><h2>${icon('shield')}VPN & proxy</h2><p class="d">Route every tab through Tor (free) or your own VPN/proxy server. Also available from the VPN button in the toolbar.</p>
+      <section class="card" id="sec-vpn"><h2>${icon('shield')}Browser proxy</h2><p class="d">Route browser web requests through Tor or a custom proxy. Other apps use their own network settings.</p>
         <div id="set-vpn-box" class="vpn" style="width:auto;padding:4px 0 16px">${vpnFormHtml()}</div>
       </section>
       <section class="card" id="sec-css"><h2>${icon('code')}Custom CSS</h2><p class="d">Restyle anything. Variables: <code>--bg --panel --panel2 --border --text --muted --accent --radius --font</code>. Classes: <code>.tab .tb-btn #omnibox #statusbar .tile …</code></p>
@@ -1770,11 +1789,12 @@ function renderSettings(el) {
         <div class="opt"><div class="ol"><b>Settings backup</b><small>Save your whole setup (theme, colors, CSS, shortcuts) to a file, or load one</small></div><div class="oc"><button class="btn sm" id="set-export">${icon('download')}Export</button><button class="btn sm" id="set-import">${icon('upload')}Import</button></div></div>
         <div class="opt"><div class="ol"><b>Reset all settings</b><small>Bookmarks and history are kept</small></div><div class="oc"><button class="btn sm danger" id="set-reset">${icon('reset')}Reset</button></div></div>
       </section>
-      <section class="card" id="sec-about"><h2>${icon('info')}About</h2>
+      <section class="card" id="sec-about"><h2><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="About Nexio illustration">${icon('info')}</button>About</h2>
         <div class="about"><div class="lg">${logoSvg()}</div><div><b>Nexio</b><small>v${esc(info.version || '1.0.0')} · Chromium ${esc(info.chrome || '')} · Electron ${esc(info.electron || '')}</small></div></div>
       </section>
     </div>
   </div></div>`;
+  nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'extensions-cutout.png', 'Cat illustration');
   bindSettings(el);
   if (active && active.subsection) { const sec = active.subsection; active.subsection = null; setTimeout(() => scrollToSection(sec), 60); }
   else $('.set-nav button', el).classList.add('on');
@@ -1808,6 +1828,7 @@ function bindSettings(el) {
       if (inp.type === 'range') inp.nextElementSibling.textContent = fmtVal(v, inp.dataset.fmt);
       if (key === 'homepage' && inp.value.trim()) s.homepage = inp.value.trim();
       settingChanged(key);
+      if (key === 'slopSound' && v) nxUnlockSlopSound();
     });
   });
   $$('[data-theme]', el).forEach(b => b.addEventListener('click', () => {
@@ -1872,6 +1893,7 @@ function bindSettings(el) {
     const r = await api.importSettings();
     if (!r) return;
     if (r.__error) return toast(r.__error, 'err');
+    if (S.settings.vpn.enabled) await setVpn(false, true);
     S.settings = deepMerge(clone(DEFAULT_SETTINGS), r);
     S.settings.vpn.enabled = false;
     applySettings(); saveSettings(); renderBookmarksBar(); renderInternal('settings'); toast('Settings imported', 'ok');
@@ -1907,6 +1929,7 @@ function combo(e) {
 }
 const SC = {
   'ctrl+t': () => createTab(),
+  'ctrl+o': openPdfFiles,
   'ctrl+shift+n': () => createTab('emi://newtab', { incognito: true }),
   'ctrl+w': () => closeTab(active),
   'ctrl+shift+t': reopenClosed,
@@ -1967,7 +1990,7 @@ function wireChrome() {
   $('#btn-back').addEventListener('contextmenu', e => { e.preventDefault(); navHistoryMenu(e, -1); });
   $('#btn-fwd').addEventListener('contextmenu', e => { e.preventDefault(); navHistoryMenu(e, 1); });
 
-  api.on('open-tab', ({ url, background, incognito }) => createTab(url, { background, incognito, afterActive: true }));
+  api.on('open-tab', ({ url, background, incognito, google }) => createTab(url, { background, incognito, google, afterActive: true }));
   api.on('shortcut', c => runShortcut(c));
   api.on('download', d => onDownload(d)); // late-bound so later scripts can upgrade the handler
   api.on('adblock', n => { S.blocked = n; updateStatus(); });
@@ -1977,6 +2000,14 @@ function wireChrome() {
     mx.title = st.maximized ? 'Restore' : 'Maximize';
   });
   api.on('tor', p => {
+    if (p.error) {
+      S.vpnError = p.error;
+      S.ip = null;
+      updateStatus();
+      if ($('#vpn-sub')) $('#vpn-sub').textContent = p.error;
+      toast(p.error, 'err');
+      return;
+    }
     const bar = $('#torbar');
     if (bar) { bar.classList.add('show'); $('i', bar).style.width = p.progress + '%'; }
     const sub = $('#vpn-sub');
@@ -2024,6 +2055,14 @@ function navHistoryMenu(e, dir) {
   renderBookmarksBar();
 
   try { S.win = await api.winInit(); } catch { S.win = { secondary: false } }
+  if (S.settings.vpn.enabled) {
+    S.vpnBusy = true;
+    updateStatus();
+    const result = await api.proxyStartup().catch(() => ({ error: 'Could not configure the proxy' }));
+    S.vpnBusy = false;
+    S.vpnError = result?.error || null;
+    if (S.vpnError) toast(S.vpnError, 'err', 5200);
+  }
   const startup = S.settings.startup;
   if (S.win.secondary) {
     const list = (S.win.urls && S.win.urls.length) ? S.win.urls : ['emi://newtab'];
@@ -2041,9 +2080,6 @@ function navHistoryMenu(e, dir) {
   else if (typeof nxCinematicIntro === 'function') nxCinematicIntro().catch(() => { hide(); removeSplash(700); });
   else { setTimeout(hide, dur(1300)); removeSplash(dur(1300) + dur(600) + 200); }
 
-  if (S.settings.vpn.enabled) { S.vpnBusy = true; updateStatus(); setVpn(true, true).then(() => checkIp()); }
-  renderAvatar();
-  refreshGoogle();
   updateIdle();
   // first run: offer to bring data over from the old browser
   if (!data.settings) {

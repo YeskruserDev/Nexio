@@ -9,9 +9,9 @@
   "scripts": {
     "start": "electron .",
     "icon": "node build/gen-icon.js",
-    "dist": "node build/gen-icon.js && node build/gen-installer-art.js && electron-builder --win nsis --x64",
-    "dist:portable": "node build/gen-icon.js && electron-builder --win portable --x64",
-    "dist:linux": "node build/gen-icon.js && electron-builder --linux AppImage tar.gz --x64"
+    "dist": "node build/gen-icon.js && node build/gen-installer-art.js && electron-builder --win nsis --x64 --publish never",
+    "dist:portable": "node build/gen-icon.js && electron-builder --win portable --x64 --publish never",
+    "dist:linux": "node build/gen-icon.js && electron-builder --linux AppImage tar.gz --x64 --publish never"
   },
   "build": {
     "appId": "com.emi.broswer",
@@ -77,7 +77,9 @@
       "icon": "build/icon.png",
       "executableName": "nexio",
       "artifactName": "Nexio-${version}.${ext}",
-      "synopsis": "Nexio web browser"
+      "synopsis": "Nexio web browser",
+      "mimeTypes": ["x-scheme-handler/http", "x-scheme-handler/https", "application/pdf"],
+      "extraFiles": [{"from": "build/linux-desktop.sh", "to": "linux-desktop.sh"}]
     },
     "electronFuses": {
       "runAsNode": false,
@@ -89,12 +91,11 @@
     }
   },
   "devDependencies": {
-    "electron": "^45.3.2",
+    "electron": "45.5.0",
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@ghostery/adblocker": "^2.20.3",
-    "adm-zip": "^0.6.1",
     "qrcode": "^1.5.4"
   },
   "desktopName": "nexio.desktop"

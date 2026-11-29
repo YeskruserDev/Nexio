@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.7 — the code viewer: Nexio's own view-source page with syntax
    highlighting, virtual scrolling for huge files, search, pretty print,
@@ -159,6 +160,7 @@ function nxPrettyCode(text, lang) {
 /* ------------------------------------------------------------ opening the viewer */
 let nxPendingSrc = null;
 function nxOpenSource(url, o = {}) {
+  if (o.google || active?.google) return toast('Page source is unavailable in Google session tabs');
   if (!/^https?:/i.test(url || '')) return toast('Only web pages can be shown in the code viewer');
   nxPendingSrc = { url, incognito: !!o.incognito };
   if (o.here && active) { navigate(active, 'view-source:' + url); }
@@ -206,7 +208,8 @@ function nxSvCleanup() { try { CSS.highlights && CSS.highlights.clear(); } catch
 async function nxRenderSource(el, t) {
   nxSvCleanup();
   if (!t.srcUrl) {
-    el.innerHTML = `<div class="sv-page"><div class="sv-empty">${icon('code')}<h2>Code viewer</h2><p>Paste a web address to see its source code.</p><form class="sv-go"><input class="inp" placeholder="https://example.com" spellcheck="false"><button class="btn primary">${icon('fwd')}View source</button></form></div></div>`;
+    el.innerHTML = `<div class="sv-page"><div class="sv-empty">${nxSvBadge()}<h2>Code viewer</h2><p>Paste a web address to see its source code.</p><form class="sv-go"><input class="inp" placeholder="https://example.com" spellcheck="false"><button class="btn primary">${icon('fwd')}View source</button></form></div></div>`;
+    nxBindDevEgg($('.sv-ic', el), 'source.gif', 'White cartoon cat with a puff of smoke');
     hydrateIcons(el);
     const f = $('.sv-go', el);
     f.onsubmit = e => { e.preventDefault(); const v = $('input', f).value.trim(); if (v) { t.srcUrl = resolveInput(v); t.srcData = null; nxRenderSource(el, t); updateOmni(); } };
@@ -237,6 +240,9 @@ function nxSvPrepare(d) {
   }
   return d.cache[key];
 }
+function nxSvBadge() {
+  return `<button type="button" class="sv-ic dev-egg-trigger" title="Code viewer" aria-label="Show the code viewer easter egg">${icon('code')}</button>`;
+}
 function nxSvMount(el, t) {
   const d = t.srcData, s = S.settings;
   const view = nxSvPrepare(d);
@@ -245,7 +251,7 @@ function nxSvMount(el, t) {
   const LANG = { html: 'HTML', js: 'JavaScript', css: 'CSS', json: 'JSON', text: 'Text' }[d.lang];
   el.innerHTML = `<div class="sv-page ${s.srcWrap ? 'wrap' : ''}" style="--svf:${s.srcFont}px">
     <div class="sv-bar">
-      <span class="sv-ic">${icon('code')}</span>
+      ${nxSvBadge()}
       <div class="sv-title"><b title="${esc(d.url)}">${esc(nxPretty7Url(d.url))}</b><small><span class="sv-chip">${LANG}</span>${N.toLocaleString()} lines · ${kb}${d.status && d.status >= 400 ? ` · <span class="sv-bad">HTTP ${d.status}</span>` : ''}${d.truncated ? ' · first 8 MB' : ''}</small></div>
       <div class="sv-tools">
         <button class="icon-btn ${s.srcWrap ? 'on' : ''}" data-a="wrap" title="Word wrap (Alt+Z)">${icon('wrap')}</button>
@@ -264,6 +270,7 @@ function nxSvMount(el, t) {
     <div class="sv-find"><span>${icon('search')}</span><input id="sv-q" placeholder="Find in source" spellcheck="false"><button class="sv-case" data-a="case" title="Match case">Aa</button><span id="sv-count">0/0</span><button class="icon-btn" data-a="prev" title="Previous (Shift+Enter)">${icon('up')}</button><button class="icon-btn" data-a="next" title="Next (Enter)">${icon('down')}</button><button class="icon-btn" data-a="closefind" title="Close (Esc)">${icon('x')}</button></div>
     <div class="sv-scroll" tabindex="0"><div class="sv-code" style="--gw:${String(N).length + 1}ch"></div></div>
   </div>`;
+  nxBindDevEgg($('.sv-ic', el), 'source.gif', 'White cartoon cat with a puff of smoke');
   hydrateIcons(el);
   const page = $('.sv-page', el), scroller = $('.sv-scroll', el), code = $('.sv-code', el);
   const LH = () => Math.round((+S.settings.srcFont || 13) * 1.55);

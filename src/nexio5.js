@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.5 — tab groups, vertical tabs, site info, task manager,
    Boosts (per-site CSS), media hub, read aloud, weather, tab search,
@@ -220,7 +221,10 @@ async function nxSiteInfo() {
   const origin = new URL(t.url).origin, host = hostOf(t.url);
   const secure = /^https:/.test(t.url);
   const s = S.settings;
-  const [info, perms] = await Promise.all([api.siteInfo(origin, t.incognito).catch(() => null), api.permList().catch(() => [])]);
+  const [info, perms] = await Promise.all([
+    api.siteInfo(origin, t.incognito, t.google).catch(() => null),
+    t.incognito || t.google ? [] : api.permList().catch(() => [])
+  ]);
   const mine = perms.filter(p => p.origin === origin);
   const paused = (s.adblockAllow || []).includes(host);
   const boosted = !!(s.boosts || {})[host];
@@ -247,7 +251,7 @@ async function nxSiteInfo() {
   const zb = $('#si-zoom', el); if (zb) zb.onclick = () => { closePop(); zoomReset(); };
   $('#si-clear', el).onclick = async () => {
     closePop();
-    await api.siteClear(origin, t.incognito);
+    await api.siteClear(origin, t.incognito, t.google);
     toast(`Cleared cookies and storage for ${host}`, 'ok');
     reload();
   };
@@ -417,11 +421,12 @@ function nxTaskManager() {
   $$('.tm-wrap').forEach(x => x.remove());
   const w = document.createElement('div');
   w.className = 'modal-wrap tm-wrap';
-  w.innerHTML = `<div class="modal tm"><div class="tm-head"><h3>${icon('cpu')}Task manager</h3><span class="grow"></span><small id="tm-total"></small><button class="icon-btn" data-x title="Close (Esc)">${icon('x')}</button></div>
+  w.innerHTML = `<div class="modal tm"><div class="tm-head"><h3><button type="button" class="tm-egg dev-egg-trigger" title="Task manager" aria-label="Show the task manager easter egg">${icon('cpu')}</button>Task manager</h3><span class="grow"></span><small id="tm-total"></small><button class="icon-btn" data-x title="Close (Esc)">${icon('x')}</button></div>
     <div class="tm-cols"><span>Task</span><span>Memory</span><span>CPU</span><span></span></div><div class="tm-list"></div>
     <p class="d">Sleeping tabs use no memory and wake up when you click them. Memory saver can sleep tabs for you (Settings → Performance).</p></div>`;
   hydrateIcons(w);
   document.body.appendChild(w);
+  nxBindDevEgg($('.tm-egg', w), 'tasks-cutout.png', 'Cat illustration');
   let timer = null;
   const close = () => { clearInterval(timer); w.classList.add('out'); setTimeout(() => w.remove(), dur(240)); };
   $('[data-x]', w).onclick = close;

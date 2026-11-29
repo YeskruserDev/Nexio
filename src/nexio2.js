@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.2 — passwords, downloads rewrite, Vice Sunset theme, QOL
    (loaded after renderer.js and nexio.js; shares their globals)
@@ -13,7 +14,7 @@ Object.assign(I, {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'
 });
 PAGES.passwords = { title: 'Passwords', icon: 'key' };
-Object.assign(DEFAULT_SETTINGS, { passwordManager: true, searchSuggest: true });
+Object.assign(DEFAULT_SETTINGS, { passwordManager: true, searchSuggest: false });
 nxAddSection('security', ['passwords', 'key', 'Passwords']);
 
 // GTA 6 inspired "Vice Sunset" theme — neon pink, sunset orange, ocean teal
@@ -176,6 +177,10 @@ async function renderPasswords(el) {
     el.innerHTML = `<div class="page">${head}</div><div class="card pw-empty">${icon('alert')}<b>Secure storage isn’t available</b><p>${navigator.platform.startsWith('Win') ? 'Windows data protection could not be used.' : 'Install and unlock a keyring (GNOME Keyring or KWallet) so Nexio can encrypt your passwords.'} Nexio won’t store passwords without it.</p></div></div>`;
     return;
   }
+  if (st.broken) {
+    el.innerHTML = '<div class="card pw-empty"><b>Nexio could not open the password vault or its encrypted backup.</b><p>Keep both vault files and check that your OS account and keyring are available.</p></div>';
+    return;
+  }
   if (st.locked) {
     el.innerHTML = `<div class="page pw-lock-page"><div class="pw-lock"><div class="pw-lock-ic">${icon('lock')}</div><h2>Passwords are locked</h2><p>Enter your PIN to view them.</p>
       <form id="pw-unlock"><input class="inp pw-pin" id="pw-pin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN" autocomplete="off"><button class="btn primary">${icon('key')}Unlock</button></form><div class="pw-err" id="pw-err"></div></div></div>`;
@@ -317,7 +322,7 @@ renderSettings = function (el) {
 let nxSugSeq = 0;
 $('#url').addEventListener('input', () => {
   const q = $('#url').value.trim();
-  if (!S.settings.searchSuggest || !q || /^[a-z]+:\/\//i.test(q) || q.length > 120) return;
+  if (!S.settings.searchSuggest || active?.incognito || active?.google || !q || /^[a-z]+:\/\//i.test(q) || q.length > 120) return;
   const seq = ++nxSugSeq;
   debounce('sug', async () => {
     const list = await api.suggest(q, active && active.incognito).catch(() => []);
@@ -377,7 +382,7 @@ function nxPin(t, on) {
   });
   nxSavePinned();
 }
-function nxSavePinned() { debounce('pinned', () => api.storeSet('pinned', tabs.filter(t => t.pinned && !t.incognito).map(t => t.url)), 400); }
+function nxSavePinned() { debounce('pinned', () => api.storeSet('pinned', tabs.filter(t => t.pinned && !t.incognito && !t.google).map(t => t.url)), 400); }
 tabMenu = function (t, e) {
   const i = tabs.indexOf(t);
   showMenu(null, [

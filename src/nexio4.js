@@ -1,4 +1,5 @@
 'use strict';
+// made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.4 — full screen, split view, peek, workspaces, calculator,
    paste chip, per-site zoom, gliding tab indicator, close poof, load sweep
@@ -60,7 +61,7 @@ const nxSetZoom4 = setZoom;
 setZoom = function (z) {
   nxSetZoom4(z);
   const t = active;
-  if (!t || t.internal || t.incognito) return;
+  if (!t || t.internal || t.incognito || t.google) return;
   const h = hostOf(t.url);
   if (!h) return;
   const m = { ...(S.settings.siteZoom || {}) };
@@ -127,17 +128,17 @@ closeTab = function (t) {
 };
 
 /* ------------------------------------------------------------ peek: preview a link without leaving the page */
-function nxPeek(url) {
+function nxPeek(url, tab = active) {
   if (!/^https?:/.test(url || '')) return;
   $$('#peek').forEach(x => x.remove());
   const w = document.createElement('div');
   w.id = 'peek';
   w.innerHTML = `<div class="peek-card"><div class="peek-bar">${icon('eye')}<span class="peek-url">${esc(nxPretty(url))}</span><button class="btn sm" data-p="open">${icon('newtab')}Open in tab</button><button class="icon-btn" data-p="x" title="Close (Esc)">${icon('x')}</button></div>
-    <webview class="peek-view" partition="${active && active.incognito ? 'emi-incognito' : 'persist:emi'}" src="${esc(url)}" webpreferences="contextIsolation=yes, sandbox=yes" allowpopups></webview></div>`;
+    <webview class="peek-view" partition="${tab?.incognito ? 'emi-incognito' : tab?.google ? 'persist:emi-google' : 'persist:emi'}" src="${esc(url)}" webpreferences="contextIsolation=yes, sandbox=yes" allowpopups></webview></div>`;
   document.body.appendChild(w);
   const close = () => { w.classList.add('out'); setTimeout(() => w.remove(), dur(260) + 20); };
   $('[data-p=x]', w).onclick = close;
-  $('[data-p=open]', w).onclick = () => { const v = $('.peek-view', w); let u = url; try { u = v.getURL() || url; } catch { } close(); createTab(u, { afterActive: true, incognito: active && active.incognito }); };
+  $('[data-p=open]', w).onclick = () => { const v = $('.peek-view', w); let u = url; try { u = v.getURL() || url; } catch { } close(); createTab(u, { afterActive: true, incognito: tab?.incognito, google: tab?.google }); };
   w.addEventListener('mousedown', e => { if (e.target === w) close(); });
   const key = e => { if (e.key === 'Escape') { close(); removeEventListener('keydown', key, true); } };
   addEventListener('keydown', key, true);
@@ -149,9 +150,9 @@ function nxWorkspaces() {
   const list = s.workspaces || [];
   const el = popover($('#btn-menu'), `<div class="ws"><h4>${icon('layers')}Workspaces</h4>
     <div class="ws-list">${list.length ? list.map((w, i) => `<div class="ws-row" data-i="${i}"><span class="ws-ic">${esc((w.name || '?')[0].toUpperCase())}</span><span class="ws-t"><b>${esc(w.name)}</b><small>${w.urls.length} tabs · ${new Date(w.time).toLocaleDateString()}</small></span><button class="btn sm" data-w="open">Open</button><button class="icon-btn" data-w="del" title="Delete">${icon('trash')}</button></div>`).join('') : '<div class="ws-none">Save your open tabs as a workspace and bring them all back in one click.</div>'}</div>
-    <button class="btn primary wide" id="ws-save">${icon('plus')}Save these ${tabs.filter(t => !t.internal && !t.incognito).length} tabs</button></div>`, { cls: 'wspop' });
+    <button class="btn primary wide" id="ws-save">${icon('plus')}Save these ${tabs.filter(t => !t.internal && !t.incognito && !t.google).length} tabs</button></div>`, { cls: 'wspop' });
   $('#ws-save', el).onclick = async () => {
-    const urls = tabs.filter(t => !t.internal && !t.incognito && t.url).map(t => t.url);
+    const urls = tabs.filter(t => !t.internal && !t.incognito && !t.google && t.url).map(t => t.url);
     if (!urls.length) return toast('Open some web pages first');
     closePop();
     const r = await modal('Name this workspace', [{ label: 'Name', placeholder: 'School, Gaming, Work…' }], 'Save');

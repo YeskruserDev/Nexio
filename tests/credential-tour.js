@@ -1,0 +1,149 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const https = require('node:https');
+const { spawn, spawnSync } = require('node:child_process');
+const { X509Certificate, createHash } = require('node:crypto');
+
+async function run() {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'nexio-credential-tour-'));
+  const key = path.join(temp, 'key.pem');
+  const cert = path.join(temp, 'cert.pem');
+  const password = 'NexioFixturePassword729';
+  let server;
+  try {
+    const result = spawnSync(process.env.NEXIO_OPENSSL || 'openssl', [
+      'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+      '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+    ], { stdio: 'ignore', env: { ...process.env, MSYS2_ARG_CONV_EXCL: '*' } });
+    if (result.status !== 0) throw new Error('Install OpenSSL or set NEXIO_OPENSSL to its executable path');
+    const pem = fs.readFileSync(cert);
+    const publicKey = new X509Certificate(pem).publicKey.export({ type: 'spki', format: 'der' });
+    const spki = createHash('sha256').update(publicKey).digest('base64');
+    server = https.createServer({ key: fs.readFileSync(key), cert: pem }, (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<!doctype html><form action="/login"><input id="u" autocomplete="username"><input type="password" id="p"><button id="go" type="submit">Sign in</button></form>');
+    });
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const port = server.address().port;
+    const origin = 'https://localhost:' + port;
+
+    function setup(sourceOrigin, password) {
+      window.credentialMessages = [];
+      window.credentialOrigin = sourceOrigin;
+      window.credentialPassword = password;
+      window.openCredentialTab = (url, options) => {
+        const tab = createTab(url, options);
+        tab.view.focus();
+        tab.view.addEventListener('console-message', event => credentialMessages.push(event.message));
+        return tab;
+      };
+      window.credentialLogin = openCredentialTab(sourceOrigin);
+    }
+
+    async function submit() {
+      const view = credentialLogin.view;
+      if (!view.getURL().startsWith(credentialOrigin)) throw new Error('HTTPS fixture did not load');
+      if (await view.executeJavaScript('typeof window.emi') !== 'undefined') throw new Error('Shell bridge reached HTTPS fixture');
+      view.focus();
+      await view.executeJavaScript("document.querySelector('#u').value = 'fixture-user'; document.querySelector('#p').focus()");
+      for (const keyCode of credentialPassword) view.sendInputEvent({ type: 'char', keyCode });
+      await new Promise(r => setTimeout(r, 300));
+      if (!await view.executeJavaScript("Boolean(document.querySelector('#p').value)")) throw new Error('Password field did not receive trusted input');
+      const point = await view.executeJavaScript("(() => { const r = document.querySelector('#go').getBoundingClientRect(); return {x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)}; })()");
+      view.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
+      view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
+    }
+
+    async function save() {
+      const prompt = nxPwQueue[0];
+      if (!prompt || prompt.origin !== credentialOrigin || prompt.username !== 'fixture-user') throw new Error('Password save prompt missing or misattributed');
+      document.querySelector('#pw-bar [data-a="save"]').click();
+      const entries = await api.pw.list();
+      if (entries.length !== 1 || await api.pw.reveal(entries[0].id) !== credentialPassword) throw new Error('Vault round-trip failed');
+      window.credentialFill = credentialLogin;
+    }
+
+    async function fill() {
+      const view = credentialFill.view;
+      let point;
+      for (let attempt = 0; attempt < 6 && !point; attempt++) {
+        document.querySelector('#url').focus();
+        view.focus();
+        await view.executeJavaScript("document.querySelector('#p').blur(); document.querySelector('#p').focus()");
+        await new Promise(resolve => setTimeout(resolve, 300));
+        point = await view.executeJavaScript("(() => { const r = document.querySelector('nexio-autofill')?.getBoundingClientRect(); return r?.height ? {x: Math.round(r.left + 25), y: Math.round(r.bottom - 18)} : null; })()");
+      }
+      if (!point) throw new Error('Autofill menu missing after focusing the password field');
+      view.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
+      view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
+      await new Promise(resolve => setTimeout(resolve, 400));
+      if (await view.executeJavaScript("document.querySelector('#p').value") !== credentialPassword) throw new Error('Selected login was not filled');
+    }
+
+    async function checkExcluded() {
+      for (const [url, options, reason] of [
+        [credentialOrigin.replace('localhost', '127.0.0.1'), {}, 'different HTTPS origin'],
+        [credentialOrigin, { incognito: true }, 'incognito tab'],
+        [credentialOrigin, { google: true }, 'Google partition']
+      ]) {
+        const tab = openCredentialTab(url, options);
+        await new Promise(resolve => setTimeout(resolve, 950));
+        tab.view.focus();
+        await tab.view.executeJavaScript("document.querySelector('#p').focus()");
+        await new Promise(resolve => setTimeout(resolve, 400));
+        if (await tab.view.executeJavaScript("Boolean(document.querySelector('nexio-autofill'))")) throw new Error('Autofill appeared on ' + reason);
+      }
+      if (!(await api.pw.setPin('4321')).ok) throw new Error('Could not set fixture PIN');
+      await api.pw.lock();
+      const view = credentialFill.view;
+      view.focus();
+      await view.executeJavaScript("document.querySelector('#u').focus(); document.querySelector('#p').focus()");
+      await new Promise(resolve => setTimeout(resolve, 400));
+      if (await view.executeJavaScript("document.querySelector('nexio-autofill')?.style.display === 'block'")) throw new Error('Autofill appeared while vault was locked');
+      if (credentialMessages.some(message => message.includes(credentialPassword))) throw new Error('Credential appeared in the guest console');
+      console.log('NEXIO-CREDENTIAL-TOUR-END');
+    }
+
+    const steps = [
+      ['open', '(' + setup + ')(' + JSON.stringify(origin) + ',' + JSON.stringify(password) + ')', 1300],
+      ['submit', '(' + submit + ')()', 1200],
+      ['save', '(' + save + ')()', 1300],
+      ['fill', '(' + fill + ')()', 350],
+      ['exclusions', '(' + checkExcluded + ')()', 350]
+    ];
+
+    const child = spawn(require('electron'), ['.', '--ignore-certificate-errors-spki-list=' + spki], {
+      cwd: path.resolve(__dirname, '..'),
+      env: {
+        ...process.env, EMI_PROFILE: path.join(temp, 'profile'), EMI_SHOTS: temp, EMI_DEBUG: '1',
+        EMI_STEPS: JSON.stringify(steps)
+      },
+      timeout: 40000
+    });
+    const output = [];
+    child.stdout.on('data', buffer => output.push(buffer));
+    child.stderr.on('data', buffer => output.push(buffer));
+    const status = await new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', resolve);
+    });
+    const logs = Buffer.concat(output).toString();
+    console.log(logs.replaceAll(password, '[fixture password]'));
+    if (status !== 0 || !logs.includes('NEXIO-CREDENTIAL-TOUR-END') ||
+        logs.includes('step error') || logs.includes(password)) throw new Error('Credential tour failed');
+  } finally {
+    server?.close();
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
+  }
+}
+
+run().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

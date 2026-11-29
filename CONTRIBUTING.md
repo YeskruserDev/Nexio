@@ -4,7 +4,7 @@ Thanks for helping out! Nexio is an Electron browser with a hand-written UI (no 
 
 ## Get it running
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```bash
 git clone <this repo>
@@ -19,7 +19,7 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 
 | Path | What it is |
 | --- | --- |
-| `main.js` | Main process: windows (including torn-off tab windows), sessions, ad blocking, VPN/Tor, downloads, permissions, password vault and every IPC handler. |
+| `main.js` | Main process: windows (including torn-off tab windows), sessions, ad blocking, browser proxy, downloads, permissions, password vault and every IPC handler. |
 | `preload.js` | The only bridge between the UI and the main process (`window.emi`). New IPC calls need a wrapper here. |
 | `lib/` | Ad-block engine, built-in plugins (`plugins.js`), Chrome-extension loader, encrypted password vault, reader mode. |
 | `src/index.html` | The browser window's layout and script order. |
@@ -29,7 +29,7 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 | `src/styles.css` | All styles, appended per version. Every colour is a CSS variable so themes and Settings can restyle it live. |
 | `build/` | App icon, installer artwork and the NSIS installer script. |
 | `tests/` | Automated UI tours (see below). |
-| `tor/` | The bundled Tor client for the free VPN on Windows. |
+| `tor/` | The bundled Tor client for the browser proxy on Windows. |
 
 ### Rules of thumb
 
@@ -45,9 +45,14 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 ```powershell
 powershell -File tests\run-tour.ps1                                  # the main tour
 powershell -File tests\run-tour.ps1 -Steps tests\tour26.json -Name t26
+powershell -File tests\run-tour.ps1 -Steps tests\tour-security.json -Name security
 ```
 
 Screenshots land in `tests/out/<name>/`. Look at them: a tour can pass while something looks wrong. Your real Nexio profile is never touched.
+
+The security tour uses a local fixture and prints `SECURITY-TOUR-END` on completion. Check the log for any `step error` entries.
+
+Run `node tests/credential-tour.js` in a desktop session with working secure storage to exercise password save and fill over HTTPS. Install OpenSSL or set `NEXIO_OPENSSL` to its executable path. The tour uses a temporary certificate and profile and checks the guest console for the fixture password.
 
 ## Building
 
@@ -56,7 +61,9 @@ npm run dist        # Windows installer -> dist/Nexio-Setup.exe
 npm run dist:linux  # Linux AppImage + tar.gz (run on Linux)
 ```
 
-Pushing a tag like `v2.7.0` builds both and attaches them to a GitHub Release (`.github/workflows/release.yml`).
+Before cutting a release, protect the `v*` tags and require reviewers on the GitHub environments `windows-signing` and `release`. Set the Windows signing certificate and password as `WINDOWS_CERT` and `WINDOWS_CERT_PASSWORD` in `windows-signing`. Set an ASCII-armored CI signing key in `RELEASE_GPG_PRIVATE_KEY` and set its 40-character public fingerprint as `RELEASE_GPG_FINGERPRINT` in `release`. If the signing key has a passphrase, set it in `RELEASE_GPG_PASSPHRASE`. Publish the public key and fingerprint through a maintainer-controlled channel.
+
+Dependabot tracks Electron updates daily. The maintainer handling releases should triage known exploited engine issues the same day and test an upgrade with a copy of a profile from the previous release before tagging. A `v*` tag builds the Windows and Linux packages, verifies the Windows installer and signs the release checksums before publication.
 
 ## Pull requests
 
