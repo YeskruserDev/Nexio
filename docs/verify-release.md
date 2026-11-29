@@ -1,0 +1,22 @@
+# Verifying a release
+
+Do this before you install an update.
+
+1. From the release page, download the asset you want plus `SHA256SUMS` and `SHA256SUMS.asc`.
+2. Get the release public key and confirm its fingerprint through a channel the maintainers control before you import it.
+3. In the download folder, run:
+
+```sh
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing --strict SHA256SUMS
+```
+
+Only continue if GPG reports a valid signature from the expected key and your asset is marked `OK`.
+
+On Windows, also check the installer's signature in PowerShell and expect `Valid`:
+
+```powershell
+(Get-AuthenticodeSignature .\Nexio-Setup.exe).Status
+```
+
+Close Nexio before running the new installer or replacing the extracted Linux files. If the executable path changed, run the [desktop integration script](linux.md) again.
