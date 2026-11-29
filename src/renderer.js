@@ -509,6 +509,7 @@ function showActive() {
   else { internal.classList.remove('show'); internal.innerHTML = ''; }
   renderError(t);
   document.body.classList.toggle('incog-mode', !!t.incognito && S.settings.incognitoTheme !== false);
+  nxSlopNoticeAi(t);
   updateOmni();
   updateNav();
   updateStatus();
@@ -629,6 +630,7 @@ function onNav(t) {
   updateTab(t);
   addHistory(t);
   if (t === active) { updateNav(); setStatusLink(''); }
+  if (t === active) nxSlopNoticeAi(t);
   saveSession();
 }
 
@@ -1790,7 +1792,7 @@ function renderSettings(el) {
       </section>
     </div>
   </div></div>`;
-  nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'extensions.jpg', 'Cat illustration');
+  nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'extensions-cutout.png', 'Cat illustration');
   bindSettings(el);
   if (active && active.subsection) { const sec = active.subsection; active.subsection = null; setTimeout(() => scrollToSection(sec), 60); }
   else $('.set-nav button', el).classList.add('on');

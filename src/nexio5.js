@@ -426,7 +426,7 @@ function nxTaskManager() {
     <p class="d">Sleeping tabs use no memory and wake up when you click them. Memory saver can sleep tabs for you (Settings → Performance).</p></div>`;
   hydrateIcons(w);
   document.body.appendChild(w);
-  nxBindDevEgg($('.tm-egg', w), 'tasks.webp', 'Cat illustration');
+  nxBindDevEgg($('.tm-egg', w), 'tasks-cutout.png', 'Cat illustration');
   let timer = null;
   const close = () => { clearInterval(timer); w.classList.add('out'); setTimeout(() => w.remove(), dur(240)); };
   $('[data-x]', w).onclick = close;
