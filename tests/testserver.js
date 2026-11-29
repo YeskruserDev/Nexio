@@ -23,6 +23,7 @@ function samplePdf() {
 }
 
 http.createServer((req, res) => {
+  if (req.url === '/proxy-route') return res.end('direct');
   if (req.url === '/document') {
     const pdf = samplePdf();
     res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length });
@@ -50,3 +51,17 @@ http.createServer((req, res) => {
   }
   res.writeHead(404); res.end();
 }).listen(47123, '127.0.0.1', () => console.log('test server ready'));
+
+// A controlled proxy replies locally and never forwards traffic to the internet.
+const proxy = http.createServer((req, res) => {
+  if (req.url === 'http://127.0.0.1:47123/proxy-route') return res.end('proxied');
+  if (req.url === 'http://127.0.0.1:47123/stop-proxy') {
+    res.setHeader('Connection', 'close');
+    res.end('closing');
+    proxy.close();
+    return;
+  }
+  res.writeHead(502);
+  res.end();
+});
+proxy.listen(47124, '127.0.0.1');

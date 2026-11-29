@@ -37,7 +37,7 @@
 **Privacy & security**
 - Ad and tracker blocking is on by default. It uses uBlock Origin's public filter lists with the Ghostery matching engine.
 - Open Google services from the profile button to use a separate browser session without Chrome extensions or Nexio password capture. Google handles sign-in. The session stays on this device and has its own cookies.
-- Route browser traffic through Tor (bundled on Windows) or a custom browser proxy. See [Tor Project guidance](https://support.torproject.org/tor-browser/security/using-tor-with-other-browsers/) for anonymity.
+- Route browser traffic through Tor (bundled on Windows) or a custom browser proxy. Pages cannot launch external apps while the browser proxy is active. Nexio limits direct WebRTC UDP, which may affect calls that cannot use TCP or TURN. See [Tor Project guidance](https://support.torproject.org/tor-browser/security/using-tor-with-other-browsers/) for anonymity.
 - Encrypted password manager with autofill, a strong-password generator, an optional PIN lock and CSV import
 - HTTPS-only mode, sandboxed pages, quiet permission defaults, and automatic daily backups of your data
 - Incognito tabs with their own "ghost" theme

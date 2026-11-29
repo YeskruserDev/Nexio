@@ -136,7 +136,8 @@ const PART_INCOG = 'emi-incognito';
 const PART_GOOGLE = 'persist:emi-google';
 const PAGE_PARTITIONS = [PART_MAIN, PART_INCOG, PART_GOOGLE];
 const SHELL_URL = pathToFileURL(path.join(__dirname, 'src', 'index.html')).href;
-let proxyBlocked = !!settings().vpn?.enabled;
+let proxyEnabled = !!settings().vpn?.enabled;
+let proxyBlocked = proxyEnabled;
 let startupProxy;
 let proxyQueue = Promise.resolve();
 const ENGINES = {
@@ -484,6 +485,7 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
 
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
     if (SAFE_PERMS.has(permission)) return cb(true);
+    if (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return cb(false);
     if (google && permission === 'clipboard-read') return cb(false);
     let origin = 'This site';
     try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch { }
@@ -503,7 +505,7 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
     // ask — with Nexio's own themed prompt instead of a Windows dialog
     const id = ++permSeq;
     const timer = setTimeout(() => { if (pendingPerms.has(id)) { pendingPerms.delete(id); cb(false); } }, 60000);
-    pendingPerms.set(id, { cb, key, privateSession, timer, owner: ownerOf(wc) });
+    pendingPerms.set(id, { cb, key, permission, privateSession, timer, owner: ownerOf(wc) });
     sendTo(ownerOf(wc), 'perm-request', {
       id, origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
       media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id, privateSession
@@ -511,6 +513,7 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
   });
   ses.setPermissionCheckHandler((wc, permission, origin) => {
     if (SAFE_PERMS.has(permission)) return true;
+    if (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return false;
     if (google && permission === 'clipboard-read') return false;
     const key = origin + '|' + permission;
     if (!privateSession && store.perms && key in store.perms) return store.perms[key];
@@ -634,6 +637,7 @@ function stopTor() {
 }
 
 function configureProxy(cfg) {
+  proxyEnabled = !!cfg?.enabled;
   proxyBlocked = true;
   const next = proxyQueue.then(async () => {
     try { return await applyProxy(cfg); }
@@ -1074,6 +1078,7 @@ on('perm:answer', (e, id, allow, remember) => {
   if (!p || p.owner?.webContents !== e.sender) return;
   pendingPerms.delete(id);
   clearTimeout(p.timer);
+  if (p.permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return p.cb(false);
   if (remember && !p.privateSession) { store.perms = store.perms || {}; store.perms[p.key] = !!allow; saveStore(); }
   if (!allow && !p.privateSession && isCookiePermission(p.key.split('|').at(-1))) slopReact(p.owner, 'treat');
   p.cb(!!allow);
