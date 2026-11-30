@@ -18,9 +18,9 @@ The release has no in-app updater, and the Windows installer is unsigned. A deve
 
 **Done when** a patched release can reach installed users through a verified update path and the release pipeline rejects tampered artifacts. A known exploited browser-engine issue should have a same-day triage owner.
 
-### Remove passwords from console messages
+### Verify and harden password save and autofill
 
-Password requests now use a sandboxed guest preload and guarded main-process IPC. The versioned vault reads older encrypted entries and recovers from ciphertext backups. Complete the Windows and Linux guest and keyring checks.
+Password requests now use a sandboxed guest preload and guarded main-process IPC. Account selection now lives in the browser toolbar. Fill requests are canceled on navigation, tab changes, or vault lock. The versioned vault reads older encrypted entries and recovers from ciphertext backups. Complete the Windows and Linux guest and keyring checks.
 
 Google session tabs and Google sign-in pages skip Nexio’s password integration. On other supported sites, the legacy “save password” feature still sends a submitted password through the guest console. Move credential events to narrow, authenticated IPC from a hardened sandboxed preload. Validate the primary frame, document, exact HTTPS origin, and user interaction in the main process. Bind each fill or save request to that document until it completes. Keep passwords out of DevTools output, crash diagnostics, IPC traces, and logs. Preserve the vault's OS-backed encryption, enforce the PIN consistently across every operation, and offer a clear explanation when a Linux keyring is unavailable. Add a migration that preserves saved entries and exercises encrypted backups.
 

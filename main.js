@@ -273,6 +273,8 @@ function hardenShell(w) {
 }
 
 function onShellClosed(w) {
+  const fill = pendingFills.get(w);
+  if (fill) finishFill(fill);
   for (const [id, record] of downloads) {
     if (record.owner === w && record.privateSession) downloads.delete(id);
   }
@@ -369,21 +371,49 @@ function passwordOrigin(event, expected) {
   return origin === expected && frame.origin === origin ? origin : null;
 }
 
-ipcMain.handle('guest-password:accounts', (event, expected) => {
+const pendingFills = new Map();
+function finishFill(request, result = null) {
+  if (pendingFills.get(request.owner) !== request) return;
+  clearTimeout(request.timer);
+  pendingFills.delete(request.owner);
+  sendTo(request.owner, 'pw-fill-closed', request.id);
+  request.resolve(result);
+}
+
+function cancelGuestFill(wc) {
+  for (const request of pendingFills.values()) {
+    if (request.wc === wc) finishFill(request);
+  }
+}
+
+ipcMain.handle('guest-password:request-fill', (event, expected, generate) => {
   const origin = passwordOrigin(event, expected);
-  return origin ? vault.forOrigin(origin).map(item => ({ id: item.id, u: item.username })) : null;
+  if (!origin || typeof generate !== 'boolean') return null;
+  const wc = event.sender;
+  if (wc.isLoadingMainFrame()) return null;
+  const frame = event.senderFrame;
+  const owner = shellWins().find(w => w.webContents === wc.hostWebContents);
+  if (!owner) return null;
+  const options = generate ? [{ id: 'generate', label: 'Use a strong password' }] :
+    vault.forOrigin(origin).map(item => ({ id: item.id, label: item.username.slice(0, 300) || '(no username)' }));
+  if (!options.length) return null;
+  const previous = pendingFills.get(owner);
+  if (previous) finishFill(previous);
+  return new Promise(resolve => {
+    const id = crypto.randomUUID();
+    const request = { id, owner, wc, frame, url: frame.url, origin, options, resolve };
+    request.timer = setTimeout(() => finishFill(request), 20000);
+    request.timer.unref();
+    pendingFills.set(owner, request);
+    sendTo(owner, 'pw-fill', { id, guestId: wc.id, origin, options });
+  });
 });
 
-ipcMain.handle('guest-password:fill', (event, expected, id) => {
-  const origin = passwordOrigin(event, expected);
-  if (!origin) return null;
-  // An invoke reply returns to the calling document, including across same-origin navigations.
-  if (id === null) return { password: vault.generate(18, true) };
-  if (typeof id !== 'string' || !/^[a-f0-9]{16}$/.test(id)) return null;
-  const item = vault.get(id);
-  if (!item || item.origin !== origin) return null;
-  try { vault.markUsed(id); } catch { /* The saved login remains readable if usage tracking fails. */ }
-  return { username: item.username, password: item.password };
+ipcMain.on('guest-password:cancel-fill', event => {
+  const wc = event.sender;
+  for (const request of pendingFills.values()) {
+    if (request.wc === wc && request.frame === event.senderFrame) finishFill(request);
+  }
 });
 
 ipcMain.on('guest-password:save', (event, expected, username, password) => {
@@ -836,8 +866,12 @@ app.on('web-contents-created', (_e, wc) => {
   });
   wc.on('blur', () => clearGesturePress(wc));
   wc.on('did-start-navigation', details => {
-    if (details.isMainFrame) clearGesturePress(wc);
+    if (!details.isMainFrame) return;
+    clearGesturePress(wc);
+    cancelGuestFill(wc);
   });
+  wc.on('destroyed', () => cancelGuestFill(wc));
+  wc.on('render-process-gone', () => cancelGuestFill(wc));
   wc.on('dom-ready', () => injectIntoPage(wc));
   // Ctrl + mouse wheel zoom
   wc.on('zoom-changed', (_ev, dir) => sendTo(ownerOf(wc), 'zoom-wheel', { wcId: wc.id, dir }));
@@ -869,7 +903,28 @@ handle('pw:add', (_e, origin, username, password) => { pwGuard(); if (!/^https?:
 handle('pw:edit', (_e, id, fields) => { pwGuard(); return vault.edit(id, fields || {}); });
 handle('pw:remove', (_e, id) => { pwGuard(); vault.remove(id); return true; });
 handle('pw:unlock', (_e, pin) => vault.unlock(pin));
-handle('pw:lock', () => { vault.lock(); pendingSaves.clear(); return true; });
+handle('pw:lock', () => {
+  vault.lock();
+  pendingSaves.clear();
+  for (const request of pendingFills.values()) finishFill(request);
+  return true;
+});
+on('pw:choose-fill', (event, requestId, choice) => {
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  const request = pendingFills.get(owner);
+  if (!request || request.id !== requestId) return;
+  const { wc, frame, origin, url } = request;
+  if (!request.options.some(option => option.id === choice) || wc.isDestroyed() ||
+      wc.isLoadingMainFrame() || wc.getURL() !== url || !passwordOrigin({ sender: wc, senderFrame: frame }, origin)) {
+    finishFill(request);
+    return;
+  }
+  if (choice === 'generate') return finishFill(request, { password: vault.generate(18, true) });
+  const item = vault.get(choice);
+  if (!item || item.origin !== origin) return finishFill(request);
+  try { vault.markUsed(choice); } catch { /* The login remains readable if usage tracking fails. */ }
+  finishFill(request, { username: item.username, password: item.password });
+});
 handle('pw:set-pin', (_e, pin) => { pwGuard(); try { return { ok: vault.setPin(pin) }; } catch (e) { return { error: e.message }; } });
 handle('pw:generate', (_e, len, sym) => vault.generate(Math.max(8, Math.min(64, len | 0 || 18)), sym !== false));
 handle('pw:copy-text', (_e, text) => { copySecret(String(text || '')); return true; });

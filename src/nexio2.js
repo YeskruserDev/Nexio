@@ -147,6 +147,35 @@ document.addEventListener('click', e => {
   else if (d) createTab(d.url, { background: true });
 }, true);
 
+/* ------------------------------------------------------------ password fill in browser chrome */
+function nxOwnsFill(guestId) {
+  return active?.ready && active.view?.getWebContentsId() === guestId;
+}
+
+api.on('pw-fill', ({ id, guestId, origin, options }) => {
+  if (!nxOwnsFill(guestId)) return api.pw.chooseFill(id, null);
+  let answered = false;
+  const header = '<div class="pw-fill-origin">Passwords for ' + esc(origin) + '</div>';
+  const menu = popover($('#url'), header + menuHtml(options.map(option => ({ icon: 'key', label: option.label }))), {
+    cls: 'pw-fill-menu',
+    align: 'left',
+    onClose: () => { if (!answered) api.pw.chooseFill(id, null); }
+  });
+  menu.dataset.requestId = id;
+  $$('.mi', menu).forEach((button, index) => {
+    button.onclick = () => {
+      answered = true;
+      closePop();
+      if (nxOwnsFill(guestId)) active.view.focus();
+      api.pw.chooseFill(id, nxOwnsFill(guestId) ? options[index].id : null);
+    };
+  });
+});
+
+api.on('pw-fill-closed', requestId => {
+  if (openPop?.el.dataset.requestId === requestId) closePop();
+});
+
 /* ------------------------------------------------------------ password save prompt */
 const nxPwQueue = [];
 api.on('pw-save', p => { nxPwQueue.push(p); if (nxPwQueue.length === 1) nxShowPwSave(); });
@@ -155,7 +184,7 @@ function nxShowPwSave() {
   if (!bar) { bar = document.createElement('div'); bar.id = 'pw-bar'; $('#content').appendChild(bar); }
   const p = nxPwQueue[0];
   if (!p) return bar.classList.remove('show');
-  bar.innerHTML = `<div class="perm-card pw-card"><span class="perm-ic pw-ic">${icon('key')}</span><div class="perm-txt"><b>${p.update ? 'Update' : 'Save'} password for ${esc(hostOf(p.origin) || p.origin)}?</b><small>${esc(p.username || 'No username')} · ••••••••</small></div>
+  bar.innerHTML = `<div class="perm-card pw-card"><span class="perm-ic pw-ic">${icon('key')}</span><div class="perm-txt"><b>${p.update ? 'Update' : 'Save'} password for ${esc(p.origin)}?</b><small>${esc(p.username || 'No username')} · ••••••••</small></div>
     <button class="btn sm" data-a="never">Never</button><button class="btn sm" data-a="dismiss">Not now</button><button class="btn sm primary" data-a="save">${p.update ? 'Update' : 'Save'}</button></div>`;
   void bar.offsetWidth;
   bar.classList.add('show');
@@ -211,7 +240,7 @@ async function renderPasswords(el) {
           <div class="opt"><div class="ol"><b>Symbols</b></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-sym" checked><b></b></label></div></div>
           <div class="btns"><button class="btn" id="pw-regen">${icon('reload')}New</button><button class="btn primary" id="pw-copy-gen">${icon('copy')}Copy</button></div></div>
         <div class="card"><h2>${icon('settings')}Options</h2>
-          <div class="opt"><div class="ol"><b>Offer to save &amp; autofill</b><small>Shows a “Save password?” prompt and a fill menu on login forms</small></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-on" ${S.settings.passwordManager !== false ? 'checked' : ''}><b></b></label></div></div>
+          <div class="opt"><div class="ol"><b>Offer to save &amp; autofill</b><small>Click a login field or press Alt+Down to open the browser’s password menu</small></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-on" ${S.settings.passwordManager !== false ? 'checked' : ''}><b></b></label></div></div>
           <div class="opt"><div class="ol"><b>PIN lock</b><small>Ask for a PIN before showing or copying passwords</small></div><div class="oc"><button class="btn sm" id="pw-pin-set">${st.hasPin ? 'Change' : 'Set PIN'}</button>${st.hasPin ? `<button class="btn sm danger" id="pw-pin-off">Remove</button>` : ''}</div></div>
           <div class="opt"><div class="ol"><b>Import</b><small>CSV exported from Chrome, Edge, Brave, Opera or Firefox</small></div><div class="oc"><button class="btn sm" id="pw-import">${icon('upload')}Import</button></div></div>
           <div class="opt"><div class="ol"><b>Export</b><small>Unencrypted CSV — keep it safe and delete it after use</small></div><div class="oc"><button class="btn sm" id="pw-export">${icon('download')}Export</button></div></div>

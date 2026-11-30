@@ -2405,3 +2405,6 @@ body.light .sv-page { --sv-tag: #1259c3; --sv-attr: #7b3fbf; --sv-str: #1a7f37; 
 .onb-foot [data-skip] { background: none; border-color: transparent; color: var(--muted); }
 .onb-foot [data-skip]:hover { color: var(--text); }
 #onb[data-step="6"] .onb-prog { visibility: hidden; }
+
+.pw-fill-menu { max-height: min(55vh, 26rem); overflow-y: auto; }
+.pw-fill-origin { max-width: 26rem; padding: 8px 10px; font-size: 12px; overflow-wrap: anywhere; }

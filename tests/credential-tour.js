@@ -43,6 +43,14 @@ async function run() {
         tab.view.addEventListener('console-message', event => credentialMessages.push(event.message));
         return tab;
       };
+      window.pressPasswordField = async view => {
+        document.querySelector('#url').focus();
+        view.focus();
+        const point = await view.executeJavaScript("(() => { const r = document.querySelector('#p').getBoundingClientRect(); return {x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)}; })()");
+        view.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
+        view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
+        await new Promise(resolve => setTimeout(resolve, 300));
+      };
       window.credentialLogin = openCredentialTab(sourceOrigin);
     }
 
@@ -71,19 +79,25 @@ async function run() {
 
     async function fill() {
       const view = credentialFill.view;
-      let point;
-      for (let attempt = 0; attempt < 6 && !point; attempt++) {
-        document.querySelector('#url').focus();
-        view.focus();
-        await view.executeJavaScript("document.querySelector('#p').blur(); document.querySelector('#p').focus()");
-        await new Promise(resolve => setTimeout(resolve, 300));
-        point = await view.executeJavaScript("(() => { const r = document.querySelector('nexio-autofill')?.getBoundingClientRect(); return r?.height ? {x: Math.round(r.left + 25), y: Math.round(r.bottom - 18)} : null; })()");
+      for (let attempt = 0; attempt < 4 && !document.querySelector('.pw-fill-menu:not(.out)'); attempt++) {
+        await pressPasswordField(view);
       }
-      if (!point) throw new Error('Autofill menu missing after focusing the password field');
-      view.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
-      view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
-      await new Promise(resolve => setTimeout(resolve, 400));
+      const menu = document.querySelector('.pw-fill-menu:not(.out)');
+      if (!menu || !menu.textContent.includes(credentialOrigin)) throw new Error('Browser password menu missing or misattributed');
+      if (await view.executeJavaScript("Boolean(document.querySelector('nexio-autofill'))")) throw new Error('Browser inserted its account chooser into the page');
+      menu.querySelector('.mi').click();
+      await new Promise(resolve => setTimeout(resolve, 300));
       if (await view.executeJavaScript("document.querySelector('#p').value") !== credentialPassword) throw new Error('Selected login was not filled');
+
+      for (const next of [credentialOrigin + '/next', credentialOrigin.replace('localhost', '127.0.0.1')]) {
+        await pressPasswordField(view);
+        if (!document.querySelector('.pw-fill-menu:not(.out)')) throw new Error('Password menu missing before navigation');
+        await view.loadURL(next);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (openPop?.el.classList.contains('pw-fill-menu')) throw new Error('Password menu survived document navigation');
+        if (await view.executeJavaScript("document.querySelector('#p').value")) throw new Error('The new document received a password');
+      }
+      await view.loadURL(credentialOrigin + '/next');
     }
 
     async function checkExcluded() {
@@ -94,18 +108,14 @@ async function run() {
       ]) {
         const tab = openCredentialTab(url, options);
         await new Promise(resolve => setTimeout(resolve, 950));
-        tab.view.focus();
-        await tab.view.executeJavaScript("document.querySelector('#p').focus()");
-        await new Promise(resolve => setTimeout(resolve, 400));
-        if (await tab.view.executeJavaScript("Boolean(document.querySelector('nexio-autofill'))")) throw new Error('Autofill appeared on ' + reason);
+        await pressPasswordField(tab.view);
+        if (openPop?.el.classList.contains('pw-fill-menu')) throw new Error('Autofill appeared on ' + reason);
       }
       if (!(await api.pw.setPin('4321')).ok) throw new Error('Could not set fixture PIN');
       await api.pw.lock();
-      const view = credentialFill.view;
-      view.focus();
-      await view.executeJavaScript("document.querySelector('#u').focus(); document.querySelector('#p').focus()");
-      await new Promise(resolve => setTimeout(resolve, 400));
-      if (await view.executeJavaScript("document.querySelector('nexio-autofill')?.style.display === 'block'")) throw new Error('Autofill appeared while vault was locked');
+      activate(credentialFill);
+      await pressPasswordField(credentialFill.view);
+      if (openPop?.el.classList.contains('pw-fill-menu')) throw new Error('Autofill appeared while vault was locked');
       if (credentialMessages.some(message => message.includes(credentialPassword))) throw new Error('Credential appeared in the guest console');
       console.log('NEXIO-CREDENTIAL-TOUR-END');
     }

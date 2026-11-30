@@ -2,7 +2,7 @@
 // made by ur local weird furry tech dude — coded by kaffein (fork changes)
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'zoom-wheel', 'guest-gesture', 'pw-save', 'toast', 'store-sync', 'slop:reaction'];
+const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'zoom-wheel', 'guest-gesture', 'pw-fill', 'pw-fill-closed', 'pw-save', 'toast', 'store-sync', 'slop:reaction'];
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 
 contextBridge.exposeInMainWorld('emi', {
@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('emi', {
     remove: id => inv('pw:remove', id), unlock: pin => inv('pw:unlock', pin), lock: () => inv('pw:lock'), setPin: pin => inv('pw:set-pin', pin),
     generate: (len, sym) => inv('pw:generate', len, sym), copyText: t => inv('pw:copy-text', t), never: () => inv('pw:never'),
     neverRemove: o => inv('pw:never-remove', o), import: () => inv('pw:import'), export: () => inv('pw:export'),
+    chooseFill: (request, choice) => ipcRenderer.send('pw:choose-fill', request, choice),
     answer: (id, action) => ipcRenderer.send('pw:answer', id, action)
   },
   on: (ch, fn) => { if (CHANNELS.includes(ch)) ipcRenderer.on(ch, (_e, ...a) => fn(...a)); }

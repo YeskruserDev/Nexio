@@ -488,6 +488,7 @@ function hidePreview() { clearTimeout(pvTimer); pvTab = null; $('#tab-preview').
 function activate(t) {
   if (!t) return;
   hidePreview();
+  if (active !== t && openPop?.el.classList.contains('pw-fill-menu')) closePop();
   if (active) active.lastActive = Date.now();
   active = t;
   t.lastActive = Date.now();
