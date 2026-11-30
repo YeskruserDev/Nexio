@@ -475,7 +475,7 @@ function nxMemorySaver() {
   if (!n) return;
   const awake = tabs.filter(t => t.view && !t.internal && !t.sleeping && !t.closing);
   if (awake.length <= n) return;
-  awake.filter(t => t !== active && !t.audible && !t.loading && !(typeof nxSplit !== 'undefined' && nxSplit && (t === nxSplit.a || t === nxSplit.b)))
+  awake.filter(canAutoSleepTab)
     .sort((a, b) => a.lastActive - b.lastActive)
     .slice(0, awake.length - n)
     .forEach(sleepTab);
@@ -491,10 +491,12 @@ async function nxSleepUnderPressure() {
   try {
     const m = await api.systemMemory();
     if (!m || !m.low) return;
-    const t = tabs.filter(x => x.view && !x.internal && !x.sleeping && !x.closing && x !== active)
-      .sort((a, b) => a.lastActive - b.lastActive)
-      .find(x => { sleepTab(x); return x.sleeping; });
-    if (t) console.log(`memory: ${m.availableMB} MB of ${m.totalMB} MB free, put "${hostOf(t.url)}" to sleep`);
+    const [t] = tabs.filter(canAutoSleepTab)
+      .sort((a, b) => a.lastActive - b.lastActive);
+    if (t) {
+      sleepTab(t);
+      console.log(`memory: ${m.availableMB} MB of ${m.totalMB} MB free, put "${hostOf(t.url)}" to sleep`);
+    }
   } catch { } finally { nxPressureBusy = false; }
 }
 setInterval(nxSleepUnderPressure, 15000);
@@ -603,11 +605,21 @@ renderSettings = function (el) {
   if (pf) {
     pf.insertAdjacentHTML('beforeend', opt('Memory saver', 'Keep only this many tabs awake; the ones you used least recently go to sleep.', `<select class="inp" id="nx-ms">${[[0, 'Off'], [4, '4 tabs'], [6, '6 tabs'], [8, '8 tabs'], [12, '12 tabs'], [20, '20 tabs']].map(([v, l]) => `<option value="${v}" ${+s.memorySaver === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
       opt('Sleep tabs when memory is low', 'If your computer starts running out of RAM, the tabs you used least recently go to sleep first.', `<label class="switch"><input type="checkbox" id="nx-lowmem" ${s.sleepWhenLowMemory !== false ? 'checked' : ''}><b></b></label>`) +
+      opt('Always keep sites awake', 'Enter domains separated by commas. Subdomains and pinned tabs stay awake during automatic sleeping.', `<input class="inp" id="nx-keep-awake" aria-label="Always keep sites awake" spellcheck="false" placeholder="example.com" value="${esc(Array.isArray(s.keepAwakeHosts) ? s.keepAwakeHosts.join(', ') : '')}">`) +
       opt('Task manager', 'See how much memory and CPU each tab uses (Shift+Esc).', `<button class="btn sm" id="nx-tm">${icon('cpu')}Open</button>`));
     hydrateIcons(pf);
     $('#nx-ms', el).onchange = e => { s.memorySaver = +e.target.value; saveSettings(); nxMemorySaver(); };
     $('#nx-tm', el).onclick = nxTaskManager;
     $('#nx-lowmem', el).onchange = e => { s.sleepWhenLowMemory = e.target.checked; saveSettings(); };
+    $('#nx-keep-awake', el).onchange = e => {
+      const input = e.target;
+      const domains = input.value.trim().split(/[,\s]+/).filter(Boolean);
+      s.keepAwakeHosts = [...new Set(domains.map(domain =>
+        hostOf(/^https?:\/\//i.test(domain) ? domain : 'https://' + domain).replace(/\.$/, '')
+      ).filter(Boolean))];
+      input.value = s.keepAwakeHosts.join(', ');
+      saveSettings();
+    };
   }
   const css = $('#sec-css', el);
   if (css) {

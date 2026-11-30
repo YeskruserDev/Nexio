@@ -20,16 +20,86 @@ const SLOP_POSES = {
   wiggle: ['wiggle.png', 15, 300],
   meow: ['meow.png', 10, 120],
   sad: ['sad.png', 19, 400],
-  peek: ['peek.png', 7, 140]
+  peek: ['peek.png', 7, 140],
+  // sticker faces (captions and backgrounds cut away)
+  blep: ['blep.png', 1, 0],
+  cheeky: ['cheeky.png', 1, 0],
+  concerned: ['concerned.png', 1, 0],
+  damn: ['damn.png', 1, 0],
+  deadpan: ['deadpan.png', 1, 0],
+  disgust: ['disgust.png', 1, 0],
+  door: ['door.png', 1, 0],
+  goggles: ['goggles.png', 1, 0],
+  goodmorning: ['goodmorning.png', 1, 0],
+  goodnight: ['goodnight.png', 1, 0],
+  hello: ['hello.png', 1, 0],
+  hellyeah: ['hellyeah.png', 1, 0],
+  huh: ['huh.png', 1, 0],
+  laptop: ['laptop.png', 1, 0],
+  nervous: ['nervous.png', 1, 0],
+  no: ['no.png', 1, 0],
+  nuhuh: ['nuhuh.png', 1, 0],
+  puff: ['puff.png', 1, 0],
+  scream: ['scream.png', 1, 0],
+  sorry: ['sorry.png', 1, 0],
+  stern: ['stern.png', 1, 0],
+  unsure: ['unsure.png', 1, 0],
+  wtf: ['wtf.png', 1, 0],
+  yes: ['yes.png', 1, 0],
+  // animated stickers
+  blink: ['blink.png', 16, 105],
+  dizzy: ['dizzy.png', 21, 123],
+  silly: ['silly.png', 8, 100],
+  sniff: ['sniff.png', 19, 200],
+  squint: ['squint.png', 3, 160],
+  stare: ['stare.png', 22, 130],
+  wag: ['wag.png', 18, 246]
 };
 // moods other code asks for, mapped onto the poses we have
-const SLOP_MOOD_POSE = { happy: 'happy', smug: 'smug', guard: 'smug', focus: 'smoke', curious: 'shy', puzzled: 'shy', worried: 'sad', sleepy: 'sleep' };
+const SLOP_MOOD_POSE = {
+  happy: 'hellyeah', smug: 'yes', guard: 'stern', focus: 'laptop', curious: 'huh', puzzled: 'unsure',
+  worried: 'concerned', sleepy: 'goodnight', scared: 'nervous', angry: 'no', gross: 'disgust', shocked: 'wtf'
+};
 
+// What Slop does when the browser tells him something. `say` gets the detail main.js sent
+// (host, count, file name) and returns a line, or nothing for a silent reaction.
+// `badge` picks the little animated icon (CSS: #slop[data-reaction=...]).
 const SLOP_REACTIONS = {
-  cookie: { text: 'Cookie accepted', icon: 'cookie', pose: 'happy', priority: 1, notes: [240, 155] },
-  fed: { text: 'Slop ate a saved cookie', icon: 'cookie', pose: 'happy', priority: 1, notes: [295, 175] },
+  cookie: { text: 'Cookie accepted', icon: 'cookie', pose: 'blep', priority: 1, notes: [240, 155] },
+  fed: { text: 'Slop ate a saved cookie', icon: 'cookie', pose: 'hellyeah', priority: 1, notes: [295, 175],
+    say: () => slopPick(['nom nom nom', 'cookie :3', 'mmm. more.', 'best day ever']) },
+  // you answered a cookie banner. he wants the cookies. all of them.
+  'cookies-accepted': { text: 'Cookies accepted', icon: 'cookie', badge: 'cookie', pose: 'blep', priority: 3, notes: [392, 523, 659], ms: 2600, feed: true,
+    say: d => slopPick([`cookies from ${d.host}! nom`, 'ALL the cookies? for me?? :3', 'yum. accept-all is my love language', 'crunchy. tastes like tracking. still eating it']) },
+  'cookies-custom': { text: 'Some cookies accepted', icon: 'cookie', badge: 'cookie', pose: 'unsure', priority: 3, notes: [330, 392], ms: 2400,
+    say: () => slopPick(['only SOME cookies? …i’ll take what i can get', 'a cookie sampler. fine.', 'you could have clicked accept all. just saying.']) },
+  'cookies-rejected': { text: 'Cookies rejected', icon: 'cookie', badge: 'crumb', pose: 'sad', priority: 3, notes: [330, 262, 196], ms: 3200,
+    say: () => slopPick(['nooo my cookies :(', 'you rejected the cookies. i saw that.', 'not even one cookie?', 'fine. no cookies. i’m not crying. you’re crying.']) },
   ads: { text: 'Ad or tracker blocked', icon: 'shield', pose: 'smug', priority: 2, notes: [185, 136] },
-  vault: { text: 'Password vault encrypted', icon: 'lock', pose: 'smug', priority: 3, notes: [335, 450] }
+  'ads-page': { text: 'Lots of ads blocked', icon: 'shield', badge: 'ads', pose: 'yes', priority: 3, notes: [185, 220, 277], ms: 2600,
+    say: d => d.count >= 100 ? `${d.count} ads on ${d.host || 'this page'}. who builds these sites??` : `${d.count} ads blocked on ${d.host || 'this page'}. you’re welcome` },
+  'ads-total': { text: 'Ad blocking milestone', icon: 'shieldcheck', badge: 'ads', pose: 'dance', priority: 4, notes: [392, 494, 587, 784], ms: 4000,
+    say: d => `${Number(d.count).toLocaleString()} ads and trackers blocked so far. i’m kind of a big deal` },
+  vault: { text: 'Password vault encrypted', icon: 'lock', pose: 'smug', priority: 3, notes: [335, 450] },
+  // the malware and phishing lists caught something. these always get through, even when he naps.
+  malware: { text: 'Malware site blocked', icon: 'alert', badge: 'threat', pose: 'no', priority: 9, notes: [196, 147, 110], ms: 4500, urgent: true,
+    say: d => slopPick([`nope. ${d.host} serves malware. blocked it.`, `not on my watch. ${d.host} is on the malware list.`, 'that site bites. i bit first.']) },
+  phishing: { text: 'Phishing site blocked', icon: 'alert', badge: 'threat', pose: 'stern', priority: 9, notes: [196, 147, 110], ms: 4500, urgent: true,
+    say: d => slopPick([`${d.host} is a fake login page. don’t type anything there.`, 'phishing. i took the bait so you didn’t have to.', 'that page wants your password. it’s a trap.']) },
+  'threat-part': { text: 'Dangerous page part blocked', icon: 'alert', badge: 'threat', pose: 'wtf', priority: 8, notes: [220, 165], ms: 3200, urgent: true,
+    say: d => `this page tried to load something from ${d.host}. that’s a ${d.kind} site. blocked.` },
+  'threat-download': { text: 'Dangerous download blocked', icon: 'alert', badge: 'threat', pose: 'scream', priority: 9, notes: [196, 147, 110], ms: 4500, urgent: true,
+    say: d => `i stopped ${d.name ? `“${d.name}”` : 'that download'}. it came from a known ${d.kind} site.` },
+  // things the renderer notices itself
+  risky: { text: 'Program downloaded', icon: 'download', badge: 'risky', pose: 'nervous', priority: 4, notes: [262, 247], ms: 3200,
+    say: d => slopPick([`an ${d.ext}? you trust them?`, `${d.name}. scan it before you run it, okay?`, 'downloading programs from the internet. brave.']) },
+  downloaded: { text: 'Download finished', icon: 'download', pose: 'yes', priority: 1, notes: [392, 523], ms: 1800 },
+  crash: { text: 'Page crashed', icon: 'alert', pose: 'dizzy', priority: 4, notes: [262, 196], ms: 3500,
+    say: () => slopPick(['the page fell over. wasn’t me.', 'it crashed. have you tried reloading', 'rip tab']) },
+  cert: { text: 'Insecure connection', icon: 'alert', badge: 'threat', pose: 'concerned', priority: 5, notes: [262, 220], ms: 3500,
+    say: () => slopPick(['the certificate on this site is wrong. careful.', 'this connection isn’t private. i don’t like it.']) },
+  insecure: { text: 'Opened over plain http', icon: 'unlock', pose: 'nervous', priority: 3, notes: [262, 220], ms: 3000,
+    say: () => 'plain http. anyone on this wifi can read along.' }
 };
 const SLOP_FACTS = [
   ['a response marked no-cache can still be stored. the cache just has to check with the server before reusing it.', 'https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.4'],
@@ -48,18 +118,6 @@ const SLOP_CONS = [
   ['Anthrocon', 'Pittsburgh, Pennsylvania', '2027-07-01', '2027-07-04', 'https://www.anthrocon.org/'],
   ['Eurofurence', 'Hamburg, Germany', '2027-08-18', '2027-08-22', 'https://www.eurofurence.org/EF31/']
 ];
-const SLOP_CHAT_HOSTS = [
-  'chatgpt.com', 'chat.openai.com', 'claude.ai', 'chat.deepseek.com', 'gemini.google.com',
-  'copilot.microsoft.com', 'www.perplexity.ai', 'perplexity.ai', 'grok.com', 'poe.com', 'chat.mistral.ai',
-  'chat.qwen.ai'
-];
-const SLOP_CHAT_LINES = [
-  'oh vibecoding again. :(',
-  'you could just search the facts up yourself bruh',
-  'googling one thing won’t hurt. probably.',
-  'we have docs at home',
-  'read the error before you paste it in. just once.'
-];
 // said once per dev server, at most every ten minutes
 const SLOP_DEV_LINES = [
   'localhost again. did you save the file?',
@@ -68,16 +126,23 @@ const SLOP_DEV_LINES = [
   'check the console before you check stack overflow.',
   'hot reload is just reload with more confidence.'
 ];
+const SLOP_DEV_TIPS = {
+  beginner: [
+    'Open DevTools and pick Console. Errors there often name the file and line to check first.',
+    'In DevTools, use the element picker and click something on the page to see which CSS rules style it.',
+    'Open the Network tab and reload. Each row is a request the page made, and its status tells you whether it worked.',
+    'Run git status to see which files you changed before you commit.'
+  ],
+  intermediate: NX_DEV_TIPS,
+  advanced: [
+    'Use the Performance panel’s Bottom-up view and sort by self time to find expensive code.',
+    'Use a DOM subtree breakpoint to catch the code that replaces a node.',
+    'Compare heap snapshots after repeating the same interaction. Inspect retaining paths for objects that survive.',
+    'Use git bisect run with a deterministic check to find the first bad commit.'
+  ]
+};
 const SLOP_WAKE_LINES = ['mrrp?', 'oh you’re back', '…five more minutes', 'i wasn’t asleep'];
 const SLOP_PET_LINES = ['mrrp', 'meow', ':3', 'purr', 'hehe'];
-// said once, the first time you open the browser with Slop turned on
-const SLOP_INTRO = [
-  ['hi — i’m slop, nexio’s mascot', 'happy'],
-  ['i keep you safe while you browse', 'smug'],
-  ['i help encrypt your traffic', 'smug'],
-  ['i eat advertisement cookies — yum', 'happy'],
-  ['…and i say mean stuff about you :3', 'smug']
-];
 const SLOP_MOODS = [
   ['smug', /\b(password|privacy|security|encryption|phishing)\b/i],
   ['worried', /\b(crash|crashes|failed|failure|lost|panic|overheating|sad|upset|heartbreak)\b/i],
@@ -99,7 +164,7 @@ const slopReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const slop = {
   el: null, x: 0, dir: -1, pose: 'smoke', busyUntil: 0, asleep: false, held: false,
   timers: {}, frame: 0, treats: 0, audio: null,
-  tip: Math.floor(Math.random() * 1000), con: 0, chatLine: 0, devLine: 0, lastChat: 0, lastDev: 0
+  tip: Math.floor(Math.random() * 1000), con: 0, devLine: 0, lastDev: 0, siteLine: {}
 };
 const slopStill = () => slopReducedMotion.matches || +S.settings.animSpeed === 0;
 const slopPick = list => list[Math.floor(Math.random() * list.length)];
@@ -195,7 +260,7 @@ function slopNextTip() {
     const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
     return [`${name}: ${dates.formatRange(new Date(start), new Date(end))}, ${place}`, source];
   }
-  const dev = typeof NX_DEV_TIPS !== 'undefined' ? NX_DEV_TIPS.map(t => [t, null]) : [];
+  const dev = SLOP_DEV_TIPS[nxDevExperience()].map(t => [t, null]);
   const pool = [...SLOP_FACTS, ...dev];
   return pool[n % pool.length];
 }
@@ -203,9 +268,10 @@ function slopScheduleTip() {
   if (!S.settings.slopFacts) return clearTimeout(slop.timers.tip);
   slopLater('tip', SLOP_TIP_MIN + Math.random() * (SLOP_TIP_MAX - SLOP_TIP_MIN), () => {
     const quiet = !slop.el || document.hidden || slop.asleep || active?.incognito || active?.google || $('.dev-egg[open]') || !$('.slop-bubble', slop.el).hidden;
-    if (!quiet) {
+    if (!quiet && slopHungry() && Math.random() < .45) slopBeg();
+    else if (!quiet) {
       nxSlopSay(...slopNextTip());
-      if (Date.now() > slop.busyUntil) { cancelAnimationFrame(slop.frame); slopPose('smug', SLOP_BUBBLE_MS); }
+      if (Date.now() > slop.busyUntil) { cancelAnimationFrame(slop.frame); slopPose(slopPick(['smug', 'yes', 'deadpan', 'cheeky']), SLOP_BUBBLE_MS); }
     }
     if (slop.el) slopScheduleTip();
   });
@@ -240,13 +306,17 @@ function slopWander() {
   slopLater('wander', 7000 + Math.random() * 11000, () => {
     if (slop.el && !slop.asleep && !document.hidden && Date.now() > slop.busyUntil) {
       const roll = Math.random();
-      if (roll < .42) slopWalkTo(slop.x + (Math.random() < .5 ? -1 : 1) * (80 + Math.random() * 260));
-      else if (roll < .52) slopPose('happy', 2400);
-      else if (roll < .57) slopPose('dance', 4000);
-      else if (roll < .62) slopPose('wiggle', 4500);
-      else if (roll < .69) slopPose('shy', 3000);
-      else if (roll < .73) slopPose('peek', 2900);
-      else if (roll < .80) slopPose('happy', 2500);
+      if (roll < .40) slopWalkTo(slop.x + (Math.random() < .5 ? -1 : 1) * (80 + Math.random() * 260));
+      else if (roll < .47) slopPose('happy', 2400);
+      else if (roll < .51) slopPose('dance', 4000);
+      else if (roll < .55) slopPose('wiggle', 4500);
+      else if (roll < .60) slopPose('shy', 3000);
+      else if (roll < .63) slopPose('peek', 2900);
+      else if (roll < .67) slopPose('blink', 16 * 105 * 2);
+      else if (roll < .70) slopPose('wag', 18 * 246);
+      else if (roll < .73) slopPose('silly', 8 * 100 * 4);
+      else if (roll < .76) { slopPose('sniff', 19 * 200); if (slopHungry()) nxSlopSay('i smell cookies…', null, 2600); }
+      else if (roll < .80) slopPose(slopPick(['blep', 'cheeky', 'deadpan', 'squint', 'yes', 'goggles']), 2800);
       else slopRest();
     }
     if (slop.el) slopWander();
@@ -281,7 +351,7 @@ document.addEventListener('pointermove', () => { const n = Date.now(); if (n - s
 document.addEventListener('visibilitychange', () => {
   if (!slop.el) return;
   if (document.hidden) cancelAnimationFrame(slop.frame);
-  else { if (!slop.asleep) slopPose('peek', 2900, false); nxSlopMaybeIntro(); }
+  else if (!slop.asleep) slopPose('peek', 2900, false);
 });
 document.addEventListener('pointerdown', nxUnlockSlopSound, { passive: true });
 
@@ -297,7 +367,7 @@ function nxSlopPet() {
   if (!slop.el) return;
   slopWake(true);
   cancelAnimationFrame(slop.frame);
-  if (slop.treats) { slop.treats--; return nxReactSlop('fed'); }
+  if (slop.treats) { slop.treats--; slopFeed(); return nxReactSlop('fed'); }
   slopPose('meow', 1200, false);
   nxSlopSay(slopPick(SLOP_PET_LINES), null, 1800);
   const heart = document.createElement('i');
@@ -310,14 +380,8 @@ function nxSlopCommand(what) {
   const run = {
     dance: nxSlopDance,
     pet: nxSlopPet,
-    treat: () => {
-      slopWake(true);
-      cancelAnimationFrame(slop.frame);
-      nxReactSlop('treat');
-      slopPose('happy', 1800);
-      nxSlopSay(slop.treats > 1 ? `treats! ${slop.treats} saved` : 'a treat! :3', null, 1800);
-      nxSlopWoof([392, 523]);
-    },
+    treat: nxSlopEatCookie,
+    cookie: nxSlopEatCookie,
     nap: () => { slopNap(); slop.held = true; },
     wake: () => slopWake(),
     sit: () => { slopWake(true); cancelAnimationFrame(slop.frame); slopPose('smoke', 20000); },
@@ -330,7 +394,7 @@ function slopMenu(e) {
   showMenu(null, [
     { icon: 'music', label: 'Dance', run: () => nxSlopCommand('dance') },
     { icon: 'smile', label: 'Pet', run: () => nxSlopCommand('pet') },
-    { icon: 'cookie', label: slop.treats ? `Give a treat (${slop.treats} saved)` : 'Give a treat', run: () => nxSlopCommand('treat') },
+    { icon: 'cookie', label: slopHungry() ? 'Give a cookie (he’s hungry)' : 'Give a cookie', run: () => nxSlopCommand('cookie') },
     { icon: 'pin', label: 'Come here', run: () => nxSlopCommand('come') },
     slop.asleep ? { icon: 'sun', label: 'Wake up', run: () => nxSlopCommand('wake') } : { icon: 'moon', label: 'Take a nap', run: () => nxSlopCommand('nap') },
     { icon: 'pin', label: 'Sit still', run: () => nxSlopCommand('sit') },
@@ -341,33 +405,16 @@ function slopMenu(e) {
 
 /* ------------------------------------------------------------ first-run intro */
 // A short one-time tutorial the first time the browser opens with Slop turned on.
-function nxSlopIntro() {
-  if (!slop.el) return;
-  slopClearTimers();
-  slopWake(true);
-  cancelAnimationFrame(slop.frame);
-  const run = i => {
-    if (!slop.el) return;
-    if (i >= SLOP_INTRO.length) {           // done — hand back to his usual behaviour
-      slop.busyUntil = 0; slopRest(); slopWander(); slopScheduleTip(); slopNoticeInput();
-      return;
-    }
-    const [line, pose] = SLOP_INTRO[i];
-    slop.busyUntil = Date.now() + 3200;     // keep wander/tips from barging in
-    slopPose(pose, 0);
-    nxSlopSay(line, null, 2800);
-    nxSlopWoof(i % 2 ? [392, 523] : [330, 440]);
-    slopLater('intro', 3000, () => run(i + 1));
-  };
-  slop.busyUntil = Infinity;
-  slopWalkTo(SLOP_HOME, () => run(0));       // springs into the middle, then talks
-}
-function nxSlopMaybeIntro() {
-  if (!slop.el || !S.settings?.slop || S.settings.slopIntroSeen) return;
-  if ($('#onb') || document.hidden) return;  // not during setup / when hidden — retried later
-  S.settings.slopIntroSeen = true;
-  saveSettings();
-  slopLater('introStart', 800, () => { if (slop.el && !$('#onb')) nxSlopIntro(); });
+/* ------------------------------------------------------------ hello */
+// When he shows up: a greeting that fits the time of day.
+function slopGreet() {
+  if (!slop.el || slop.asleep || document.hidden || $('#onb') || Date.now() < slop.busyUntil) return;
+  const h = new Date().getHours();
+  const [pose, lines] = h >= 5 && h < 11 ? ['goodmorning', ['good morning :3', 'morning. coffee first?', 'rise and shine']]
+    : h >= 23 || h < 5 ? ['goodnight', ['it’s late. go to sleep.', 'goodnight? no? okay.', 'night owl mode']]
+      : ['hello', ['hello!!!', 'hi :3', 'oh, you’re here']];
+  slopPose(pose, 3000);
+  nxSlopSay(slopPick(lines), null, 3000);
 }
 
 /* ------------------------------------------------------------ the pet itself */
@@ -409,27 +456,61 @@ function nxSyncSlop() {
     slopRest();
     slopWander();
     slopNoticeInput();
+    if (S.settings.slopIntroSeen) slopLater('greet', 900, slopGreet);
   }
   slopScheduleTip();
-  nxSlopMaybeIntro();
 }
 addEventListener('resize', slopPlace);
 
 /* ------------------------------------------------------------ reacting to the browser */
-function nxReactSlop(kind) {
+function nxReactSlop(kind, detail) {
   if (!slop.el) return;
   if (kind === 'treat') { slop.treats = Math.min(12, slop.treats + 1); return; }
   const reaction = Object.hasOwn(SLOP_REACTIONS, kind) && SLOP_REACTIONS[kind];
   if (!reaction || document.hidden) return;
-  if (slop.asleep && kind !== 'fed') return; // ads get blocked all day; don't wake him up for it
+  const d = detail && typeof detail === 'object' ? detail : {};
+  // ads get blocked all day; don't wake him up for it. Malware and cookies are worth waking up for.
+  if (slop.asleep && !reaction.urgent && kind !== 'fed' && !kind.startsWith('cookies-')) return;
   const current = slop.el.dataset.reaction;
-  if (kind !== 'fed' && current && SLOP_REACTIONS[current].priority >= reaction.priority) return;
+  if (kind !== 'fed' && current && SLOP_REACTIONS[current].priority > reaction.priority) return;
+  if (slop.asleep) slopWake(true);
+  if (reaction.feed) slopFeed();
   $('.slop-action', slop.el).innerHTML = icon(reaction.icon);
   $('.slop-status', slop.el).textContent = reaction.text;
-  slop.el.dataset.reaction = kind;
-  if (Date.now() > slop.busyUntil || kind === 'fed') { cancelAnimationFrame(slop.frame); slopPose(reaction.pose, 1600); }
+  slop.el.dataset.reaction = reaction.badge || kind;
+  const ms = reaction.ms || 1600;
+  // something important beats whatever he was doing (walking, a tip, a dance)
+  if (Date.now() > slop.busyUntil || kind === 'fed' || reaction.priority >= 3) { cancelAnimationFrame(slop.frame); slopPose(reaction.pose, ms); }
+  const line = reaction.say && reaction.say(d);
+  if (line) nxSlopSay(line, null, Math.max(SLOP_BUBBLE_MS, ms));
   nxSlopWoof(reaction.notes);
-  slopLater('reaction', 1550, () => { if (slop.el) delete slop.el.dataset.reaction; });
+  slopLater('reaction', Math.max(1550, Math.min(ms, 3000)), () => { if (slop.el) delete slop.el.dataset.reaction; });
+}
+
+/* ------------------------------------------------------------ cookies (he wants them) */
+// Every cookie he gets resets the clock. A while without one and he starts asking.
+const SLOP_HUNGRY_AFTER = 12 * 60e3;
+const SLOP_BEG_LINES = [
+  'can i have a cookie', 'i want a cookie.', 'cookie? cookie. cookie!!', 'it’s been ages since my last cookie',
+  'accept the cookies next time. for me. please.', 'right-click me. there’s a cookie button. just saying.',
+  'i would do crimes for a cookie', 'one (1) cookie, please'
+];
+slop.lastCookie = Date.now();
+function slopFeed() { slop.lastCookie = Date.now(); }
+const slopHungry = () => Date.now() - slop.lastCookie > SLOP_HUNGRY_AFTER;
+function slopBeg() {
+  if (!slop.el || slop.asleep) return;
+  cancelAnimationFrame(slop.frame);
+  slopPose(slopPick(['blep', 'concerned', 'sniff', 'sorry']), 4200);
+  nxSlopSay(slopPick(SLOP_BEG_LINES), null, 4200);
+  nxSlopWoof([392, 440]);
+}
+function nxSlopEatCookie() {
+  if (!slop.el) return;
+  slopWake(true);
+  cancelAnimationFrame(slop.frame);
+  slopFeed();
+  nxReactSlop('fed');
 }
 // other modules use this to show a mood for a while
 function nxSlopMood(_pet, mood, ms = 5000) {
@@ -443,16 +524,32 @@ function nxSlopSearch(query, resolved) {
   if (resolved && (!resolved.startsWith(searchPrefix) || /^\w+:\/\//.test(query))) return;
   nxSlopMood(null, SLOP_MOODS.find(([, pattern]) => pattern.test(query))?.[0] || 'curious', 5000);
 }
+// Called on every navigation of the active tab: Slop comments on the kind of site you opened.
+// Each kind at most once per tab and once per SLOP_SITES[].every minutes, and never more than
+// one remark every 45 seconds overall.
+const slopSiteSaid = {};
+let slopLastSite = 0;
 function nxSlopNoticeAi(tab) {
-  if (!slop.el || !tab || tab.internal || tab.incognito || tab.google || document.hidden) return;
+  if (!slop.el || !tab || tab.internal || tab.incognito || tab.google || document.hidden || slop.asleep) return;
   const url = URL.parse(tab.url);
-  if (url && nxSlopNoticeDev(tab, url)) return;
-  if (url?.protocol !== 'https:' || !SLOP_CHAT_HOSTS.includes(url.hostname)) return;
-  if (tab.slopChatHost === url.hostname || Date.now() - slop.lastChat < 30_000) return;
-  tab.slopChatHost = url.hostname;
-  slop.lastChat = Date.now();
-  nxSlopSay(SLOP_CHAT_LINES[slop.chatLine++ % SLOP_CHAT_LINES.length]);
-  nxSlopMood(null, 'smug', 5000);
+  if (!url) return;
+  if (nxSlopNoticeDev(tab, url)) return;
+  if (url.protocol === 'http:' && tab.slopHttpHost !== url.hostname && S.settings.httpsOnly !== false) {
+    tab.slopHttpHost = url.hostname;               // you clicked "open insecure version"
+    return nxReactSlop('insecure', { host: url.hostname });
+  }
+  const site = typeof slopSiteFor === 'function' && slopSiteFor(url.hostname, url.protocol);
+  if (!site) return;
+  const now = Date.now();
+  if ((tab.slopSites ||= new Set()).has(site.id) || now - (slopSiteSaid[site.id] || 0) < site.every * 60e3 || now - slopLastSite < 45e3) return;
+  if (now < slop.busyUntil && slop.el.dataset.reaction) return;   // he's busy with something that matters more
+  tab.slopSites.add(site.id);
+  slopSiteSaid[site.id] = slopLastSite = now;
+  const n = (slop.siteLine[site.id] = (slop.siteLine[site.id] || 0) + 1);
+  nxSlopSay(site.lines[n % site.lines.length]);
+  cancelAnimationFrame(slop.frame);
+  slopPose(site.pose, SLOP_BUBBLE_MS);
+  if (site.id === 'music') nxSlopWoof([330, 392, 494]);
 }
 function nxSlopNoticeDev(tab, url) {
   if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname) && !url.hostname.endsWith('.localhost')) return false;
@@ -460,11 +557,34 @@ function nxSlopNoticeDev(tab, url) {
   tab.slopDevHost = url.host;
   slop.lastDev = Date.now();
   nxSlopSay(SLOP_DEV_LINES[slop.devLine++ % SLOP_DEV_LINES.length]);
-  nxSlopMood(null, 'focus', 6000);
+  cancelAnimationFrame(slop.frame);
+  slopPose(slopPick(['goggles', 'laptop']), 6000);
   return true;
 }
 
 api.on('slop:reaction', nxReactSlop);
+
+// downloads: programs make him nervous, everything else is a small win
+const SLOP_PROGRAM = /\.(exe|msi|bat|cmd|com|scr|ps1|vbs|jar|hta|lnk|reg|dll|appimage|sh|run|deb|rpm|apk|dmg|pkg)$/i;
+const nxOnDownloadSlop = onDownload;
+onDownload = function (d) {
+  const before = S.downloads.find(o => o.id === d.id && o.started === d.started);
+  nxOnDownloadSlop(d);
+  if (!slop.el || !d || d.privateSession || d.google) return;
+  const name = String(d.name || '');
+  if (!before && SLOP_PROGRAM.test(name)) nxReactSlop('risky', { name, ext: '.' + name.split('.').pop().toLowerCase() });
+  else if (d.state === 'completed' && before?.state !== 'completed' && !SLOP_PROGRAM.test(name)) nxReactSlop('downloaded', { name });
+};
+// a crashed tab or a broken certificate on the page you're looking at
+const nxRenderErrorSlop = renderError;
+renderError = function (t) {
+  nxRenderErrorSlop(t);
+  const e = t?.error;
+  if (!slop.el || !e || t !== active || t.incognito || t.slopErrorSeen === e.url + e.code) return;
+  t.slopErrorSeen = e.url + e.code;
+  if (e.code === 'CRASH') nxReactSlop('crash');
+  else if (/CERT|SSL/i.test(e.desc || '')) nxReactSlop('cert', { host: hostOf(e.url) });
+};
 slopReducedMotion.addEventListener('change', () => { if (slop.el) slopPose(slop.pose); });
 
 /* ------------------------------------------------------------ command palette */
@@ -474,7 +594,7 @@ paletteCommands = function () {
   if (!slop.el) return list;
   const c = (label, ic, what) => ({ label, ico: icon(ic), k: '', run: () => nxSlopCommand(what) });
   return [...list, c('Slop: dance', 'music', 'dance'), c('Slop: pet', 'smile', 'pet'),
-    c('Slop: give a treat', 'cookie', 'treat'),
+    c('Slop: give a cookie', 'cookie', 'cookie'),
     slop.asleep ? c('Slop: wake up', 'sun', 'wake') : c('Slop: take a nap', 'moon', 'nap'),
     c('Slop: come here', 'pin', 'come'), c('Slop: sit still', 'pin', 'sit')];
 };

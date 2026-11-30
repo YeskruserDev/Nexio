@@ -356,9 +356,10 @@ renderSettings = function (el) {
 let nxSugSeq = 0;
 $('#url').addEventListener('input', () => {
   const q = $('#url').value.trim();
-  if (!S.settings.searchSuggest || active?.incognito || active?.google || !q || /^[a-z]+:\/\//i.test(q) || q.length > 120) return;
   const seq = ++nxSugSeq;
+  if (!S.settings.searchSuggest || active?.incognito || active?.google || !q || tabSearchQuery(q) !== null || /^[a-z]+:\/\//i.test(q) || q.length > 120) return;
   debounce('sug', async () => {
+    if (seq !== nxSugSeq || $('#url').value.trim() !== q) return;
     const list = await api.suggest(q, active && active.incognito).catch(() => []);
     if (seq !== nxSugSeq || $('#url').value.trim() !== q || !$('#suggest').classList.contains('show') || !list.length) return;
     const engine = (ENGINES[S.settings.searchEngine] || ENGINES.google);
@@ -475,25 +476,31 @@ toggleBookmark = function () {
   if (!was && active && S.bookmarks.some(b => b.url === active.url)) nxBurst($('#btn-star'));
 };
 
-/* ------------------------------------------------------------ theme switch: circular reveal */
-let nxLastPointer = { x: innerWidth / 2, y: 80 };
-document.addEventListener('pointerdown', e => { nxLastPointer = { x: e.clientX, y: e.clientY }; }, true);
-function nxReveal(change) {
-  const can = document.startViewTransition && active && active.internal && +S.settings.animSpeed > 0 && S.settings.perfMode !== 'extreme';
-  if (!can) return change();
-  const { x, y } = nxLastPointer;
-  const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  document.documentElement.classList.add('vt');
-  const vt = document.startViewTransition(change);
-  vt.ready.then(() => document.documentElement.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] }, { duration: dur(650) + 1, easing: 'cubic-bezier(.3,.8,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => { });
-  vt.finished.finally(() => document.documentElement.classList.remove('vt'));
+/* ------------------------------------------------------------ theme crossfade */
+let nxThemeTransition;
+function nxFadeTheme(change) {
+  if (!document.startViewTransition || !+S.settings.animSpeed || S.settings.perfMode === 'extreme' ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  const root = document.documentElement;
+  nxThemeTransition?.skipTransition();
+  root.style.setProperty('--theme-fade', `${dur(280)}ms`);
+  root.classList.add('theme-fading');
+  const transition = document.startViewTransition(change);
+  nxThemeTransition = transition;
+  transition.ready.catch(() => {});
+  const cleanup = () => {
+    if (nxThemeTransition !== transition) return;
+    nxThemeTransition = null;
+    root.classList.remove('theme-fading');
+  };
+  transition.finished.then(cleanup, cleanup);
 }
 document.addEventListener('click', e => {
   const card = e.target.closest && e.target.closest('#sec-appearance .theme[data-theme]');
   if (!card) return;
   e.stopImmediatePropagation();
   const k = card.dataset.theme, s = S.settings;
-  nxReveal(() => {
+  nxFadeTheme(() => {
     s.theme = k; s.themeCss = '';
     if (THEMES[k]) { s.colors = { ...THEMES[k] }; delete s.colors.name; delete s.colors.style; }
     settingChanged('theme');
@@ -502,7 +509,7 @@ document.addEventListener('click', e => {
   });
 }, true);
 const nxApplyTheme2 = applyTheme;
-applyTheme = function (k) { nxReveal(() => nxApplyTheme2(k)); };
+applyTheme = function (k) { nxFadeTheme(() => nxApplyTheme2(k)); };
 
 /* ------------------------------------------------------------ menu + palette */
 const nxMainMenu2 = mainMenu;

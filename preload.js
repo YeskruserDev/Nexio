@@ -2,7 +2,7 @@
 // made by ur local weird furry tech dude — coded by kaffein (fork changes)
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'perm-canceled', 'zoom-wheel', 'guest-gesture', 'pw-fill', 'pw-fill-closed', 'pw-save', 'toast', 'store-sync', 'slop:reaction', 'google-clearing'];
+const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'perm-canceled', 'zoom-wheel', 'guest-gesture', 'pw-fill', 'pw-fill-closed', 'pw-save', 'toast', 'store-sync', 'slop:reaction', 'google-clearing', 'threat', 'os-theme'];
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 
 contextBridge.exposeInMainWorld('emi', {
@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('emi', {
   checkIp: () => inv('net:ip'),
   preconnect: (url, incognito) => ipcRenderer.send('net:preconnect', url, !!incognito),
   allowHttp: host => ipcRenderer.send('net:allow-http', host),
+  allowThreat: host => ipcRenderer.send('net:allow-threat', host),
   clearData: what => inv('data:clear', what),
   dl: (action, id, p) => inv('dl', action, id, p),
   exportSettings: json => inv('settings:export', json),

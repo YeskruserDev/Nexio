@@ -193,6 +193,7 @@ api.on('zoom-wheel', ({ wcId, dir }) => {
 function nxPreconnect(url) { if (!active?.google && /^https?:\/\//.test(url || '')) api.preconnect(url, active && active.incognito); }
 $('#url').addEventListener('input', () => debounce('pc', () => {
   const v = $('#url').value.trim();
+  if (tabSearchQuery(v) !== null) return;
   const r = resolveInput(v);
   if (/^https?:/.test(r) && !r.startsWith((ENGINES[S.settings.searchEngine] || ENGINES.google).url.split('%s')[0])) nxPreconnect(r);
 }, 250));

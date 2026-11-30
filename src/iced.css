@@ -12,6 +12,7 @@
   --mat-grain: none;
   --mat-grain-size: 32px;
   --mat-tint: 72%;
+  --mat-body-tint: 45%;   /* the window over mica/acrylic; iced.js sets it per material */
 }
 
 /* ------------------------------------------------------------ header
@@ -106,7 +107,7 @@ body.mat-acrylic .modal-wrap { background: rgba(0, 0, 0, .3); }
    The main process turned on the Windows backdrop; the page has to let it through. */
 html:has(body.mat-window) { background: transparent; }
 body.mat-window {
-  background-color: color-mix(in srgb, var(--bg) var(--mat-tint), transparent);
+  background-color: color-mix(in srgb, var(--bg) var(--mat-body-tint), transparent);
   background-image: var(--mat-grain);
   background-size: var(--mat-grain-size);
 }
@@ -116,6 +117,29 @@ body.mat-window #omnibox { background-color: color-mix(in srgb, var(--bg) 55%, t
 body.mat-window :is(.tab, .tb-btn) { background-color: color-mix(in srgb, var(--panel) 70%, transparent); }
 body.mat-window :is(.tab.active, .tab:hover, .tb-btn:hover) { background-color: color-mix(in srgb, var(--panel2) 80%, transparent); }
 body.mat-window .card { background-color: color-mix(in srgb, var(--panel) 85%, transparent); }
+/* The content frame was a solid panel, so the new tab, settings and every other internal page
+   hid the glass completely. Web pages paint their own background over it anyway. */
+body.mat-window #content { background: color-mix(in srgb, var(--panel) calc(var(--mat-body-tint) * .5), transparent); }
+body.mat-window #errpage { background: color-mix(in srgb, var(--bg) var(--mat-body-tint), transparent); }
+/* side surfaces: one step more solid than the window, so they still read as panels */
+body.mat-window #sb-panel { background-color: color-mix(in srgb, var(--panel) min(100%, calc(var(--mat-body-tint) + 10%)), transparent); }
+body.mat-window .sbr-btn { background-color: color-mix(in srgb, var(--panel) 60%, transparent); }
+body.mat-window :is(.set-nav button:hover, .set-nav button.on, .bm:hover, button.sb-item:hover) { background-color: color-mix(in srgb, var(--panel) 65%, transparent); }
+body.mat-window .inp { background-color: color-mix(in srgb, var(--bg) 70%, transparent); }
+/* the find bar floats over the page like a menu */
+body.mat-acrylic #findbar {
+  background-color: color-mix(in srgb, var(--panel) var(--mat-tint), transparent);
+  background-image: var(--mat-grain);
+  background-size: var(--mat-grain-size);
+  backdrop-filter: blur(28px) saturate(125%);
+}
+
+/* Windows "Transparency effects" off (or the same setting on other systems): solid surfaces.
+   Windows already drops the mica/acrylic backdrop then; this stops our own blur and tint. */
+@media (prefers-reduced-transparency: reduce) {
+  body.mat-acrylic :is(.pop, .modal, .toast, #suggest, #findbar) { backdrop-filter: none; background-color: var(--panel); }
+  body.mat-window { --mat-body-tint: 100%; }
+}
 
 /* ------------------------------------------------------------ less "generated"
    Small changes, each removing one stock effect. */

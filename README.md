@@ -29,6 +29,8 @@ JSON responses open as a tree you can fold. Click a key to copy its path, like `
 
 There's also split view for comparing two pages side by side, per-site CSS ("Boosts") and a picker that grabs any colour on screen.
 
+Type `@tabs` or `%` followed by keywords in the address bar to search open tabs in the current window. Under **Settings → Performance**, add domains to **Always keep sites awake** to exempt them from automatic tab sleeping. Pinned tabs are also exempt.
+
 ## Everyday browsing
 
 - **Tabs:** groups, vertical tabs, tab search (`Ctrl+Shift+A`), and dragging a tab out into its own window. Tabs you haven't used in a while go to sleep, and sooner if your computer is running low on RAM (Windows and Linux).

@@ -345,6 +345,32 @@ createTab = function (url, o = {}) {
 };
 
 /* ------------------------------------------------------------ the new setup wizard */
+function nxFirstRunTour() {
+  if ($('#first-run-tour')) return;
+  const tour = document.createElement('dialog');
+  tour.id = 'first-run-tour';
+  tour.className = 'modal first-run-tour';
+  tour.setAttribute('aria-labelledby', 'first-run-title');
+  tour.innerHTML = `<h2 id="first-run-title" tabindex="-1" autofocus>Get around Nexio</h2>
+    <dl>
+      <dt>Find your way with the keyboard</dt>
+      <dd><kbd class="k">Ctrl+Shift+P</kbd> opens the command palette, <kbd class="k">Ctrl+Shift+A</kbd> finds a tab, and <kbd class="k">Ctrl+Shift+T</kbd> reopens a closed tab.</dd>
+      <dt>Switch themes</dt>
+      <dd>Press <kbd class="k">Ctrl+Shift+←</kbd> or <kbd class="k">Ctrl+Shift+→</kbd> to move through themes. Try it here.</dd>
+      <dt>Browse through Tor</dt>
+      <dd>Open <strong>Browser proxy</strong>, select <strong>Tor network</strong> and <strong>Automatic</strong>, then turn it on. Nexio can fall back to a Snowflake bridge if direct Tor fails.</dd>
+      <dt>Make the browser work your way</dt>
+      <dd>Press <kbd class="k">Alt+F</kbd> for keyboard link hints, or <kbd class="k">Ctrl+Shift+F</kbd> for a focus session. To change a site’s appearance, open the address bar’s site controls and choose <strong>Boost this site</strong>.</dd>
+      ${S.settings.slop ? '<dt>Meet Slop</dt><dd>Click him to pet him, double-click to dance, or right-click for more.</dd>' : ''}
+    </dl>
+    <div class="first-run-actions"><button class="btn" data-tour-proxy>Open browser proxy</button><button class="btn primary" data-tour-done>Start browsing</button></div>`;
+  tour.addEventListener('close', () => tour.remove(), { once: true });
+  $('[data-tour-done]', tour).onclick = () => tour.close();
+  $('[data-tour-proxy]', tour).onclick = () => { tour.close(); vpnPopover(); };
+  document.body.appendChild(tour);
+  tour.showModal();
+}
+
 nxOnboarding = async function () {
   if ($('#onb')) return;
   const sources = await api.importDetect().catch(() => []);
@@ -380,7 +406,8 @@ nxOnboarding = async function () {
         <button class="onb-card2 ${s.verticalTabs ? 'on' : ''}" data-vt="1"><span class="lay lay-v"><i></i><i></i><i></i><b></b></span><b>On the side</b><small>Easier with 20+ tabs open</small></button></div></div>
       <div class="onb-choice"><small>How much animation?</small><div class="onb-cards three">
         ${[['silky', 'Silky', 'All of it'], ['balanced', 'Balanced', 'The default'], ['extreme', 'Extreme', 'Almost none, for older PCs']].map(([k, t, d]) => `<button class="onb-card2 ${(s.perfMode || 'balanced') === k ? 'on' : ''}" data-perf="${k}"><b>${t}</b><small>${d}</small></button>`).join('')}</div></div>
-      <label class="onb-row"><span>I build websites <small>(adds the dev kit to the toolbar)</small></span><span class="switch"><input type="checkbox" id="onb-dev" ${s.devToolbar ? 'checked' : ''}><b></b></span></label>`,
+      <label class="onb-row"><span>I build websites <small>(adds the dev kit to the toolbar)</small></span><span class="switch"><input type="checkbox" id="onb-dev" ${s.devToolbar ? 'checked' : ''}><b></b></span></label>
+      <div id="onb-dev-question" ${s.devToolbar ? '' : 'hidden'}><label class="onb-row"><span>Developer experience <small>(optional)</small></span><select class="inp" id="onb-dev-experience">${nxDevExperienceOptions()}</select></label></div>`,
     () => `<h2>Import</h2><p class="onb-sub">Copy bookmarks and history from the browser you used before. It all stays on this PC.</p>
       <div class="onb-list">${sources.length ? sources.map((x, i) => `<label class="imp-src"><input type="radio" name="onbsrc" value="${i}" ${i === 0 ? 'checked' : ''}><span class="imp-mark">${BROWSER_MARK[x.id] || '?'}</span><span class="imp-name"><b>${esc(x.browser)}</b><small>${esc(x.profile)}</small></span><i class="imp-dot"></i></label>`).join('') : '<div class="imp-none">Didn’t find another browser on this PC. You can skip this step.</div>'}</div>
       <div class="onb-status" id="onb-imp"></div>
@@ -391,7 +418,7 @@ nxOnboarding = async function () {
       <div class="onb-default"><button class="btn primary big" id="onb-default">Set Nexio as default</button><small>${navigator.platform.startsWith('Win') ? 'Windows will open its Default apps page. Pick Nexio there.' : ''}</small></div>`,
     () => `<div class="onb-hero done">${s.slop ? '<img class="onb-slop" src="assets/slop/slop.png" alt="Slop">' : `<div class="onb-logo">${logoSvg()}</div>`}<h1>That’s it${s.userName ? ', ' + esc(s.userName) : ''}.</h1>
       <p class="onb-summary">${esc([(THEMES[s.theme] || {}).name || 'Custom theme', s.verticalTabs ? 'tabs on the side' : 'tabs on top', ({ silky: 'silky', balanced: 'balanced', extreme: 'extreme' }[s.perfMode] || 'balanced') + ' motion', s.adblock !== false ? 'ad blocker on' : 'ad blocker off'].join(', '))}.</p>
-      <p>Two things worth knowing: <kbd class="k">Ctrl</kbd>+<kbd class="k">Shift</kbd>+<kbd class="k">P</kbd> opens the command palette, and you can drag a tab out of the strip to give it its own window.</p><button class="btn primary big" data-finish>Start browsing</button></div>`
+      <button class="btn primary big" data-finish>Finish setup</button></div>`
   ];
   let i = 0;
   w.innerHTML = `<canvas class="onb-bg"></canvas>
@@ -404,7 +431,17 @@ nxOnboarding = async function () {
   const bgScene = () => { if (typeof FX !== 'object') return; const k = S.settings.perfMode === 'extreme' ? null : nxLiveKind(); const cv = $('.onb-bg', w); if (k) FX.startLive(cv, k); else { FX.stopLive(); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); } };
   bgScene();
   const body = $('.onb-body', w);
-  const finish = () => { s.onboarded = true; saveSettings(); w.classList.add('out'); setTimeout(() => { w.remove(); if (active && active.internal === 'newtab') renderInternal('newtab'); if (typeof nxSlopMaybeIntro === 'function') setTimeout(nxSlopMaybeIntro, 400); }, dur(450) + 50); };
+  const finish = () => {
+    if (w.classList.contains('out')) return;
+    s.onboarded = true;
+    saveSettings();
+    w.classList.add('out');
+    setTimeout(() => {
+      w.remove();
+      if (active?.internal === 'newtab') renderInternal('newtab');
+      nxFirstRunTour();
+    }, dur(450) + 50);
+  };
   const show = dir => {
     body.classList.remove('in-l', 'in-r'); void body.offsetWidth;
     body.innerHTML = steps[i]();
@@ -449,14 +486,30 @@ nxOnboarding = async function () {
       else s[k] = c.checked;
       saveSettings();
     });
-    const dev = $('#onb-dev', body); if (dev) dev.onchange = () => { s.devToolbar = dev.checked; saveSettings(); nxSyncDevButton(); };
+    const dev = $('#onb-dev', body);
+    if (dev) {
+      dev.onchange = () => {
+        s.devToolbar = dev.checked;
+        $('#onb-dev-question', body).hidden = !dev.checked;
+        saveSettings();
+        nxSyncDevButton();
+      };
+      $('#onb-dev-experience', body).onchange = e => {
+        s.devExperience = nxDevExperience(e.target.value);
+        saveSettings();
+      };
+    }
     const def = $('#onb-default', body); if (def) def.onclick = async () => { await api.makeDefault(); def.textContent = 'Now pick Nexio in the window that opened'; };
   };
   $('[data-skip]', w).onclick = finish;
   $('[data-back]', w).onclick = () => { if (i > 0) { i--; show(-1); } };
   $('.onb-foot [data-next]', w).onclick = () => { if (i < steps.length - 1) { i++; show(1); } };
   $$('.onb-steps li', w).forEach(li => li.onclick = () => { const k = +li.dataset.k; if (k < i) { i = k; show(-1); } });
-  w.addEventListener('keydown', e => { if (e.key === 'ArrowRight' && e.target.tagName !== 'INPUT' && i > 0 && i < steps.length - 1) { i++; show(1); } if (e.key === 'ArrowLeft' && e.target.tagName !== 'INPUT' && i > 0 && i < steps.length - 1) { i--; show(-1); } });
+  w.addEventListener('keydown', e => {
+    if (e.target.matches('input, select') || i === 0 || i === steps.length - 1) return;
+    if (e.key === 'ArrowRight') { i++; show(1); }
+    if (e.key === 'ArrowLeft') { i--; show(-1); }
+  });
   show(1);
 };
 
@@ -468,6 +521,7 @@ paletteCommands = function () {
   const c = (label, ic, k, run) => ({ label, ico: icon(ic), k, run });
   const sn = (S.settings.snoozed || []);
   return [...nxPalette6(),
+    c('Nexio quick tour', 'sparkle', '', nxFirstRunTour),
     c('New window', 'window', 'Ctrl+N', () => nxNewWindow()),
     c('New incognito window', 'incog', '', () => nxNewWindow([], true)),
     ...(tabs.length > 1 ? [c('Move tab to a new window', 'tearoff', '', () => nxMoveTabToWindow(active, null))] : []),

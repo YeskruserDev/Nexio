@@ -299,21 +299,41 @@ activate = function (t) {
 /* ------------------------------------------------------------ 6. "switch to tab" suggestions in the address bar */
 const nxBuildSug9 = buildSuggestions;
 buildSuggestions = function (q) {
-  nxBuildSug9(q);
-  const ql = String(q || '').trim().toLowerCase();
-  if (ql.length < 2 || !sugg.length) return;
-  const hits = tabs.filter(x => x !== active && !x.closing && ((x.title || '').toLowerCase().includes(ql) || (!x.internal && (x.url || '').toLowerCase().includes(ql)))).slice(0, 3);
-  if (!hits.length) return;
+  const tabQuery = tabSearchQuery(q);
+  const onlyTabs = tabQuery !== null;
+  if (!onlyTabs) nxBuildSug9(q);
+  const query = (tabQuery ?? q.trim()).toLowerCase();
+  if (!onlyTabs && query.length < 2) return;
+  const terms = onlyTabs ? query.split(/\s+/).filter(Boolean) : [query];
+  const hits = [];
+  for (const tab of tabs) {
+    if ((!onlyTabs && tab === active) || tab.closing ||
+        !!tab.incognito !== !!active?.incognito || !!tab.google !== !!active?.google) continue;
+    const text = `${tab.title || ''} ${tab.internal ? 'emi://' + tab.internal : tab.url || ''}`.toLowerCase();
+    if (!terms.every(term => text.includes(term))) continue;
+    hits.push(tab);
+    if (hits.length === (onlyTabs ? 8 : 3)) break;
+  }
   const box = $('#suggest'), first = box.querySelector('.sg');
-  sugg.splice(1, 0, ...hits.map(x => ({ kind: 'tab', tab: x, url: x.url, title: x.title })));
-  if (first) first.insertAdjacentHTML('afterend', hits.map(x => `<div class="sg tabsw" data-i="0">${x.favicon ? `<img src="${esc(x.favicon)}" alt="">` : icon(x.internal ? 'sparkle' : 'tabs')}<span class="t">${esc(x.title || x.url)}</span><span class="u sw">${icon('tabs')}Switch to tab</span></div>`).join(''));
+  const matches = hits.map(tab => ({ kind: 'tab', tab, url: tab.url, title: tab.title }));
+  const rows = hits.map(tab => `<div class="sg tabsw" data-i="0">${tab.favicon ? `<img src="${esc(tab.favicon)}" alt="">` : icon(tab.internal ? 'sparkle' : 'tabs')}<span class="t">${esc(tab.title || tab.url)}</span><span class="u sw">${tab === active ? 'Current tab' : 'Switch to tab'}</span></div>`).join('');
+  if (onlyTabs) {
+    sugg = matches;
+    suggSel = 0;
+    box.innerHTML = rows || '<div class="ts-none" role="status">No matching open tabs</div>';
+    box.classList.add('show');
+  } else {
+    if (!first || !hits.length) return;
+    sugg.splice(1, 0, ...matches);
+    first.insertAdjacentHTML('afterend', rows);
+  }
   $$('.sg', box).forEach((el, k) => { el.dataset.i = k; el.classList.toggle('sel', k === suggSel); });
   $$('img', box).forEach(img => img.onerror = () => img.replaceWith(document.createRange().createContextualFragment(icon('tabs'))));
 };
 const nxPickSug9 = pickSuggestion;
 pickSuggestion = function (i, newTab) {
   const s = sugg[i];
-  if (s && s.kind === 'tab') { $('#suggest').classList.remove('show'); $('#url').blur(); if (tabs.includes(s.tab)) activate(s.tab); return; }
+  if (s && s.kind === 'tab') { $('#suggest').classList.remove('show'); $('#url').blur(); if (tabs.includes(s.tab) && !s.tab.closing) activate(s.tab); return; }
   return nxPickSug9(i, newTab);
 };
 // clicking a suggestion row goes through pickSuggestion too

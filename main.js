@@ -3,7 +3,7 @@
 /* =====================================================================
    Nexio — main process
    ===================================================================== */
-const { app, BrowserWindow, ipcMain, session, net, clipboard, dialog, shell, webContents, Menu, safeStorage, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, session, net, clipboard, dialog, shell, webContents, Menu, safeStorage, screen, nativeImage, nativeTheme } = require('electron');
 const crypto = require('crypto');
 const { createVault } = require('./lib/passwords');
 const path = require('path');
@@ -15,6 +15,8 @@ const { urlsFromArgv } = require('./lib/open-arguments');
 const { spawn } = require('child_process');
 const { PLUGINS, settingsCss } = require('./lib/plugins');
 const { createAdblock } = require('./lib/adblock');
+const { createMalwareGuard } = require('./lib/malware');
+const { consentVerdict } = require('./lib/cookie-consent');
 const { memoryStatus } = require('./lib/system-memory');
 const { windowOptions, applyMaterial, resolveMaterial, materialSupported } = require('./lib/window-material');
 const { createExtensions } = require('./lib/extensions');
@@ -127,6 +129,11 @@ backupNow();
 /*  Engine switches (must be set before the app is ready)              */
 /* ------------------------------------------------------------------ */
 const PERF = settings().perfMode || 'balanced';
+// acrylic re-blurs whatever moves behind the window; Extreme mode gets mica, which is sampled once
+const wantedMaterial = () => {
+  const s = settings(), m = s.matWindow || 'mica';
+  return m === 'acrylic' && s.perfMode === 'extreme' ? 'mica' : m;
+};
 // WebRTC UDP sockets do not use Chromium's HTTP/SOCKS proxy.
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
 if (PERF === 'extreme') {
@@ -167,7 +174,8 @@ const SHORTCUTS = new Set([
   'ctrl+tab', 'ctrl+shift+tab', 'ctrl+f', 'ctrl+h', 'ctrl+j', 'ctrl+d', 'ctrl+shift+b', 'ctrl+=',
   'ctrl+shift+=', 'ctrl+-', 'ctrl+0', 'f11', 'f12', 'alt+left', 'alt+right', 'ctrl+p', 'ctrl+,',
   'alt+home', 'ctrl+shift+delete', 'ctrl+u', 'ctrl+shift+i', 'ctrl+shift+p', 'ctrl+shift+s', 'f9', 'ctrl+shift+x', 'ctrl+shift+e', 'f7', 'ctrl+/',
-  'shift+escape', 'ctrl+shift+a', 'alt+r', 'ctrl+shift+g', 'ctrl+n', 'ctrl+shift+f', 'ctrl+shift+l', 'alt+f', 'ctrl+shift+d'
+  'shift+escape', 'ctrl+shift+a', 'alt+r', 'ctrl+shift+g', 'ctrl+n', 'ctrl+shift+f', 'ctrl+shift+l', 'alt+f', 'ctrl+shift+d',
+  'ctrl+shift+left', 'ctrl+shift+right'
 ]);
 function comboFromInput(i) {
   const parts = [];
@@ -249,7 +257,7 @@ function createWindow() {
     ...b,
     minWidth: 760, minHeight: 480,
     frame: false, show: false,
-    ...windowOptions(settings().matWindow || 'mica', shellBg()),
+    ...windowOptions(wantedMaterial(), shellBg()),
     icon: ICON, title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -288,7 +296,7 @@ function hardenShell(w) {
   ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'].forEach(ev => w.on(ev, state));
   // Frameless windows can lose their acrylic/mica after maximize or restore (electron#46753); set it again.
   ['maximize', 'unmaximize', 'restore'].forEach(ev => w.on(ev, () => {
-    const m = resolveMaterial(settings().matWindow || 'mica');
+    const m = resolveMaterial(wantedMaterial());
     if (m !== 'solid' && !w.isDestroyed()) try { w.setBackgroundMaterial(m); } catch { }
   }));
   w.webContents.on('did-finish-load', state); // so the maximize/restore icon is right from the start
@@ -332,7 +340,7 @@ function createExtraWindow({ urls = [], incognito = false, x, y, width, height }
     width: width || Math.max(900, Math.round(b.width * .8)), height: height || Math.max(600, Math.round(b.height * .8)),
     ...(Number.isFinite(x) && Number.isFinite(y) ? { x: Math.round(x), y: Math.round(y) } : {}),
     minWidth: 760, minHeight: 480, frame: false, show: false,
-    ...windowOptions(settings().matWindow || 'mica', shellBg()), icon: ICON, title: APP_NAME,
+    ...windowOptions(wantedMaterial(), shellBg()), icon: ICON, title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       webviewTag: true, contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -407,7 +415,11 @@ function runShots() {
 /*  Ad blocking, HTTPS-only, plugins                                   */
 /* ------------------------------------------------------------------ */
 const adblock = createAdblock({ cacheFile: path.join(app.getPath('userData'), 'adblock-uassets.bin'), log });
+const malware = createMalwareGuard({ cacheFile: path.join(app.getPath('userData'), 'malware-lists.json'), log });
 let blockedCount = 0, blockedTimer = null;
+const pageBlocked = new Map(); // guest webContents id -> ads blocked since its last page load
+const AD_MILESTONES = [10, 25, 50, 100, 250, 500];
+const TOTAL_MILESTONES = [100, 1000, 5000, 10000, 50000, 100000];
 const httpAllowed = new Set(); // hosts the user chose to open over plain http
 const isLocalHost = h => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(h) || /\.(local|lan|internal|test|localhost)$/.test(h);
 const adblockOn = srcUrl => {
@@ -578,26 +590,53 @@ const permPolicy = p => {
 };
 
 const slopLastReaction = new WeakMap();
+const consentSeen = new Set(); // host|answer pairs Slop already reacted to this run
+// every blocked ad gets the quick shield; a page that racks up 10, 25, 50... and the
+// all-time totals get Slop to say something
+function slopAdBlocked(wc, src) {
+  const owner = ownerOf(wc);
+  const n = (pageBlocked.get(wc.id) || 0) + 1;
+  pageBlocked.set(wc.id, n);
+  if (TOTAL_MILESTONES.includes(blockedCount)) return slopReact(owner, 'ads-total', { count: blockedCount }, true);
+  if (AD_MILESTONES.includes(n)) return slopReact(owner, 'ads-page', { count: n, host: (URL.parse(wc.getURL() || src) || {}).hostname || '' }, true);
+  slopReact(owner, 'ads');
+}
 const isCookiePermission = perm => perm === 'storage-access' || perm === 'top-level-storage-access';
-function slopReact(w, reaction) {
+// detail goes along to the renderer (a host, a count, a file name). Milestones and threats skip the throttle.
+function slopReact(w, reaction, detail = null, always = false) {
   if (settings().slop !== true || !w || w.isDestroyed() || !isShell(w.webContents)) return;
   const last = slopLastReaction.get(w) || {};
   const now = Date.now();
-  if (now - (last[reaction] || 0) < (reaction === 'vault' ? 1000 : 5000)) return;
+  if (!always && now - (last[reaction] || 0) < (reaction === 'vault' ? 1000 : 5000)) return;
   last[reaction] = now;
   slopLastReaction.set(w, last);
-  sendTo(w, 'slop:reaction', reaction);
+  sendTo(w, 'slop:reaction', reaction, detail);
+}
+// a page hit the malware/phishing lists: tell the window (for the warning page) and Slop
+function reportThreat(wc, kind, url, resourceType) {
+  const owner = ownerOf(wc);
+  const host = (URL.parse(url) || {}).hostname || '';
+  const page = resourceType === 'mainFrame' || resourceType === 'subFrame';
+  if (resourceType === 'mainFrame' && owner && !owner.isDestroyed()) sendTo(owner, 'threat', { wcId: wc?.id, url, host, kind });
+  slopReact(owner, page ? kind : 'threat-part', { host, kind }, true);
 }
 
 function setupSession(ses, { privateSession = false, google = false } = {}) {
   const incognito = privateSession && !google;
   if (!google) ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'lib', 'gesture-preload.js') });
-  if (!privateSession) ses.cookies.on('changed', (_event, { domain }, cause, removed) => {
+  // Slop reacts to your answer on a cookie banner (the consent platform's own cookie), not to every cookie
+  if (!privateSession) ses.cookies.on('changed', (_event, { domain, name, value }, cause, removed) => {
     if (settings().slop !== true || removed || cause !== 'inserted' || !domain) return;
+    const answer = consentVerdict(name, value);
+    if (!answer) return;
     const wc = webContents.getFocusedWebContents();
     if (!wc || wc.getType() !== 'webview' || wc.session !== ses) return;
     const host = URL.parse(wc.getURL())?.hostname;
-    if (host && domainMatches(host, domain.replace(/^\./, ''))) slopReact(ownerOf(wc), 'cookie');
+    if (!host || !domainMatches(host, domain.replace(/^\./, ''))) return;
+    const key = `${host}|${answer}`;
+    if (consentSeen.has(key)) return; // banners rewrite their cookie on every page
+    consentSeen.add(key);
+    slopReact(ownerOf(wc), 'cookies-' + answer, { host }, true);
   });
   ses.setUserAgent(cleanUA(ses.getUserAgent()));
   try { ses.setSpellCheckerEnabled(PERF !== 'extreme'); } catch { }
@@ -611,12 +650,25 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
         if (!isLocalHost(u.hostname) && !httpAllowed.has(u.hostname)) { u.protocol = 'https:'; return cb({ redirectURL: u.href }); }
       } catch { }
     }
+    // known malware and phishing hosts: whole pages too, not just page parts
+    if (settings().malwareBlock !== false) {
+      const threat = malware.check(d.url);
+      if (threat) {
+        log(`blocked ${threat} host ${(URL.parse(d.url) || {}).hostname} (${d.resourceType})`);
+        if (d.webContents?.hostWebContents) {
+          if (privateSession) { if (d.resourceType === 'mainFrame') sendTo(ownerOf(d.webContents), 'threat', { wcId: d.webContents.id, url: d.url, host: (URL.parse(d.url) || {}).hostname, kind: threat }); }
+          else reportThreat(d.webContents, threat, d.url, d.resourceType);
+        }
+        return cb({ cancel: true });
+      }
+    }
+    if (d.resourceType === 'mainFrame' && d.webContentsId) pageBlocked.delete(d.webContentsId);
     const src = (d.frame && d.frame.url) || d.referrer || '';
     if (d.resourceType !== 'mainFrame' && adblockOn(src || d.url)) {
       const r = adblock.check(d);
       if (r) {
         blockedCount++;
-        if (!privateSession && settings().slop === true && d.webContents?.hostWebContents) slopReact(ownerOf(d.webContents), 'ads');
+        if (!privateSession && settings().slop === true && d.webContents?.hostWebContents) slopAdBlocked(d.webContents, src);
         if (!blockedTimer) blockedTimer = setTimeout(() => { blockedTimer = null; send('adblock', blockedCount); }, 500);
         return cb(r);
       }
@@ -632,6 +684,16 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
 
   ses.on('will-download', (event, item, owner) => {
     if (google && googleClearing) return event.preventDefault();
+    // a file from a listed malware host: don't even start it
+    const threat = settings().malwareBlock !== false && (malware.check(item.getURL()) || malware.check(item.getURLChain?.()[0] || ''));
+    if (threat) {
+      event.preventDefault();
+      log(`blocked a download from a ${threat} host`);
+      const w = ownerOf(owner);
+      sendTo(w, 'toast', { msg: `Nexio blocked a download from a known ${threat} site`, kind: 'err' });
+      if (!privateSession) slopReact(w, 'threat-download', { host: (URL.parse(item.getURL()) || {}).hostname, kind: threat, name: item.getFilename() }, true);
+      return;
+    }
     onDownload(item, privateSession, owner, google);
   });
 
@@ -743,7 +805,8 @@ function onDownload(item, privateSession, wc, google) {
 /* ------------------------------------------------------------------ */
 /*  Browser proxy                                                      */
 /* ------------------------------------------------------------------ */
-let torProc = null, torPort = null;
+let torProc = null, torPort = null, torMode = null, torRoute = null;
+let torShuttingDown = false;
 function bundledTor() {
   const exe = IS_WIN ? 'tor.exe' : 'tor';
   const c = [
@@ -753,15 +816,42 @@ function bundledTor() {
   if (IS_LINUX) c.push('/usr/bin/tor', '/usr/local/bin/tor', '/usr/sbin/tor'); // use the system Tor package on Linux
   return c.find(p => { try { return fs.existsSync(p); } catch { return false; } });
 }
-async function startTor() {
-  if (torProc && torPort) return { port: torPort, child: torProc };
+function bundledLyrebird() {
+  const name = IS_WIN ? 'lyrebird.exe' : 'lyrebird';
+  const candidates = [process.resourcesPath, __dirname].filter(Boolean)
+    .map(root => path.join(root, 'tor', 'pluggable_transports', name));
+  if (IS_LINUX) candidates.push('/usr/bin/lyrebird', '/usr/local/bin/lyrebird');
+  return candidates.find(file => fs.existsSync(file));
+}
+
+async function startTor(mode) {
+  if (torShuttingDown) return { error: 'Tor startup was cancelled.' };
+  if (torProc && torPort && torMode === mode && !torProc.killed &&
+      torProc.exitCode === null && torProc.signalCode === null) {
+    return { port: torPort, child: torProc, route: torRoute };
+  }
+  stopTor();
   const exe = bundledTor();
   if (!exe) {
     return { error: IS_LINUX ? 'Install Tor with your package manager and try again.' :
       'The Nexio Tor client is missing. Reinstall Nexio or configure a custom proxy.' };
   }
 
-  const dataDir = path.join(app.getPath('userData'), 'tor-data');
+  const transport = mode === 'direct' ? null : bundledLyrebird();
+  torMode = mode;
+  if (mode !== 'bridge') {
+    send('tor', { progress: 0, text: 'Connecting directly to Tor…' });
+    const result = await launchTor(exe, null, transport ? 30000 : 90000);
+    if (!result.error || !transport || torShuttingDown) return result;
+  }
+  if (!transport) return { error: 'Snowflake needs Lyrebird. Web requests are blocked.' };
+  send('tor', { progress: 0, text: 'Connecting through a Snowflake bridge…' });
+  return launchTor(exe, transport, 90000);
+}
+
+function launchTor(exe, transport, timeout) {
+  const route = transport ? 'Snowflake bridge' : 'direct Tor';
+  const dataDir = path.join(app.getPath('userData'), 'tor-data', ...(transport ? ['snowflake'] : []));
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const config = path.join(dataDir, 'nexio.torrc');
   fs.writeFileSync(config, '', { mode: 0o600 });
@@ -772,12 +862,16 @@ async function startTor() {
     'ControlPort', 'auto', 'ControlPortWriteToFile', portFile,
     'CookieAuthentication', '1', 'CookieAuthFile', cookieFile,
     'Log', 'notice stdout', 'ClientOnly', '1', 'SafeSocks', '1'];
+  if (transport) {
+    args.push('UseBridges', '1', 'ClientTransportPlugin', `snowflake exec ./${path.basename(transport)}`);
+    for (const bridge of require('./lib/snowflake-bridges.json')) args.push('Bridge', bridge);
+  }
   const geo = path.join(path.dirname(exe), '..', 'data');
   if (fs.existsSync(path.join(geo, 'geoip'))) {
     args.push('GeoIPFile', path.join(geo, 'geoip'), 'GeoIPv6File', path.join(geo, 'geoip6'));
   }
 
-  const child = spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = spawn(exe, args, { windowsHide: true, cwd: path.dirname(transport || exe), stdio: ['ignore', 'pipe', 'ignore'] });
   torProc = child;
   child.once('close', () => {
     for (const file of [portFile, cookieFile]) { try { fs.unlinkSync(file); } catch {} }
@@ -808,8 +902,8 @@ async function startTor() {
     };
     const timer = setTimeout(() => {
       stopTor();
-      finish({ error: 'Tor took too long to connect. Web requests are blocked.' });
-    }, 90000);
+      finish({ error: `Could not connect through ${route} in time. Web requests are blocked.` });
+    }, timeout);
     child.once('exit', failed);
     child.once('error', failed);
     output.on('line', line => {
@@ -818,7 +912,7 @@ async function startTor() {
       const bootstrap = /Bootstrapped (\d+)%.*?: (.*)$/.exec(line);
       if (bootstrap) {
         const progress = Number(bootstrap[1]);
-        send('tor', { progress, text: bootstrap[2] });
+        send('tor', { progress, text: `${route}: ${bootstrap[2]}` });
         bootstrapped = progress === 100;
       }
       if (!port || !bootstrapped || checking) return;
@@ -827,7 +921,8 @@ async function startTor() {
         if (torProc !== child) return;
         if (status.progress !== 100 || status.socksPort !== port) throw new Error('Unexpected Tor status');
         torPort = port;
-        finish({ port, child });
+        torRoute = route;
+        finish({ port, child, route });
       }).catch(() => {
         if (torProc !== child) return;
         stopTor();
@@ -841,6 +936,7 @@ function stopTor() {
   const child = torProc;
   torProc = null;
   torPort = null;
+  torRoute = null;
   child?.kill();
 }
 
@@ -854,13 +950,14 @@ function configureProxy(cfg) {
   proxyQueue = next;
   next.then(result => {
     if (next !== proxyQueue) return;
-    proxyBlocked = !!result.error;
+    proxyBlocked = !!result.error || (!!result.torRoute && (!torProc || torProc.exitCode !== null || torProc.signalCode !== null));
     if (!proxyBlocked) refreshAdblock();
   });
   return next;
 }
 
 function refreshAdblock() {
+  void malware.init(url => session.fromPartition(PART_MAIN).fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15000) }));
   return adblock.init(url => session.fromPartition(PART_MAIN).fetch(url, {
     credentials: 'omit',
     signal: AbortSignal.timeout(10000)
@@ -874,16 +971,18 @@ function proxySessions() {
 async function applyProxy(cfg) {
   const sessions = proxySessions();
   if (cfg && cfg.enabled) {
-    // Tor can take up to 90 seconds to start. Close connections using the old route first.
+    // Close connections using the old route before starting Tor.
     const closed = await Promise.allSettled(sessions.map(s => s.closeAllConnections()));
     if (closed.some(result => result.status === 'rejected')) {
       return { error: 'Could not close existing connections. New web requests are blocked.' };
     }
-    let endpoint, torChild;
+    let endpoint, torChild, route;
     let bypass = '';
     if (cfg.mode === 'tor') {
-      const r = await startTor();
+      const mode = ['direct', 'bridge'].includes(cfg.torConnection) ? cfg.torConnection : 'auto';
+      const r = await startTor(mode);
       if (r.error) return { error: r.error };
+      route = r.route;
       torChild = r.child;
       endpoint = proxyEndpoint('socks5', '127.0.0.1', r.port);
     } else {
@@ -894,8 +993,10 @@ async function applyProxy(cfg) {
     }
     if (!endpoint) return { error: 'That proxy protocol or address does not look right.' };
     await setFixedProxy(sessions, endpoint, bypass);
-    if (torChild && torProc !== torChild) return { error: 'Tor stopped. Web requests are blocked.' };
-    return { ok: true, rules: endpoint.rules };
+    if (torChild && (torProc !== torChild || torChild.exitCode !== null || torChild.signalCode !== null)) {
+      return { error: 'Tor stopped. Web requests are blocked.' };
+    }
+    return { ok: true, rules: endpoint.rules, torRoute: route };
   }
   stopTor();
   for (const s of sessions) {
@@ -1239,7 +1340,7 @@ on('win', (e, a) => {
 
 handle('proxy:set', (_e, cfg) => configureProxy(cfg));
 handle('proxy:startup', () => startupProxy);
-handle('tor:available', () => ({ bundled: !!bundledTor() }));
+handle('tor:available', () => ({ bundled: !!bundledTor(), bridge: !!bundledLyrebird() }));
 handle('net:ip', async () => {
   const s = session.fromPartition(PART_MAIN);
   let tor = null;
@@ -1253,6 +1354,8 @@ on('net:preconnect', (_e, url, incognito) => {
   try { if (/^https?:\/\//.test(url)) session.fromPartition(incognito ? PART_INCOG : PART_MAIN).preconnect({ url, numSockets: 1 }); } catch { }
 });
 on('net:allow-http', (_e, host) => { if (typeof host === 'string') httpAllowed.add(host); });
+// "Open anyway" on the dangerous-site warning: this host, until Nexio restarts
+on('net:allow-threat', (_e, host) => malware.allow(host));
 
 handle('data:clear', async (_e, what) => {
   for (const p of PAGE_PARTITIONS) {
@@ -1512,11 +1615,15 @@ handle('file:save', async (e, name, text) => {
 // window material (acrylic/mica on Windows 11 22H2+). With no argument, just report the current state.
 handle('win:material', (e, choice) => {
   const supported = materialSupported();
-  if (choice === undefined) return { material: resolveMaterial(settings().matWindow || 'mica'), supported };
+  const osDark = nativeTheme.shouldUseDarkColors;
+  if (choice === undefined) return { material: resolveMaterial(wantedMaterial()), supported, osDark };
   let material = 'solid';
   for (const w of shellWins()) material = applyMaterial(w, choice, shellBg());
-  return { material, supported };
+  return { material, supported, osDark };
 });
+
+// the backdrop is drawn in the Windows light/dark mode, not Nexio's theme; the renderer evens out a mismatch
+nativeTheme.on('updated', () => { for (const w of shellWins()) sendTo(w, 'os-theme', { osDark: nativeTheme.shouldUseDarkColors }); });
 
 // how much RAM the computer has left (drives sleeping tabs under memory pressure)
 handle('app:memory', () => memoryStatus());
@@ -1800,6 +1907,7 @@ if (!gotLock) {
     createWindow();
     // after the window: the cache loads asynchronously and a list refresh parses on a worker thread
     void adblock.init();
+    void malware.init();
     if (!proxyBlocked) refreshAdblock();
     extensions = createExtensions({
       dir: path.join(app.getPath('userData'), 'verified-extensions'),
@@ -1810,5 +1918,5 @@ if (!gotLock) {
   });
 
   app.on('window-all-closed', () => shutdown());
-  app.on('before-quit', () => { stopTor(); extensions?.close(); saveStore(true); });
+  app.on('before-quit', () => { torShuttingDown = true; stopTor(); extensions?.close(); saveStore(true); });
 }

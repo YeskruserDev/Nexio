@@ -12,7 +12,7 @@ Object.assign(I, {
   grid: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
   rotate: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/>'
 });
-Object.assign(DEFAULT_SETTINGS, { devToolbar: false, jsonViewer: true, devConsoleHello: true, devSlopUnlocked: false });
+Object.assign(DEFAULT_SETTINGS, { devToolbar: false, jsonViewer: true, devConsoleHello: true, devSlopUnlocked: false, devExperience: 'intermediate' });
 nxAddSection('browsing', ['developer', 'terminal', 'Developer']);
 
 // 72px Slop for places that can't load app files (page consoles, JSON pages)
@@ -33,6 +33,19 @@ const NX_AGENTS = [
   ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Googlebot'],
   ['Mozilla/5.0 (Slop; Cat 1.0) NexioDevKit/2.9 (it is a cat, please be nice)', 'Slop', true]
 ];
+const NX_DEV_EXPERIENCE = [
+  ['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']
+];
+
+function nxDevExperience(value = S.settings.devExperience) {
+  return NX_DEV_EXPERIENCE.some(([key]) => key === value) ? value : DEFAULT_SETTINGS.devExperience;
+}
+
+function nxDevExperienceOptions() {
+  const level = nxDevExperience();
+  return NX_DEV_EXPERIENCE.map(([key, label]) => `<option value="${key}" ${key === level ? 'selected' : ''}>${label}</option>`).join('');
+}
+
 const NX_DEV_TIPS = [
   'git switch - takes you back to the branch you were on before. like cd - but for branches.',
   'git add -p stages a file one hunk at a time, so your debug prints stay out of the commit.',
@@ -490,10 +503,15 @@ renderSettings = function (el) {
   if (!br) return;
   br.insertAdjacentHTML('afterend', `<section class="card" id="sec-developer"><h2>${icon('terminal')}Developer</h2><p class="d">Tools for people who build websites. The dev kit (Ctrl+Shift+D) works whether or not the button is in the toolbar.</p>
     ${optToggle('devToolbar', 'Dev kit button', 'Show the dev kit in the toolbar, next to plugins')}
+    <label class="opt"><span class="ol"><b>Developer experience</b><small>Adjusts the level of Slop’s developer tips.</small></span><span class="oc"><select class="inp" id="dev-experience">${nxDevExperienceOptions()}</select></span></label>
     ${optToggle('jsonViewer', 'JSON viewer', 'Show API responses as a tree you can fold, search with Ctrl+F and copy paths from')}
     ${optToggle('devConsoleHello', 'Say hi in the console', 'When you open DevTools on a page, Slop leaves a note in its console')}
   </section>`);
   $$('#sec-developer [data-key]', el).forEach(inp => inp.addEventListener('change', () => { S.settings[inp.dataset.key] = inp.checked; settingChanged(inp.dataset.key); }));
+  $('#dev-experience', el).addEventListener('change', e => {
+    S.settings.devExperience = nxDevExperience(e.target.value);
+    saveSettings();
+  });
 };
 
 const nxSheet10 = nxShortcutSheet;

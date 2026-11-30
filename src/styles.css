@@ -406,7 +406,7 @@ body.html-fs #content { margin: 0; border: 0; border-radius: 0; }
 .slop-sprite { display: block; width: 100%; height: 100%; background-repeat: no-repeat; transform-origin: 50% 100%; animation: slop-breathe 3.2s ease-in-out infinite; }
 .slop-sprite.anim { animation: slop-strip var(--loop) steps(var(--steps), jump-none) var(--count); }
 #slop[data-dir="right"] .slop-sprite { scale: -1 1; }
-#slop:is([data-pose="smoke"], [data-pose="smug"]) .slop-sprite { scale: 1 1; } /* the smoking art only faces one way */
+#slop:is([data-pose="smoke"], [data-pose="smug"], [data-pose="puff"]) .slop-sprite { scale: 1 1; } /* the smoking art only faces one way */
 #slop[data-pose="bop"] .slop-pet { animation: slop-hop 340ms ease-in-out infinite; }
 #slop[data-pose="happy"] .slop-pet { animation: slop-hop 420ms ease-in-out 2; }
 #slop[data-pose="sleep"] .slop-sprite { animation: slop-snore 3.6s ease-in-out infinite; }
@@ -445,6 +445,17 @@ body.html-fs #content { margin: 0; border: 0; border-radius: 0; }
 #slop[data-reaction="ads"] .slop-action { animation: slop-block 1.35s ease-out both; }
 #slop[data-reaction="ads"] .slop-action::before { content: 'AD'; position: absolute; z-index: -1; padding: 3px; border-radius: 4px; background: #a83f59; color: white; font: 700 9px var(--mono); animation: slop-deflect 1.25s ease-out both; }
 #slop[data-reaction="vault"] .slop-action::before { content: ''; position: absolute; inset: -5px; border: 2px solid currentColor; border-radius: inherit; animation: slop-safe 1.25s ease-out both; }
+/* rejected cookies: the cookie drops away from him */
+#slop[data-reaction="crumb"] .slop-action { color: #c98a4a; animation: slop-crumb 1.6s ease-in forwards; }
+/* malware / phishing / bad certificate: a red warning that shakes */
+#slop[data-reaction="threat"] .slop-action { color: #fff; background: #d23b52; border-color: #ff8a9b; animation: slop-alarm 1.5s ease-out both; }
+#slop[data-reaction="threat"] .slop-action::before { content: ''; position: absolute; inset: -6px; border: 2px solid #ff5a6e; border-radius: inherit; animation: slop-safe 1s ease-out 2 both; }
+/* a program download: orange, a nervous wobble */
+#slop[data-reaction="risky"] .slop-action { color: #f3ae62; animation: slop-wobble 1.4s ease-in-out both; }
+#slop:is([data-reaction="downloaded"], [data-reaction="crash"], [data-reaction="insecure"]) .slop-action { animation: slop-seal 1.3s ease-out both; }
+@keyframes slop-crumb { 0% { transform: translate(-6px, -18px); opacity: 0; } 25% { transform: translate(0, -10px); opacity: 1; } 60% { transform: translate(6px, -4px) rotate(30deg); opacity: 1; } 100% { transform: translate(14px, 40px) rotate(160deg) scale(.6); opacity: 0; } }
+@keyframes slop-alarm { 0% { transform: scale(.3); opacity: 0; } 20% { transform: scale(1.25); opacity: 1; } 30%, 50%, 70% { transform: translateX(-4px) rotate(-8deg); } 40%, 60%, 80% { transform: translateX(4px) rotate(8deg); } 90% { transform: none; opacity: 1; } 100% { opacity: 0; } }
+@keyframes slop-wobble { 0% { transform: translateY(8px) scale(.5); opacity: 0; } 20% { transform: none; opacity: 1; } 35%, 65% { transform: rotate(-12deg); } 50%, 80% { transform: rotate(12deg); } 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 .html-fs #slop { display: none; }
 @keyframes slop-snack { 0% { transform: translate(-30px, -16px) rotate(-35deg); opacity: 0; } 25%, 70% { opacity: 1; } 100% { transform: translate(39px, 14px) scale(.15); opacity: 0; } }
 @keyframes slop-seal { 0% { transform: translateY(10px) rotate(-50deg) scale(.4); opacity: 0; } 55% { transform: translateY(-11px) rotate(8deg) scale(1.17); opacity: 1; } 85%, 100% { transform: translateY(-8px) rotate(0); opacity: 1; } }
@@ -699,6 +710,12 @@ kbd.k { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-w
 .err p { color: var(--muted); margin: 0 0 6px; word-break: break-all; }
 .err code { font: 12px var(--mono); color: var(--muted); }
 .err .btns { justify-content: center; }
+.err.threat .big { background: #d23b52; border-color: #ff8a9b; color: #fff; }
+.err.threat p { word-break: normal; }
+.err.threat .threat-src { font-size: 11.5px; opacity: .8; }
+.threat-more { margin-top: 18px; color: var(--muted); font-size: 12px; }
+.threat-more summary { cursor: pointer; }
+.threat-more .btn { margin-top: 8px; }
 
 /* ------------------------------------------------------------ modes */
 .compact #titlebar { height: 38px; }
@@ -1449,9 +1466,16 @@ button.sb-item#sb-ads { cursor: pointer; }
 .nx-spark { position: fixed; z-index: 2000; width: 6px; height: 6px; border-radius: 50%; pointer-events: none; background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
 .mhead { padding: 8px 10px 3px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); font-weight: 700; }
 .sg.sug .ic { opacity: .7; }
-html.vt body { transition: none !important; }
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-new(root) { z-index: 2; }
+html.theme-fading body { transition: none !important; }
+html.theme-fading::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+html.theme-fading::view-transition-new(root) { animation: nx-theme-fade var(--theme-fade) ease-out both; mix-blend-mode: normal; }
+@keyframes nx-theme-fade { from { opacity: 0; } }
+.first-run-tour { width: min(540px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; color: var(--text); }
+.first-run-tour::backdrop { background: rgba(0, 0, 0, .55); }
+.first-run-tour dl { margin: 16px 0; }
+.first-run-tour dt { font-weight: 600; margin-top: 13px; }
+.first-run-tour dd { margin: 4px 0 0; color: var(--muted); line-height: 1.5; }
+.first-run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .no-anim .nx-spark { display: none; }
 
 /* =====================================================================
