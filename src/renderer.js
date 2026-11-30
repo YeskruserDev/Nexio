@@ -1081,8 +1081,8 @@ function vpnFormHtml() {
     </div>
     ${tor ? `<div class="vpn-note">Routes browser web requests through Nexio’s Tor client. ${S.torAvailable ? 'Tor is installed.' : 'Install Tor from your package manager on Linux, or reinstall Nexio on Windows.'}</div>`
     : `<div class="vpn-form">
-        <div class="full"><label>Protocol</label><select class="inp" data-v="type">${['http', 'https', 'socks4', 'socks5'].map(p => `<option ${v.type === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
-        <div><label>Server / host</label><input class="inp" data-v="host" value="${esc(v.host)}" placeholder="e.g. 127.0.0.1 or proxy.example.com" spellcheck="false"></div>
+        <div class="full"><label>Protocol</label><select class="inp" data-v="type">${['http', 'https', 'socks4', 'socks5'].map(p => `<option value="${p}" ${v.type === p ? 'selected' : ''}>${p === 'socks4' ? 'SOCKS4 (local DNS)' : p.toUpperCase()}</option>`).join('')}</select></div>
+        <div><label>Server / host</label><input class="inp" data-v="host" value="${esc(v.host)}" placeholder="e.g. 127.0.0.1, ::1, or proxy.example.com" spellcheck="false"></div>
         <div><label>Port</label><input class="inp" data-v="port" value="${esc(v.port)}" placeholder="1080" spellcheck="false"></div>
         <div class="full"><label>Bypass list</label><input class="inp" data-v="bypass" value="${esc(v.bypass)}" placeholder="<local>;*.example.com" spellcheck="false"></div>
         <div class="full vpn-note" style="padding:0">Each bypass rule connects to matching destinations directly and exposes your network address to them. Leave this empty to proxy all matching web traffic.</div>
@@ -1106,7 +1106,7 @@ function bindVpnForm(root, rerender) {
     const was = S.settings.vpn.enabled;
     S.settings.vpn.mode = b.dataset.m;
     saveSettings();
-    if (was) await setVpn(false, true);
+    if (was) await setVpn(true, true);
     rerender();
   }));
   $$('[data-v]', root).forEach(i => i.addEventListener('change', async () => {

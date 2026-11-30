@@ -19,6 +19,7 @@ const { memoryStatus } = require('./lib/system-memory');
 const { createExtensions } = require('./lib/extensions');
 const { downloadStorePackage } = require('./lib/store-download');
 const { mediaPermissionNames, savedPermissionDecision, migrateMediaPermissions } = require('./lib/site-permissions');
+const { proxyEndpoint, setFixedProxy } = require('./lib/proxy-settings');
 
 const APP_NAME = 'Nexio';
 const IS_WIN = process.platform === 'win32';
@@ -836,39 +837,36 @@ function proxySessions() {
 
 async function applyProxy(cfg) {
   const sessions = proxySessions();
-  let conf = { mode: 'direct' };
-  let torChild;
   if (cfg && cfg.enabled) {
     // Tor can take up to 90 seconds to start. Close connections using the old route first.
     const closed = await Promise.allSettled(sessions.map(s => s.closeAllConnections()));
     if (closed.some(result => result.status === 'rejected')) {
       return { error: 'Could not close existing connections. New web requests are blocked.' };
     }
-    let rules;
+    let endpoint, torChild;
+    let bypass = '';
     if (cfg.mode === 'tor') {
       const r = await startTor();
       if (r.error) return { error: r.error };
       torChild = r.child;
-      rules = `socks5://127.0.0.1:${r.port}`;
+      endpoint = proxyEndpoint('socks5', '127.0.0.1', r.port);
     } else {
       stopTor();
       if (!cfg.host || !cfg.port) return { error: 'Enter a proxy host and port first.' };
-      if (!/^[\w.-]+$/.test(cfg.host) || !/^\d{1,5}$/.test(String(cfg.port)) || cfg.port < 1 || cfg.port > 65535) return { error: 'That proxy address does not look right.' };
-      rules = `${['http', 'https', 'socks4', 'socks5'].includes(cfg.type) ? cfg.type : 'http'}://${cfg.host}:${cfg.port}`;
+      endpoint = proxyEndpoint(cfg.type ?? 'http', cfg.host, cfg.port);
+      if (typeof cfg.bypass === 'string') bypass = cfg.bypass.trim();
     }
-    conf = {
-      mode: 'fixed_servers',
-      proxyRules: rules,
-      // Remove Chromium's implicit localhost and link-local bypasses.
-      proxyBypassRules: torChild ? '<-loopback>' : '<-loopback>;' + (cfg.bypass || '')
-    };
-  } else stopTor();
+    if (!endpoint) return { error: 'That proxy protocol or address does not look right.' };
+    await setFixedProxy(sessions, endpoint, bypass);
+    if (torChild && torProc !== torChild) return { error: 'Tor stopped. Web requests are blocked.' };
+    return { ok: true, rules: endpoint.rules };
+  }
+  stopTor();
   for (const s of sessions) {
-    await s.setProxy(conf);
+    await s.setProxy({ mode: 'direct' });
     await s.closeAllConnections();
   }
-  if (torChild && torProc !== torChild) return { error: 'Tor stopped. Web requests are blocked.' };
-  return { ok: true, rules: conf.proxyRules || 'direct' };
+  return { ok: true, rules: 'direct' };
 }
 
 /* ------------------------------------------------------------------ */

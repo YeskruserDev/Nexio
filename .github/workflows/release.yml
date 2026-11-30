@@ -21,7 +21,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js
       - run: npm run dist
         if: github.ref_type != 'tag'
       - name: Build and verify the signed installer
@@ -56,7 +56,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js
       - name: Drop the Windows-only Tor files
         run: |
           rm -rf tor

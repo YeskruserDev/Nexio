@@ -28,7 +28,7 @@ The Windows and GNOME Keyring tours cover normal save and fill, lock, private pa
 
 ### Verify proxy privacy under failure
 
-Tor mode authenticates the launched process over a loopback control connection and checks bootstrap and the SOCKS listener before routing. On exit, Nexio blocks web requests and closes cached connections. Chromium’s implicit local bypass is disabled and the UI calls out direct custom bypasses. Packet captures and cross-platform privacy checks are still pending.
+Tor mode authenticates the launched process over a loopback control connection and checks bootstrap and the SOCKS listener before routing. On exit, Nexio blocks web requests and closes cached connections. Before adding explicit bypass rules, Nexio checks Chromium’s proxy resolution for IPv4 loopback, IPv6 loopback, and an ordinary HTTPS URL in each session. The settings label SOCKS4 as using local DNS. Packet captures and cross-platform privacy checks are still pending.
 
 Nexio now blocks new HTTP requests and closes existing connections before enabling or restoring a proxy. It waits until proxy setup finishes before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
 
