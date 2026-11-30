@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('emi', {
   checkUpdate: () => inv('app:check-update'),
   downloadUpdate: target => inv('app:download-update', target),
   clearGoogleSession: () => inv('google:clear'),
+  privateTabs: open => ipcRenderer.send('private:tabs', open),
+  privateReady: () => inv('private:ready'),
   tabPreview: id => inv('tab:preview', id),
   screenshot: id => inv('tab:screenshot', id),
   ctx: (action, wcId, data) => inv('ctx', action, wcId, data),

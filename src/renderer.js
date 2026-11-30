@@ -180,6 +180,13 @@ const saveBookmarks = () => debounce('bookmarks', () => api.storeSet('bookmarks'
 const saveHistory = () => debounce('history', () => api.storeSet('history', S.history.slice(0, 5000)), 800);
 const saveDownloads = () => debounce('downloads', () => api.storeSet('downloads', S.downloads.filter(d => !d.privateSession).slice(0, 300)), 800);
 const saveSession = () => debounce('session', () => api.storeSet('session', tabs.filter(t => !t.incognito && !t.google).map(t => t.url).filter(Boolean)), 500);
+let hadPrivateTabs = false;
+function reportPrivateTabs() {
+  const open = !!S.win?.incognito || tabs.some(t => t.incognito);
+  if (open === hadPrivateTabs) return;
+  hadPrivateTabs = open;
+  api.privateTabs(open);
+}
 
 const dur = ms => ms * (S.settings ? S.settings.animSpeed : 1);
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -415,6 +422,7 @@ function createTab(url = 'emi://newtab', o = {}) {
   idx = Math.max(0, Math.min(idx, tabs.length));
   const ref = tabs[idx];
   tabs.splice(idx, 0, t);
+  reportPrivateTabs();
   $('#tabs').insertBefore(el, ref ? ref.el : null);
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('enter')));
 
@@ -432,6 +440,7 @@ function closeTab(t, { keepWindow = false, immediate = false } = {}) {
   if (!t.incognito && !t.google && t.url) S.closed.push({ url: t.url, index: tabs.indexOf(t) });
   const i = tabs.indexOf(t);
   tabs.splice(i, 1);
+  reportPrivateTabs();
   if (!tabs.length) createTab();
   else if (active === t) activate(tabs[i] || tabs[i - 1]);
   t.el.classList.add('closing');
@@ -627,7 +636,13 @@ function createView(t, url) {
     if (t === active) renderError(t);
   });
   v.addEventListener('focus', () => closePop());
-  $('#views').appendChild(v);
+  if (!t.incognito) $('#views').appendChild(v);
+  else void api.privateReady().catch(() => false).then(ready => {
+    if (t.closing || t.view !== v) return;
+    if (!ready) return toast('Restart Nexio to open a clean private session.', 'err');
+    v.classList.toggle('active', t === active && !t.internal);
+    $('#views').appendChild(v);
+  });
 }
 
 function onNav(t) {

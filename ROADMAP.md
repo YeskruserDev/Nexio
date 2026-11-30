@@ -52,7 +52,7 @@ The signed fixture covers publisher and developer proofs, identity mismatch, byt
 
 ### Finish incognito, permissions, and local-data retention
 
-Private and Google downloads now stay out of the persistent download list. Downloaded files still live wherever the user saves them, and older download entries have no privacy marker. Audit remaining URL, title, favicon, permission, clipboard, workspace, and recently closed caches. Clear the in-memory session after its final private window or tab closes, after pending downloads finish. Make guest permission checks account for the requesting frame and top-level origin. Default sensitive hardware and clipboard permissions to deny where a meaningful prompt is unavailable. Add a retention policy for cleartext history and JSON backups, with a way to clear stored copies and inspect the data a backup includes.
+Private and Google downloads stay out of the persistent download list. Downloaded files still live wherever the user saves them, and older download entries have no privacy marker. Incognito data clears once the last private tab, window, and download finish. New private pages wait for that cleanup. Verify the lifetime across Windows and Linux. Audit remaining URL, title, favicon, permission, clipboard, workspace, and recently closed caches. Default sensitive hardware and clipboard permissions to deny where a meaningful prompt is unavailable. Add a retention policy for cleartext history and JSON backups, with a way to clear stored copies and inspect the data a backup includes.
 
 **Done when** closing a private session leaves only user-requested files and the app can explain how to clear older download and history records.
 

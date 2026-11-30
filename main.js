@@ -21,6 +21,7 @@ const { createExtensions } = require('./lib/extensions');
 const { downloadStorePackage } = require('./lib/store-download');
 const { mediaPermissionNames, savedPermissionDecision, migrateMediaPermissions } = require('./lib/site-permissions');
 const { proxyEndpoint, setFixedProxy } = require('./lib/proxy-settings');
+const { privateSessionLifetime } = require('./lib/private-session');
 
 const APP_NAME = 'Nexio';
 const IS_WIN = process.platform === 'win32';
@@ -139,6 +140,12 @@ if (PERF === 'extreme') {
 /* ------------------------------------------------------------------ */
 const PART_MAIN = 'persist:emi';
 const PART_INCOG = 'emi-incognito';
+const privateLifetime = privateSessionLifetime(async () => {
+  const privateSession = session.fromPartition(PART_INCOG);
+  await privateSession.closeAllConnections();
+  await privateSession.clearData();
+  await privateSession.clearAuthCache();
+}, () => log('Could not clear the private browsing session'));
 const PART_GOOGLE = 'persist:emi-google';
 let googleClearing = false;
 let googleClearPending = false;
@@ -212,8 +219,8 @@ function finishClose() {
   }, 16);
 }
 
-/** Make absolutely sure nothing keeps running once the main window is gone. */
 function shutdown() {
+  if (privateLifetime.downloading) return;
   for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch { } }
   stopTor();
   saveStore(true);
@@ -285,8 +292,13 @@ function hardenShell(w) {
     if (m !== 'solid' && !w.isDestroyed()) try { w.setBackgroundMaterial(m); } catch { }
   }));
   w.webContents.on('did-finish-load', state); // so the maximize/restore icon is right from the start
+  const ownerId = w.webContents.id;
+  const releasePrivateTabs = () => privateLifetime.reportTabs(ownerId, false);
+  w.webContents.once('destroyed', releasePrivateTabs);
+  w.webContents.on('render-process-gone', releasePrivateTabs);
   w.webContents.on('will-attach-webview', (event, wp, params) => {
     if (!PAGE_PARTITIONS.includes(params.partition) ||
+        (params.partition === PART_INCOG && privateLifetime.blocked) ||
         (params.partition === PART_GOOGLE && googleClearing)) return event.preventDefault();
     delete wp.preload;
     if (params.partition === PART_MAIN) wp.preload = path.join(__dirname, 'lib', 'password-preload.js');
@@ -578,6 +590,7 @@ function slopReact(w, reaction) {
 }
 
 function setupSession(ses, { privateSession = false, google = false } = {}) {
+  const incognito = privateSession && !google;
   if (!google) ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'lib', 'gesture-preload.js') });
   if (!privateSession) ses.cookies.on('changed', (_event, { domain }, cause, removed) => {
     if (settings().slop !== true || removed || cause !== 'inserted' || !domain) return;
@@ -590,7 +603,7 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
   try { ses.setSpellCheckerEnabled(PERF !== 'extreme'); } catch { }
 
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (d, cb) => {
-    if (proxyBlocked || (google && googleClearing)) return cb({ cancel: true });
+    if (proxyBlocked || (google && googleClearing) || (incognito && privateLifetime.blocked)) return cb({ cancel: true });
     // HTTPS-only: quietly upgrade plain-http page loads
     if (d.resourceType === 'mainFrame' && settings().httpsOnly !== false && d.url.startsWith('http://')) {
       try {
@@ -691,6 +704,8 @@ function uniquePath(p) {
   return p;
 }
 function onDownload(item, privateSession, wc, google) {
+  const incognito = privateSession && !google;
+  if (incognito) privateLifetime.startDownload();
   const id = ++dlSeq;
   const host = wc?.hostWebContents;
   const owner = shellWins().find(w => w.webContents === wc || w.webContents === host);
@@ -718,6 +733,10 @@ function onDownload(item, privateSession, wc, google) {
     }
     report({ ...info(st), done: true });
     if (st !== 'completed' || !privateSession || !owner || owner.isDestroyed()) downloads.delete(id);
+    if (incognito) {
+      privateLifetime.finishDownload();
+      if (!alive() && !extraWins.size) shutdown();
+    }
   });
 }
 
@@ -936,6 +955,7 @@ ipcMain.on('guest-gesture:cancel', event => {
 });
 
 app.on('web-contents-created', (_e, wc) => {
+  if (wc.session === session.fromPartition(PART_INCOG)) privateLifetime.trackPage(wc);
   if (wc.getType() !== 'webview') return;
   const incog = () => wc.session === session.fromPartition(PART_INCOG);
   wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -1000,6 +1020,10 @@ const trusted = e => isShell(e.sender) && e.senderFrame === e.sender.mainFrame &
 const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!trusted(e)) throw new Error('blocked'); return fn(e, ...a); });
 const on = (ch, fn) => ipcMain.on(ch, (e, ...a) => { if (trusted(e)) fn(e, ...a); });
 const STORE_KEYS = new Set(['settings', 'bookmarks', 'history', 'downloads', 'session', 'favs', 'pinned']);
+on('private:tabs', (e, open) => {
+  if (typeof open === 'boolean') privateLifetime.reportTabs(e.sender.id, open);
+});
+handle('private:ready', () => privateLifetime.ready());
 
 handle('google:clear', async e => {
   if (googleClearPending) return { error: 'A Google session reset is already in progress.' };
@@ -1147,6 +1171,7 @@ const SUGGEST = {
   startpage: q => `https://duckduckgo.com/ac/?type=list&q=${q}`
 };
 handle('net:suggest', async (_e, q, incognito) => {
+  if (incognito && (!privateLifetime.inUse || privateLifetime.blocked)) return [];
   if (typeof q !== 'string' || !q.trim() || q.length > 200) return [];
   const mk = SUGGEST[settings().searchEngine] || SUGGEST.google;
   const ctl = new AbortController();
@@ -1218,7 +1243,7 @@ handle('net:ip', async () => {
 });
 // open the TCP/TLS connection early when the user is about to visit a site
 on('net:preconnect', (_e, url, incognito) => {
-  if (proxyBlocked || proxyEnabled) return;
+  if (proxyBlocked || proxyEnabled || (incognito && (!privateLifetime.inUse || privateLifetime.blocked))) return;
   try { if (/^https?:\/\//.test(url)) session.fromPartition(incognito ? PART_INCOG : PART_MAIN).preconnect({ url, numSockets: 1 }); } catch { }
 });
 on('net:allow-http', (_e, host) => { if (typeof host === 'string') httpAllowed.add(host); });
@@ -1460,6 +1485,7 @@ handle('site:clear', async (e, origin, incognito, google) => {
 
 // code viewer: the raw source of a page or file, fetched in the same session (so signed-in pages work)
 handle('page:source', async (_e, url, incognito) => {
+  if (incognito && (!privateLifetime.inUse || privateLifetime.blocked)) return { error: 'The private session is not ready' };
   let u; try { u = new URL(String(url)); } catch { return { error: 'That isn’t a web address' }; }
   if (!/^https?:$/.test(u.protocol)) return { error: 'Only web pages (http/https) can be shown here' };
   try {
