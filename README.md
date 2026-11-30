@@ -62,10 +62,12 @@ The scripts are in [`tests/bench`](tests/bench), so you can run them yourself. [
 
 Get the latest version from [Releases](../../releases):
 
-- **Windows:** `Nexio-Setup.exe`. It isn't code-signed yet, so SmartScreen may warn you the first time.
+- **Windows 10 and 11 (64-bit):** `Nexio-Setup.exe`. It isn't code-signed yet, so SmartScreen may warn you the first time.
 - **Linux:** `.AppImage` or `.tar.gz`. See [docs/linux.md](docs/linux.md) for desktop integration.
 
 To check a download before installing it, see [docs/verify-release.md](docs/verify-release.md).
+
+In Windows setup, choose **Only for me (no administrator required)** to install for your account or **For all users (administrator required)** for a shared installation. For a silent per-user install, run `Nexio-Setup.exe /S /currentuser`.
 
 You can import bookmarks and history from Chrome, Edge, Brave, Opera, Vivaldi and Firefox.
 

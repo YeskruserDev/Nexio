@@ -55,6 +55,7 @@
       "artifactName": "Nexio-Setup.exe",
       "oneClick": false,
       "perMachine": false,
+      "allowElevation": true,
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,

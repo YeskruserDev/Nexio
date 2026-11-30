@@ -1138,7 +1138,13 @@ handle('page:qr', async (_e, text) => {
 });
 handle('app:default', () => ({ isDefault: app.isDefaultProtocolClient('https'), platform: process.platform }));
 handle('app:make-default', () => {
-  if (IS_WIN) { app.setAsDefaultProtocolClient('http'); app.setAsDefaultProtocolClient('https'); return shell.openExternal('ms-settings:defaultapps?registeredAppUser=Nexio'); }
+  if (IS_WIN) {
+    if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) {
+      app.setAsDefaultProtocolClient('http');
+      app.setAsDefaultProtocolClient('https');
+    }
+    return shell.openExternal('ms-settings:defaultapps');
+  }
   if (IS_LINUX) {
     return new Promise(resolve => {
       const child = spawn('xdg-settings', ['set', 'default-web-browser', 'nexio.desktop'], { stdio: 'ignore' });
