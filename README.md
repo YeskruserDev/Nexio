@@ -1,103 +1,142 @@
 <p align="center">
-  <img src="build/icon.png" width="120" alt="Nexio logo">
+  <img src="build/icon.png" width="92" height="92" alt="">
 </p>
 
 <h1 align="center">Nexio</h1>
 
-<p align="center"><b>A fast, private and endlessly customizable web browser.</b><br>Made by emilio p.</p>
+<p align="center">A customizable desktop browser for Windows and Linux, with split view, built-in tracker blocking, and a theme editor.</p>
 
----
+<p align="center">
+  <a href="https://github.com/kaffeindecaf/Nexio/releases"><strong>Download Nexio</strong></a>
+  · <a href="#screenshots">Screenshots</a>
+  · <a href="#privacy-and-security">Privacy and security</a>
+  · <a href="#build-from-source">Build from source</a>
+</p>
 
-## Features
-
-**Browsing**
-- Tabs with drag-to-reorder, pinned tabs, tab sleeping, hover previews and a gliding tab indicator
-- **Screenshot editor** (`Ctrl+Shift+S`): crop, draw, arrows, text and blur, then copy or save
-- **Mouse gestures**, a per-tab **volume booster** (up to 300 %), automatic picture-in-picture and instant startup
-- **Code viewer** (`Ctrl+U`) with syntax colours, instant scrolling through huge files, search, pretty print, word wrap and clickable links
-- Open local PDFs with `Ctrl+O` and read local or inline web PDFs in Chromium's built-in viewer. When opening several local files, the background tabs render on first use.
-- **Reading list**, keyboard **link hints** (`Alt+F`) and a unit converter in the address bar ("10 km in miles")
-- **Multiple windows** — drag a tab out of the strip to give it its own window, or drop it onto another Nexio window (`Ctrl+N` for a new one)
-- **Focus sessions** (`Ctrl+Shift+F`) that block distracting sites, **tab snooze**, a screen colour picker and a duplicate-tab finder
-- **Tab groups** — named, coloured, collapsible (`Ctrl+Shift+G`), and an optional **vertical tabs** layout
-- **Tab search** (`Ctrl+Shift+A`) across open and recently closed tabs
-- **Task manager** (`Shift+Esc`) with memory and CPU per tab, plus a **Memory saver** that sleeps tabs you aren't using
-- **Site info** from the lock icon: permissions, cookies, per-site ad blocking and one-click "clear site data"
-- **Boosts** — your own CSS for any site, with presets like dark mode and bigger text
-- Media controls in the toolbar, **read aloud** (`Alt+R`), and weather on the new tab page
-- **Split view** — two pages side by side
-- **Peek** — preview a link in a floating window without leaving the page
-- **Workspaces** — save your open tabs and reopen them all in one click
-- Command palette (`Ctrl+Shift+P`), search suggestions, an address-bar calculator and a "go to copied link" chip
-- Reader mode (`F7`), translate page, share via QR code, screenshots, picture-in-picture, zen mode
-- Real full screen for videos, plus an immersive `F11` mode
-- Sidebar with web panels (ChatGPT, WhatsApp, Discord…) and quick notes
-- Bookmarks with folders, history, a smooth downloads manager, and per-site zoom memory
-
-**Privacy & security**
-- Ad and tracker blocking is on by default. It uses uBlock Origin's public filter lists with the Ghostery matching engine.
-- Open Google services from the profile button to use a separate browser session without Chrome extensions or Nexio password capture. Google handles sign-in. The session stays on this device and has its own cookies.
-- Route browser traffic through Tor (bundled on Windows) or a custom browser proxy. See [Tor Project guidance](https://support.torproject.org/tor-browser/security/using-tor-with-other-browsers/) for anonymity.
-- Encrypted password manager with autofill, a strong-password generator, an optional PIN lock and CSV import
-- HTTPS-only mode, sandboxed pages, quiet permission defaults, and automatic daily backups of your data
-- Incognito tabs with their own "ghost" theme
-
-**Make it yours**
-- 17 themes, each with its own animated new tab: Xeno Dark, Midnight City, Purple Haze, Ember, Code Rain, Deep Sea, Desert Dusk, Sakura, Graphite, Daylight, Paper, Phantom, Vice Sunset, Lagoon, Plaza, Deep Wave and Pocket 8-bit
-- A guided setup wizard with a live theme preview
-- **Theme Studio** — code your own theme in CSS
-- Live animated wallpapers, custom backgrounds, any font, a custom cursor and adjustable shortcut tiles
-- Performance modes: Silky smooth, Balanced or Extreme performance
-- Built-in plugins (site skins, cookie-popup hider, video speed controller, force dark mode…) and experimental Chrome extension support
-- Import bookmarks and history from Chrome, Edge, Brave, Opera, Opera GX, Vivaldi and Firefox
+<p align="center">
+  <img src="docs/screenshots/new-tab.webp" alt="Nexio’s Vice Sunset new-tab theme with a retro sunset, search field, and shortcut tiles">
+  <br>
+  <em>The new tab page with the Vice Sunset theme.</em>
+</p>
 
 ## Download
 
-Get the latest installer from the [Releases](../../releases) page:
+Choose a package from [GitHub Releases](https://github.com/kaffeindecaf/Nexio/releases).
 
-- **Windows:** `Nexio-Setup.exe`
-- **Linux:** `Nexio-x.y.z.AppImage` or `.tar.gz`
+| Platform | Package |
+| --- | --- |
+| Windows 10 or 11, x64 | `Nexio-Setup.exe` |
+| Linux, x64 | `Nexio-<version>.AppImage` or `Nexio-<version>.tar.gz` |
 
-The Windows installer is unsigned. Windows SmartScreen may warn on first launch.
+On Windows, choose **Only for me** for a per-user installation or **For all users** for a shared installation that requires administrator access. For an unattended per-user install, run `Nexio-Setup.exe /S /currentuser`.
 
-## Build it yourself
+## Screenshots
 
-You need [Node.js](https://nodejs.org) 22.12 or newer.
+### Split view
 
-```bash
-npm install
-npm start          # run Nexio from source
-npm run dist       # build the Windows installer   -> dist/Nexio-Setup.exe
-npm run dist:linux # build Linux AppImage + tar.gz  (run this on Linux)
+Read two pages side by side and drag the divider to resize them. Use **Workspaces** to save and reopen related tabs. Groups, vertical tabs, and tab search help you move between larger sets of pages.
+
+![Nexio showing a sample trail journal and route guide side by side, with a draggable divider](docs/screenshots/split-view.webp)
+
+### Theme Studio
+
+Start with a built-in theme or write your own CSS, preview it live, and save it as a theme. You can also customize the new-tab background, fonts, cursor, and shortcut tiles.
+
+![Theme Studio in Nexio Settings, with a CSS editor and buttons for live preview and saving a theme](docs/screenshots/theme-studio.webp)
+
+### Browser proxy
+
+Open **Settings → Browser proxy** to configure Tor or a custom proxy. The Tor panel shows which route it’s trying, why it switched, and its connection progress.
+
+![Nexio’s Browser proxy settings showing Tor, custom proxy, and automatic Snowflake fallback controls](docs/screenshots/browser-proxy.webp)
+
+## Everyday tools
+
+| Task | Tool |
+| --- | --- |
+| Work across many tabs | Pin, group, search, or sleep tabs. Drag a tab into another Nexio window. |
+| Read and review | Open local and web PDFs, switch to reader mode, or keep a reading list. |
+| Capture and inspect | Use the screenshot editor, source viewer, or responsive viewport with phone, tablet, desktop, and custom sizes. |
+| Stay focused | Start a focus session, snooze tabs, or use the task manager to inspect memory and CPU. |
+| Organize bookmarks and tabs | Open the bookmark library with `Ctrl+Shift+O`. Nest folders, search across the library, move bookmarks in bulk, and save open tabs or workspaces. Reopen a folder as one tab group or give each subfolder its own group. |
+| Connect related sites | Open the local [site graph](docs/site-graph.md) with `Ctrl+Alt+G`. Explore learned connections and bookmark folders, tune the graph’s filters and layout, or build your own graph tabs. |
+| Move an existing setup | Import bookmarks and their folder paths from supported Chromium browsers, Firefox, or a bookmarks HTML file. |
+
+| Shortcut | Action |
+| --- | --- |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> | Open the command palette |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd> | Search open and recently closed tabs |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Capture, annotate, or blur a screenshot |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> | Toggle the responsive viewport |
+| <kbd>F7</kbd> | Toggle reader mode |
+
+## Privacy and security
+
+- **Browsing defaults.** Ad and tracker blocking is enabled by default. Nexio uses the Ghostery matching engine with public filter lists, upgrades page and frame navigations with HTTPS-only mode, and trims outgoing cross-origin referrers.
+- **Site controls.** Use the address bar’s site info to review permissions and clear site data. Cross-site cookie access requests are blocked by default.
+- **Passwords.** Regular tabs can use an encrypted password vault with autofill, a password generator, and an optional PIN.
+
+### Where site data lives
+
+Regular tabs, incognito tabs, and Google services opened from the profile menu use separate Chromium sessions. Google handles sign-in in its own persistent session. That session runs without Chrome extensions or Nexio password capture.
+
+```mermaid
+flowchart LR
+    Window["Nexio window"]
+    Window --> Regular["Regular tabs"]
+    Window --> Private["Incognito tabs"]
+    Window --> Google["Google from the profile menu"]
+    Regular --> MainStore["Persistent browsing storage"]
+    Private --> MemoryStore["In-memory browsing storage"]
+    Google --> GoogleStore["Separate persistent Google storage"]
 ```
 
-> **Windows tip:** if the build fails with a "could not open file" error, the folder path is too long for the installer tool. Move the project somewhere short, like `C:\Nexio`.
+### How Tor fallback works
 
-Pushing a tag such as `v2.8.0` makes the GitHub Actions workflow in `.github/workflows/release.yml` build Windows and Linux and attach the installers to a GitHub Release automatically.
+Automatic mode tries direct Tor for up to 30 seconds, then tries the Snowflake bridge for up to 90 seconds. **Snowflake bridge only** starts with the bridge. Nexio blocks browser web requests during connection attempts and after a failed connection. Other apps keep their own network settings. See the [Tor Project’s guidance on using Tor with other browsers](https://support.torproject.org/tor-browser/security/using-tor-with-other-browsers/).
 
-## Project layout
+```mermaid
+flowchart TD
+    Enable["Enable Tor in Browser proxy"] --> Mode{"Tor connection mode"}
+    Mode -->|"Automatic"| Direct["Try direct Tor"]
+    Mode -->|"Snowflake bridge only"| Bridge["Try Snowflake through Lyrebird"]
+    Direct -->|"Connected"| Ready["Route browser web requests through Tor"]
+    Direct -->|"Failed or timed out"| Bridge
+    Bridge -->|"Connected"| Ready
+    Bridge -->|"Failed or unavailable"| Blocked["Browser web requests stay blocked"]
+```
 
-| Path | What it is |
+Windows bundles Tor and Lyrebird. On Linux, install Tor and add Lyrebird to use Snowflake. [Tor setup and bundle notes](tor/README.txt)
+
+## Build from source
+
+The release workflow uses Node.js 24. From the repository root, install dependencies and start Nexio.
+
+```bash
+npm ci
+npm start
+```
+
+| Command | Output |
 | --- | --- |
-| `main.js` | Main process: windows, sessions, ad blocking, VPN/Tor, downloads, permissions, password vault, IPC |
-| `preload.js` | The safe bridge between the browser UI and the main process |
-| `lib/` | Ad-block engine, plugins, Chrome-extension loader, password vault, reader mode |
-| `src/` | The browser UI: `index.html`, `styles.css`, `renderer.js`, feature modules `nexio*.js` and `fx.js` (animations) |
-| `build/` | App icon, installer artwork and installer script, plus the generators that draw them |
-| `tests/` | Automated UI tours (`tests/run-tour.ps1`) that drive Nexio with a throwaway profile and screenshot every step |
-| `tor/` | The bundled Tor client for the free VPN mode on Windows (see `tor/README.txt`) |
+| `npm run dist` | Windows installer at `dist/Nexio-Setup.exe` |
+| `npm run dist:portable` | Portable Windows executable at `dist/Nexio.exe` |
+| `npm run dist:linux` | Linux AppImage and tarball. Run on Linux. |
 
-## Contributing
+If the Windows installer build reports that it cannot open a file, try a shorter checkout path such as `C:\Nexio`.
 
-Ideas, bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
-See the [roadmap](ROADMAP.md) for security, performance, Linux support, and feature work.
+| Path | Contents |
+| --- | --- |
+| `main.js` and `preload.js` | Window and session policies, proxy setup, and the browser UI’s IPC bridge |
+| `src/` | Browser chrome, settings, themes, and tab tools |
+| `lib/` | Password vault, tracking protection, plugins, and extension loader |
+| `tests/` | Unit tests and Windows browser tours |
+| `build/` and `tor/` | Installer assets and bundled Windows Tor components |
 
-## Credits
+## Contribute
 
-- Built with [Electron](https://www.electronjs.org) (Chromium)
-- Ad blocking by the [Ghostery adblocker](https://github.com/ghostery/adblocker) engine with [uBlock Origin filters](https://github.com/uBlockOrigin/uAssets), EasyList, EasyPrivacy, and Peter Lowe's list
-- Tor routing powered by the [Tor Project](https://www.torproject.org)
+Start with the [contribution guide](CONTRIBUTING.md) and check the [roadmap](ROADMAP.md) for security, performance, and Linux work. The [release workflow](.github/workflows/release.yml) defines the Windows and Linux builds and their signing checks.
 
-## License
+Nexio was made by emilio p. It uses [Electron](https://www.electronjs.org/), [Ghostery’s ad-blocking engine](https://github.com/ghostery/adblocker), [uBlock Origin filter lists](https://github.com/uBlockOrigin/uAssets), and software from the [Tor Project](https://www.torproject.org/).
 
-MIT — see [LICENSE](LICENSE). Made by emilio p.
+[MIT License](LICENSE)

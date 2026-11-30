@@ -290,6 +290,7 @@ renderSettings = function (el) {
 /* ------------------------------------------------------------ reading list */
 function nxRL() { return S.settings.readingList || (S.settings.readingList = []); }
 function nxRLToggle(t = active) {
+  if (t?.google || t?.incognito) return toast('Reading list is unavailable in this session');
   if (!t || t.internal || !/^https?:/.test(t.url)) return toast('Open a web page first');
   const l = nxRL(), i = l.findIndex(x => x.url === t.url);
   if (i >= 0) { l.splice(i, 1); toast('Removed from your reading list'); }
@@ -298,7 +299,7 @@ function nxRLToggle(t = active) {
 }
 function nxRLButton() {
   const b = $('#btn-rl'); if (!b) return;
-  const t = active, web = !!(t && !t.internal && /^https?:/.test(t.url));
+  const t = active, web = !!(t && !t.internal && !t.google && !t.incognito && /^https?:/.test(t.url));
   b.style.display = web ? '' : 'none';
   b.classList.toggle('on', web && nxRL().some(x => x.url === t.url));
 }

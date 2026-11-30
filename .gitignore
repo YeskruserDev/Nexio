@@ -9,3 +9,6 @@ Thumbs.db
 test-profile-*/
 pkg-profile-*/
 tests/out/
+
+# Local security audit findings
+/securityreport.md

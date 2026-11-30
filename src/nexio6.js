@@ -210,9 +210,8 @@ api.on('store-sync', d => {
     applySettings();
     if (typeof nxApplyVTabs === 'function') nxApplyVTabs();
     if (active && active.internal && (theme !== S.settings.theme || active.internal !== 'settings')) renderInternal(active.internal);
-  } else if (key === 'bookmarks' && Array.isArray(value)) { S.bookmarks = value; renderBookmarksBar(); updateNav(); }
+  } else if (key === 'bookmarks') { loadBookmarkLibrary(value); renderBookmarksBar(); updateNav(); refreshBookmarkLibrary(); }
   else if (key === 'history' && Array.isArray(value)) S.history = value;
-  else if (key === 'downloads' && Array.isArray(value)) S.downloads = value;
 });
 const nxTabMenu6 = tabMenu;
 tabMenu = function (t, e) {
@@ -223,7 +222,7 @@ tabMenu = function (t, e) {
   const dup = [...$$('.mi', m)].find(b => /Duplicate/.test(b.textContent));
   const add = [];
   if (tabs.length > 1) add.push(mk('tearoff', 'Move to new window', () => nxMoveTabToWindow(t, null)));
-  if (!t.internal && /^https?:/.test(t.url || '') && !t.pinned) add.push(mk('snooze', 'Snooze tab…', () => setTimeout(() => nxSnoozeMenu(t, e), 40)));
+  if (!t.internal && !t.google && !t.incognito && /^https?:/.test(t.url || '') && !t.pinned) add.push(mk('snooze', 'Snooze tab…', () => setTimeout(() => nxSnoozeMenu(t, e), 40)));
   api.winList().then(list => {
     if (!m.isConnected) return;
     list.slice(0, 4).forEach((w, i) => { const b = mk('window', `Move to window ${i + 2}`, () => nxMoveTabToWindow(t, null, w.id)); (add[0] || dup || $('.mi', m)).after(b); });
@@ -239,6 +238,7 @@ function nxSnoozeMenu(t, e) {
   showMenu(null, opts.map(([label, until]) => ({ icon: 'snooze', label, run: () => nxSnooze(t, until, label) })), { at: { x: e.clientX, y: e.clientY } });
 }
 function nxSnooze(t, until, label) {
+  if (t.google || t.incognito) return;
   const s = S.settings;
   s.snoozed = [...(s.snoozed || []), { url: t.url, title: t.title, until }];
   saveSettings();
@@ -338,7 +338,7 @@ createTab = function (url, o = {}) {
   const t = nxCreateTab6(url, o);
   // opening a page you already have open? offer to jump to it instead
   if (o.dupCheck !== false && typeof url === 'string' && /^https?:/.test(url) && !o.background) {
-    const twin = tabs.find(x => x !== t && !x.closing && x.url === url && x.incognito === t.incognito);
+    const twin = tabs.find(x => x !== t && !x.closing && x.url === url && x.incognito === t.incognito && x.google === t.google);
     if (twin) nxToast('This page is already open in another tab', '', [{ label: 'Switch to it', run: () => { closeTab(t); activate(twin); } }], 5000);
   }
   return t;

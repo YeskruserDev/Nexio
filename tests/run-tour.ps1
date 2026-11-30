@@ -16,3 +16,5 @@ Remove-Item Env:EMI_PROFILE, Env:EMI_DEBUG, Env:EMI_SHOTS, Env:EMI_SIZE, Env:EMI
 "shots: " + (Get-ChildItem "$out\*.png").Count
 Get-Content "$out\log.txt" | Select-String -Pattern "error|Error|Uncaught|step error|TOUR-END|warn" | Select-Object -First 40
 Get-Content "$out\err.txt" | Select-String -Pattern "Error|error" | Select-Object -First 10
+if (!$p.HasExited) { throw "Nexio tour timed out" }
+exit $p.ExitCode

@@ -4,15 +4,21 @@ Nexio’s priorities are timely security updates, clear privacy boundaries, and 
 
 ## Critical
 
+### Triage the local security audit before the next release
+
+Use the gitignored `securityreport.md` as the remediation checklist. Work through high-priority findings first. Replace console-based gesture commands, enforce per-window ownership of tab and download operations, and verify extension packages before activation. Review the proxy and profile-boundary findings alongside that work.
+
+**Done when** each high-priority item has an owner, a fix or an explicit release decision, and a recorded verification result. Keep detailed findings in `securityreport.md` and track implementation progress here.
+
 ### Ship signed browser-engine updates
 
-The release has no in-app updater, and the Windows installer is unsigned. A developer who skips a release can leave everyone on an older Chromium build. Track stable Electron and Chromium security releases, have dependency automation open a patch PR, and run clean-profile and upgraded-profile smoke tests before publishing. Sign Windows packages and update manifests, publish verifiable Linux checksums, and use a signed update channel wherever the package format supports it. Document manual verification and updates for other Linux packages. Give only the GitHub release job write access, pin CI actions to reviewed commits, and protect release tags and signing credentials.
+The release workflow now defines Windows installer signature checks, signed release checksums, pinned actions, and a write token scoped to publishing. Verify those controls on a tagged build and document the trusted signing key and manual verification steps. Extend the existing dependency automation with Chromium patch triage and clean-profile and upgraded-profile smoke tests. Protect release tags and signing environments, and add a signed update channel wherever the package format supports it.
 
 **Done when** a patched release can reach installed users through a verified update path and the release pipeline rejects tampered artifacts. A known exploited browser-engine issue should have a same-day triage owner.
 
-### Remove passwords from console messages
+### Verify and harden password save and autofill
 
-Google session tabs and Google sign-in pages skip Nexio’s password integration. On other supported sites, the legacy “save password” feature still sends a submitted password through the guest console. Move credential events to narrow, authenticated IPC from a hardened sandboxed preload. Validate the primary frame, document, exact HTTPS origin, and user interaction in the main process. Bind each fill or save request to that document until it completes. Keep passwords out of DevTools output, crash diagnostics, IPC traces, and logs. Preserve the vault's OS-backed encryption, enforce the PIN consistently across every operation, and offer a clear explanation when a Linux keyring is unavailable. Add a migration that preserves saved entries and exercises encrypted backups.
+The current password flow uses a sandboxed preload and exact HTTPS origin checks. Move account selection into trusted browser UI and bind fill and save requests to the originating document and user interaction. Keep passwords out of DevTools output, crash diagnostics, IPC traces, and logs. Preserve OS-backed encryption and cover locked vaults, encrypted recovery, and unavailable Linux keyrings in regression tests.
 
 **Done when** test credentials do not appear in DevTools or application logs and the tests cover locked, incognito, Google, cross-origin navigation, and Linux keyring cases.
 
@@ -22,11 +28,23 @@ Nexio now blocks HTTP requests while restoring a configured proxy and waits befo
 
 **Done when** documented proxy policies match the observed traffic on Windows and Linux, and the settings UI gives an accurate account of blocked, bypassed, and proxied traffic.
 
+**Tor bridge fallback implemented · 2026-11-30.** Automatic mode tries direct Tor for up to 30 seconds and falls back to Snowflake through Lyrebird for up to 90 seconds. The Browser proxy panel offers a bridge-only mode and displays the route, fallback reason, bootstrap progress, and final result. Windows smoke tests covered direct Tor, automatic fallback during restored startup, bridge-only mode, and failures. Windows includes Lyrebird from the signed Tor Expert Bundle. Linux uses installed Tor and Lyrebird. Keep the Tor and Lyrebird binaries and bridge lines on the same review schedule. Before release, run the Linux smoke tests and the proxy traffic checks in NX-05.
+
 ## High
+
+### Add pass-or-fail security regression checks
+
+Use the verification criteria in `securityreport.md` to extend the existing security tour and add checks for window ownership, navigation-bound permissions, private-session cleanup, bounded source reads, and release-only packaging. Make assertion failures fail CI on Windows and Linux.
+
+**Done when** CI reports a failure for a broken security assertion and release artifacts pass the packaged-build checks.
+
+### Carry over lightweight LibreWolf protections
+
+Nexio trims cross-origin referrers, upgrades embedded HTTP navigations, limits HTTP exceptions to one tab and origin for five minutes, and avoids speculative connections from the address bar and browser chrome. Cross-site cookie access requests default to blocked. Verify the remaining permissions and navigation findings against synthetic fixtures before release. Review Firefox-specific tracking defenses separately for Chromium support. [LibreWolf features](https://librewolf.net/docs/features/) · [LibreWolf settings](https://librewolf.net/docs/settings/)
 
 ### Verify Google sessions and tighten the browser trust boundary
 
-The profile menu now opens Google sites in a dedicated Chromium session. Legacy profile metadata is scrubbed from Nexio’s local store and backups. Verify Google sign-in, account switching, MFA, passkeys, sign-out, and persistence with a dedicated test account on Windows and Linux. Add a local “Clear Google session” action that closes its tabs and clears only this partition after user confirmation. Audit same-window links, popups, sidebar panels, session export, recent items, and permission prompts for accidental transfers into regular tabs. Restrict all main-process operations that accept a guest ID to the requesting window’s own guest and check input types and payload sizes.
+The profile menu opens fixed Google destinations in a dedicated Chromium session. Confirmed local clearing closes this session and removes its site data. Legacy profile metadata is scrubbed from Nexio’s local store and backups. Windows synthetic fixtures verified clearing and isolation from regular tabs. Verify Google sign-in, account switching, MFA, passkeys, sign-out, and persistence with a dedicated test account on Windows and Linux. Finish the audit of popups, sidebar panels, session export, recent items, and permission prompts. Restrict all main-process operations that accept a guest ID to the requesting window’s own guest and check input types and payload sizes.
 
 **Done when** Google’s signed-in session remains behind its own storage boundary from sign-in to deletion, and regressions are covered with synthetic accounts or local fixtures.
 
@@ -38,7 +56,7 @@ The experimental Chrome Store loader downloads and unpacks packages without inde
 
 ### Finish incognito, permissions, and local-data retention
 
-Private and Google downloads now stay out of the persistent download list. Downloaded files still live wherever the user saves them, and older download entries have no privacy marker. Audit remaining URL, title, favicon, permission, clipboard, workspace, and recently closed caches. Clear the in-memory session after its final private window or tab closes, after pending downloads finish. Make guest permission checks account for the requesting frame and top-level origin. Default sensitive hardware and clipboard permissions to deny where a meaningful prompt is unavailable. Add a retention policy for cleartext history and JSON backups, with a way to clear stored copies and inspect the data a backup includes.
+Private and Google downloads now stay out of the persistent download list. Downloaded files still live wherever the user saves them, and older download entries have no privacy marker. Audit remaining URL, title, favicon, permission, clipboard, workspace, and recently closed caches. Clear the in-memory session after its final private window or tab closes, after pending downloads finish. Make guest permission checks account for the requesting frame and top-level origin. Default sensitive hardware and clipboard permissions to deny where a meaningful prompt is unavailable. Profile snapshots now use OS-backed authenticated encryption, and Settings offers a targeted purge. Verify Linux recovery and set an age policy for profile snapshots and cleartext active history.
 
 **Done when** closing a private session leaves only user-requested files and the app can explain how to clear older download and history records.
 
@@ -52,7 +70,11 @@ Test the AppImage and tarball on representative Ubuntu, Fedora, and Debian versi
 
 ### Set budgets for startup, memory, and PDF rendering
 
-Measure cold and warm startup, time to interactive, tab switching, 30-tab memory use, and PDF first-page and scrolling performance. Use stable fixtures for scanned, large, encrypted, and malformed PDFs as well as authenticated HTTP range delivery. Compare Windows and Linux on a modest machine. Keep the native viewer sandboxed and measure CPU/GPU behavior before changing its defaults. Use results to decide when to sleep PDF tabs, how many previews to capture, and which theme animations should pause. Replace synchronous reads or image encodes on hot main-process paths with bounded async work and remove the renderer process limit if it harms isolation or latency.
+Restored background web pages and local files now wait for selection regardless of startup duration. Find the restore toggle, idle timeout, and awake-tab target in Settings → Performance. Background tab sleeping protects both split-view panes and tabs playing media. Hover previews release their image when dismissed and limit concurrent captures to one per window.
+
+Run `node tests/tab-performance.js` to compare restore modes with 30 tabs split between local HTML files and pages served over loopback. A Windows development run on 2026-11-30 loaded 1 guest with deferred restore enabled and 30 with it disabled. The sum of Electron process working sets was 744 MiB and 3,408 MiB, respectively, sampled 1.5 seconds after the awake pages finished loading. Use repeated runs on representative machines before setting release budgets.
+
+Measure cold and warm startup, tab switching, steady-state memory after sleeping and reopening tabs, and PDF first-page and scrolling performance on modest Windows and Linux machines. Include scanned, large, encrypted, and malformed PDFs and authenticated HTTP range delivery. Keep the native viewer sandboxed and measure CPU and GPU load before changing its defaults. Compare Off, Light, and Heavy acrylic during normal browsing and window resizing. Profile cached ad-block rule loading and image encoding on the main thread. Measure the renderer process limit’s effect on isolation, latency, and memory before making a change.
 
 **Done when** CI records reproducible results and significant regressions block releases or require a documented exception.
 

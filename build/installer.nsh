@@ -18,6 +18,13 @@
 !macroend
 
 !ifndef BUILD_UNINSTALLER
+; Native visual styles pick their own caption color. Use the classic control
+; renderer for radio buttons and checkboxes on Nexio's dark panels.
+!macro nxDarkChoice CONTROL
+  System::Call 'uxtheme::SetWindowTheme(p ${CONTROL}, w "", w "")'
+  SetCtlColors ${CONTROL} FFFFFF 0B0B0C
+!macroend
+
 ; ---- dark window chrome: dark title bar + dark buttons (Windows 10/11)
 !macro nxDarkButton ID
   GetDlgItem $1 $HWNDPARENT ${ID}
@@ -79,25 +86,33 @@ Function nxDarkInstFiles
   SetCtlColors $1 A8A8B2 0B0B0C
 FunctionEnd
 
-; ---- finish page: make the "Launch Nexio" checkbox readable on black
-Function nxDarkFinish
-  Call nxGuiInit
-  FindWindow $0 "#32770" "" $HWNDPARENT
-  GetDlgItem $1 $0 1203
-  System::Call 'uxtheme::SetWindowTheme(p r1, w " ", w " ")'
-  SetCtlColors $1 F2F2F5 0B0B0C
-FunctionEnd
-
 !endif
 
 !macro customWelcomePage
   !insertmacro nxDarkColors
   !define MUI_WELCOMEPAGE_TITLE "Welcome to Nexio"
   !define MUI_WELCOMEPAGE_TITLE_3LINES
-  !define MUI_WELCOMEPAGE_TEXT "Nexio is a fast, private and endlessly customizable web browser.$\r$\n$\r$\n  •  Built-in ad blocker and YouTube ad skipper$\r$\n  •  Free VPN through the Tor network$\r$\n  •  Encrypted password manager$\r$\n  •  Split view, live wallpapers and Theme Studio$\r$\n$\r$\nMade by emilio p.$\r$\n$\r$\nClick Next to install."
+  !define MUI_WELCOMEPAGE_TEXT "Nexio is a fast, private and endlessly customizable web browser.$\r$\n$\r$\n  •  Built-in ad blocker and YouTube ad skipper$\r$\n  •  Tor browser proxy with Snowflake fallback$\r$\n  •  Encrypted password manager$\r$\n  •  Split view, live wallpapers and Theme Studio$\r$\n$\r$\nMade by emilio p.$\r$\n$\r$\nClick Next to choose who can use Nexio."
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW nxWelcomeShow
   !insertmacro MUI_PAGE_WELCOME
-  ; the next page electron-builder adds is the progress page
+  !ifndef INSTALL_MODE_PER_ALL_USERS
+    !define MUI_PAGE_CUSTOMFUNCTION_SHOW nxInstallModeShow
+  !endif
+!macroend
+
+!macro customPageAfterChangeDir
+  !ifndef INSTALL_MODE_PER_ALL_USERS
+    Function nxInstallModeShow
+      Call nxGuiInit
+      SetCtlColors $MultiUser.InstallModePage FFFFFF 0B0B0C
+      SetCtlColors $MultiUser.InstallModePage.Text FFFFFF 0B0B0C
+      SetCtlColors $RadioButtonLabel1 FFFFFF 0B0B0C
+      !insertmacro nxDarkChoice $MultiUser.InstallModePage.CurrentUser
+      !insertmacro nxDarkChoice $MultiUser.InstallModePage.AllUsers
+      SendMessage $MultiUser.InstallModePage.CurrentUser ${WM_SETTEXT} 0 "STR:Only for me (no administrator required)"
+      SendMessage $MultiUser.InstallModePage.AllUsers ${WM_SETTEXT} 0 "STR:For all users (administrator required)"
+    FunctionEnd
+  !endif
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW nxDarkInstFiles
 !macroend
 
@@ -119,36 +134,41 @@ FunctionEnd
   !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW nxDarkFinish
   !insertmacro MUI_PAGE_FINISH
+
+  Function nxDarkFinish
+    Call nxGuiInit
+    !insertmacro nxDarkChoice $mui.FinishPage.Run
+  FunctionEnd
 !macroend
 
 ; register Nexio as a browser so it shows up in Windows "Default apps"
 !macro customInstall
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio" "" "Nexio"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\DefaultIcon" "" "$INSTDIR\Nexio.exe,0"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\shell\open\command" "" '"$INSTDIR\Nexio.exe"'
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities" "ApplicationName" "Nexio"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities" "ApplicationIcon" "$INSTDIR\Nexio.exe,0"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities" "ApplicationDescription" "Nexio — a fast, private, customizable web browser"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities\StartMenu" "StartMenuInternet" "Nexio"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities\URLAssociations" "http" "NexioURL"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities\URLAssociations" "https" "NexioURL"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities\FileAssociations" ".htm" "NexioHTML"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities\FileAssociations" ".html" "NexioHTML"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities\FileAssociations" ".pdf" "NexioHTML"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Nexio\Capabilities\FileAssociations" ".svg" "NexioHTML"
-  WriteRegStr HKCU "Software\RegisteredApplications" "Nexio" "Software\Clients\StartMenuInternet\Nexio\Capabilities"
-  WriteRegStr HKCU "Software\Classes\NexioURL" "" "Nexio URL"
-  WriteRegStr HKCU "Software\Classes\NexioURL" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\NexioURL\DefaultIcon" "" "$INSTDIR\Nexio.exe,0"
-  WriteRegStr HKCU "Software\Classes\NexioURL\shell\open\command" "" '"$INSTDIR\Nexio.exe" "%1"'
-  WriteRegStr HKCU "Software\Classes\NexioHTML" "" "Nexio Document"
-  WriteRegStr HKCU "Software\Classes\NexioHTML\DefaultIcon" "" "$INSTDIR\Nexio.exe,0"
-  WriteRegStr HKCU "Software\Classes\NexioHTML\shell\open\command" "" '"$INSTDIR\Nexio.exe" "%1"'
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio" "" "Nexio"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\DefaultIcon" "" "$INSTDIR\Nexio.exe,0"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\shell\open\command" "" '"$INSTDIR\Nexio.exe"'
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities" "ApplicationName" "Nexio"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities" "ApplicationIcon" "$INSTDIR\Nexio.exe,0"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities" "ApplicationDescription" "Nexio — a fast, private, customizable web browser"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities\StartMenu" "StartMenuInternet" "Nexio"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities\URLAssociations" "http" "NexioURL"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities\URLAssociations" "https" "NexioURL"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities\FileAssociations" ".htm" "NexioHTML"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities\FileAssociations" ".html" "NexioHTML"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities\FileAssociations" ".pdf" "NexioHTML"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Nexio\Capabilities\FileAssociations" ".svg" "NexioHTML"
+  WriteRegStr SHCTX "Software\RegisteredApplications" "Nexio" "Software\Clients\StartMenuInternet\Nexio\Capabilities"
+  WriteRegStr SHCTX "Software\Classes\NexioURL" "" "Nexio URL"
+  WriteRegStr SHCTX "Software\Classes\NexioURL" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\NexioURL\DefaultIcon" "" "$INSTDIR\Nexio.exe,0"
+  WriteRegStr SHCTX "Software\Classes\NexioURL\shell\open\command" "" '"$INSTDIR\Nexio.exe" "%1"'
+  WriteRegStr SHCTX "Software\Classes\NexioHTML" "" "Nexio Document"
+  WriteRegStr SHCTX "Software\Classes\NexioHTML\DefaultIcon" "" "$INSTDIR\Nexio.exe,0"
+  WriteRegStr SHCTX "Software\Classes\NexioHTML\shell\open\command" "" '"$INSTDIR\Nexio.exe" "%1"'
 !macroend
 
 !macro customUnInstall
-  DeleteRegKey HKCU "Software\Clients\StartMenuInternet\Nexio"
-  DeleteRegValue HKCU "Software\RegisteredApplications" "Nexio"
-  DeleteRegKey HKCU "Software\Classes\NexioURL"
-  DeleteRegKey HKCU "Software\Classes\NexioHTML"
+  DeleteRegKey SHCTX "Software\Clients\StartMenuInternet\Nexio"
+  DeleteRegValue SHCTX "Software\RegisteredApplications" "Nexio"
+  DeleteRegKey SHCTX "Software\Classes\NexioURL"
+  DeleteRegKey SHCTX "Software\Classes\NexioHTML"
 !macroend

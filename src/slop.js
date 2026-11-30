@@ -14,6 +14,28 @@ const SLOP_FACTS = [
   ['Furality’s convention portal spins up VRChat world instances as needed, so attendees can join copies of the same event space.', 'https://furality.org/online-xperience'],
   ['In Nexio, Ctrl+U opens the original page source. Open DevTools to inspect the DOM after scripts have changed it.', null]
 ];
+const SLOP_CONS = [
+  ['Midwest FurFest', 'Rosemont, Illinois', '2026-12-03', '2026-12-06', 'https://www.furfest.org/'],
+  ['Anthro Northwest', 'Seattle, Washington', '2027-01-07', '2027-01-10', 'https://anthronw.com/anw9/about/index.html'],
+  ['Further Confusion', 'San Jose, California', '2027-01-14', '2027-01-18', 'https://furtherconfusion.org/'],
+  ['Furality Flower Festival', 'VRChat', '2027-01-22', '2027-01-24', 'https://furality.org/'],
+  ['FurSquared', 'Milwaukee, Wisconsin', '2027-02-04', '2027-02-07', 'https://fursquared.com/'],
+  ['Scotiacon', 'Glasgow, Scotland', '2027-02-05', '2027-02-08', 'https://www.scotiacon.org.uk/?page_id=286'],
+  ['Anthrocon', 'Pittsburgh, Pennsylvania', '2027-07-01', '2027-07-04', 'https://www.anthrocon.org/'],
+  ['Eurofurence', 'Hamburg, Germany', '2027-08-18', '2027-08-22', 'https://www.eurofurence.org/EF31/']
+];
+const SLOP_CHAT_HOSTS = [
+  'chatgpt.com', 'chat.openai.com', 'claude.ai', 'chat.deepseek.com', 'gemini.google.com',
+  'copilot.microsoft.com', 'www.perplexity.ai', 'perplexity.ai', 'grok.com', 'poe.com', 'chat.mistral.ai',
+  'chat.qwen.ai'
+];
+const SLOP_CHAT_LINES = [
+  'oh vibecoding again. :(',
+  'you could just search the facts up yourself bruh',
+  'googling one thing won’t hurt. probably.',
+  'we have docs at home',
+  'read the error before you paste it in. just once.'
+];
 const SLOP_MOODS = [
   ['guard', /\b(password|privacy|security|encryption|phishing)\b/i, 'shield', 'Protective'],
   ['happy', /\b(cat|cats|furry|furries|fursuit|art|game|games|meme|music)\b/i, 'sparkle', 'Happy'],
@@ -23,6 +45,9 @@ const SLOP_MOODS = [
 let slopRest, slopMoodTimer, slopFactTimer, slopAudio;
 let slopTreats = 0;
 let slopFact = Math.floor(Math.random() * SLOP_FACTS.length);
+let slopCon = 0;
+let slopChatLine = 0;
+let slopLastChat = 0;
 
 function nxUnlockSlopSound() {
   if (!S.settings?.slop || !S.settings.slopSound) return;
@@ -63,15 +88,41 @@ function nxSlopOpenCard(pet) {
   if (!card.hidden) nxSlopFeedButton();
 }
 
-function nxSlopTellFact() {
+function nxSlopSay(text, source) {
   const pet = $('#slop');
   if (!pet) return;
   if ($('.slop-card', pet).hidden) nxSlopOpenCard(pet);
-  const [text, source] = SLOP_FACTS[slopFact++ % SLOP_FACTS.length];
   $('.slop-fact', pet).textContent = text;
   const link = $('.slop-fact-link', pet);
   link.hidden = !source;
   link.onclick = source ? () => createTab(source, { afterActive: true }) : null;
+}
+
+function nxSlopTellFact() {
+  nxSlopSay(...SLOP_FACTS[slopFact++ % SLOP_FACTS.length]);
+}
+
+function nxSlopUpcomingCons(now = new Date()) {
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return SLOP_CONS.filter(([, , , end]) => Date.parse(end) >= today);
+}
+
+function nxSlopTellCon() {
+  const upcoming = nxSlopUpcomingCons();
+  if (!upcoming.length) return nxSlopSay('that’s it for the conventions on my list.');
+  const [name, place, start, end, source] = upcoming[slopCon++ % upcoming.length];
+  const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+  nxSlopSay(`${name} · ${dates.formatRange(new Date(start), new Date(end))} · ${place}`, source);
+}
+
+function nxSlopNoticeAi(tab) {
+  if (!$('#slop') || !tab || tab.internal || tab.incognito || tab.google || document.hidden) return;
+  const url = URL.parse(tab.url);
+  if (url?.protocol !== 'https:' || !SLOP_CHAT_HOSTS.includes(url.hostname)) return;
+  if (tab.slopChatHost === url.hostname || Date.now() - slopLastChat < 30_000) return;
+  tab.slopChatHost = url.hostname;
+  slopLastChat = Date.now();
+  nxSlopSay(SLOP_CHAT_LINES[slopChatLine++ % SLOP_CHAT_LINES.length]);
 }
 
 function nxSyncSlop() {
@@ -91,14 +142,15 @@ function nxSyncSlop() {
     el.innerHTML = `<div class="slop-card" hidden>
       <div class="slop-card-head"><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="Slop portrait">Slop</button><button type="button" class="icon-btn slop-close" aria-label="Close">${icon('x')}</button></div>
       <p class="slop-fact" aria-live="polite">Clear site cookies or block a cross-site cookie request to save a treat.</p>
-      <div class="slop-buttons"><button type="button" id="slop-feed" class="btn sm"></button><button type="button" class="btn sm slop-next">Next fact</button><button type="button" class="btn sm slop-fact-link" hidden>Source</button></div>
+      <div class="slop-buttons"><button type="button" id="slop-feed" class="btn sm"></button><button type="button" class="btn sm slop-next">Next fact</button><button type="button" class="btn sm slop-con">Cons</button><button type="button" class="btn sm slop-fact-link" hidden>Source</button></div>
     </div><span class="slop-mood" aria-hidden="true"></span><span class="slop-action" aria-hidden="true"></span>
     <button type="button" class="slop-pet" title="Slop" aria-label="Slop" aria-expanded="false"><img src="assets/dev/source.gif" alt=""></button>
     <span class="slop-status" role="status"></span>`;
-    nxBindDevEgg($('.dev-egg-icon', el), 'tasks.webp', 'Cat illustration');
+    nxBindDevEgg($('.dev-egg-icon', el), 'tasks-cutout.png', 'Cat illustration');
     $('.slop-pet', el).onclick = () => { nxUnlockSlopSound(); nxSlopOpenCard(el); };
     $('.slop-close', el).onclick = () => nxSlopOpenCard(el);
     $('.slop-next', el).onclick = nxSlopTellFact;
+    $('.slop-con', el).onclick = nxSlopTellCon;
     $('#slop-feed', el).onclick = () => {
       if (!slopTreats) return;
       slopTreats--;
@@ -109,7 +161,11 @@ function nxSyncSlop() {
   }
   if (S.settings.slopFacts && !slopFactTimer) {
     slopFactTimer = setInterval(() => {
-      if (!document.hidden && !active?.incognito && !active?.google && !$('.dev-egg[open]')) nxSlopTellFact();
+      if (document.hidden || active?.incognito || active?.google || $('.dev-egg[open]')) return;
+      if (slopFact % 3 === 2 && nxSlopUpcomingCons().length) {
+        slopFact++;
+        nxSlopTellCon();
+      } else nxSlopTellFact();
     }, 8 * 60 * 1000);
   } else if (!S.settings.slopFacts && slopFactTimer) {
     clearInterval(slopFactTimer);

@@ -23,7 +23,7 @@ Object.assign(DEFAULT_SETTINGS, {
   bgType: 'none', bgValue: 'aurora', bgBlur: 0, bgDim: 25, bgScope: 'newtab',
   clockFont: '', fontOnSites: false, customFonts: [],
   cursor: '', cursorX: 0, cursorY: 0, cursorOnSites: false,
-  tileSize: 104, tileTilt: true,
+  tileSize: 74, tileTilt: false,
   themeCss: '', userThemes: [],
   sidebar: false, sidebarWidth: 380,
   sidebarPanels: [
@@ -112,7 +112,8 @@ applySettings = function () {
   b.classList.toggle('silky', s.perfMode === 'silky');
   b.classList.toggle('extreme', s.perfMode === 'extreme');
   if (s.perfMode === 'extreme') b.classList.add('no-anim');
-  r.setProperty('--tile', (+s.tileSize || 104) + 'px');
+  b.classList.toggle('tile-tilt', !!s.tileTilt && !b.classList.contains('no-anim'));
+  r.setProperty('--tile', (+s.tileSize || DEFAULT_SETTINGS.tileSize) + 'px');
   r.setProperty('--clock-font', s.clockFont ? `'${String(s.clockFont).replace(/'/g, '')}', var(--font)` : 'var(--font)');
   $('#font-css').textContent = (s.customFonts || []).map(f => `@font-face { font-family: '${String(f.family).replace(/'/g, '')}'; src: url("${String(f.url).replace(/"/g, '')}"); font-display: swap; }`).join('\n');
   const css = bgCss(s);
@@ -148,9 +149,10 @@ applyTheme = function (k) {
 function nxSetPerf(mode) {
   const s = S.settings;
   s.perfMode = mode;
-  if (mode === 'extreme') Object.assign(s, { sleepMinutes: 3, tabPreviews: false, glow: false, blur: false, ntBlobs: false, ntGrid: false, ripple: false, splash: false, closeAnimation: false, pauseWhenUnfocused: true });
-  if (mode === 'silky') Object.assign(s, { sleepMinutes: 30, tabPreviews: true, glow: true, blur: true, ntBlobs: true, ntGrid: true, ripple: true, splash: true, closeAnimation: true, animSpeed: Math.max(1, +s.animSpeed || 1) });
-  if (mode === 'balanced') Object.assign(s, { sleepMinutes: 15, tabPreviews: true, glow: true, blur: true, ntBlobs: true, ntGrid: true, ripple: true, splash: true, closeAnimation: true });
+  const acrylic = s.blur === 'heavy' ? 'heavy' : 'light';
+  if (mode === 'extreme') Object.assign(s, { sleepMinutes: 3, tabPreviews: false, glow: false, blur: 'off', ntBlobs: false, ntGrid: false, ripple: false, splash: false, closeAnimation: false, pauseWhenUnfocused: true });
+  if (mode === 'silky') Object.assign(s, { sleepMinutes: 30, tabPreviews: true, glow: true, blur: acrylic, ntBlobs: true, ntGrid: true, ripple: true, splash: true, closeAnimation: true, animSpeed: Math.max(1, +s.animSpeed || 1) });
+  if (mode === 'balanced') Object.assign(s, { sleepMinutes: 15, tabPreviews: true, glow: true, blur: acrylic, ntBlobs: true, ntGrid: false, ripple: false, splash: true, closeAnimation: true });
   document.body.classList.remove('no-anim');
   settingChanged('perfMode');
   updateIdle();
@@ -189,29 +191,14 @@ api.on('zoom-wheel', ({ wcId, dir }) => {
   if (t && t === active) setZoom(t.zoom + (dir === 'in' ? .1 : -.1));
 });
 
-/* ------------------------------------------------------------ faster loading: warm up connections */
-function nxPreconnect(url) { if (!active?.google && /^https?:\/\//.test(url || '')) api.preconnect(url, active && active.incognito); }
-$('#url').addEventListener('input', () => debounce('pc', () => {
-  const v = $('#url').value.trim();
-  const r = resolveInput(v);
-  if (/^https?:/.test(r) && !r.startsWith((ENGINES[S.settings.searchEngine] || ENGINES.google).url.split('%s')[0])) nxPreconnect(r);
-}, 250));
-document.addEventListener('mouseover', e => {
-  const tile = e.target.closest('.tile[data-i]'); if (tile) return nxPreconnect((S.settings.speedDial[+tile.dataset.i] || {}).u);
-  const bm = e.target.closest('.bm[data-i]'); if (bm) return nxPreconnect((S.bookmarks[+bm.dataset.i] || {}).url);
-  const row = e.target.closest('.row[data-h]'); if (row) return nxPreconnect((S.history[+row.dataset.h] || {}).url);
-}, { passive: true });
-
 /* ------------------------------------------------------------ tile tilt */
 document.addEventListener('mousemove', e => {
   const tile = e.target.closest && e.target.closest('.tile');
-  if (!tile || !S.settings || !S.settings.tileTilt || S.settings.perfMode === 'extreme') return;
+  if (!tile || !document.body.classList.contains('tile-tilt')) return;
   const r = tile.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
   tile.style.setProperty('--ry', (x * 14).toFixed(1) + 'deg');
   tile.style.setProperty('--rx', (-y * 14).toFixed(1) + 'deg');
-  tile.style.setProperty('--mx', ((x + .5) * 100).toFixed(0) + '%');
-  tile.style.setProperty('--my', ((y + .5) * 100).toFixed(0) + '%');
 }, { passive: true });
 document.addEventListener('mouseout', e => {
   const tile = e.target.closest && e.target.closest('.tile');
@@ -269,6 +256,12 @@ api.on('ctx', p => {
 /* ------------------------------------------------------------ themed permission prompt */
 const nxPermQueue = [];
 api.on('perm-request', p => { nxPermQueue.push(p); if (nxPermQueue.length === 1) nxShowPerm(); });
+api.on('perm-cancel', id => {
+  const index = nxPermQueue.findIndex(p => p.id === id);
+  if (index < 0) return;
+  nxPermQueue.splice(index, 1);
+  if (index === 0) nxShowPerm();
+});
 function nxShowPerm() {
   const bar = $('#perm-bar');
   const p = nxPermQueue[0];
@@ -293,22 +286,25 @@ function nxShowPerm() {
 const nxRenderErrorBase = renderError;
 renderError = function (t) {
   nxRenderErrorBase(t);
-  if (!t || !t.error || t.internal || S.settings.httpsOnly === false) return;
+  if (!t || !t.error || t.internal || t.google || S.settings.httpsOnly === false) return;
   const e = t.error;
   if (!/^https:/i.test(e.url || '') || !/SSL|CERT|CONNECTION|TIMED_OUT|REFUSED|PROTOCOL|EMPTY_RESPONSE/i.test(e.desc || '')) return;
   const btns = $('#errpage .btns');
   if (!btns) return;
   const p = document.createElement('p');
-  p.innerHTML = 'Nexio tried the secure (https) version because <b>HTTPS-only mode</b> is on.';
+  p.textContent = 'The secure connection failed. The insecure version could expose information you send to this site.';
   btns.before(p);
   const b = document.createElement('button');
   b.className = 'btn'; b.innerHTML = `${icon('unlock')}Open insecure version`;
-  b.onclick = () => {
+  b.onclick = async () => {
     const u = new URL(e.url);
-    api.allowHttp(u.hostname);
     u.protocol = 'http:';
+    const view = t.view;
+    if (!view || !t.ready) return;
+    const allowed = await api.allowHttp(view.getWebContentsId(), u.href).catch(() => false);
+    if (!allowed || t.view !== view || t.error !== e) return;
     t.error = null; renderError(t);
-    try { t.view.loadURL(u.href); } catch { t.view.src = u.href; }
+    await view.loadURL(u.href).catch(() => {});
   };
   btns.appendChild(b);
 };
@@ -344,7 +340,7 @@ async function renderPlugins(el) {
       <div class="ext-status" id="ext-status"></div>
       <div class="ext-list" id="ext-list"></div>
     </div></div>`;
-  nxBindDevEgg($('.beta', el), 'extensions.jpg', 'Cat illustration');
+  nxBindDevEgg($('.beta', el), 'extensions-cutout.png', 'Cat illustration');
   hydrateIcons(el);
   const list = await api.pluginsList().catch(() => []);
   const grid = $('#pl-grid', el);
@@ -422,6 +418,7 @@ function nxRenderSidebar() {
     return `<button class="sbr-btn ${nxPanel === i ? 'on' : ''}" data-p="${i}" title="${esc(p.name)}"><img src="${esc(c[0] || '')}" data-chain="${esc(c.slice(1).join(' '))}" data-letter="${esc((p.name || '?')[0])}" alt=""></button>`;
   }).join('') + `<div class="sbr-sep"></div>
     <button class="sbr-btn" data-act="bookmarks" title="Bookmarks">${icon('bookmark')}</button>
+    <button class="sbr-btn ${nxPanel === SITE_GRAPH_PANEL ? 'on' : ''}" data-act="site-graph" aria-label="Site graph" title="Site graph (Ctrl+Alt+G)">${icon('network')}</button>
     <button class="sbr-btn" data-act="history" title="History">${icon('history')}</button>
     <button class="sbr-btn" data-act="downloads" title="Downloads">${icon('download')}</button>
     <button class="sbr-btn" data-act="add" title="Add a panel">${icon('plus')}</button>
@@ -438,12 +435,14 @@ function nxRenderSidebar() {
       const r = await modal('Add a sidebar panel', [{ label: 'Name', placeholder: 'e.g. Spotify' }, { label: 'Address', placeholder: 'open.spotify.com' }], 'Add');
       if (r && r[1]) { s.sidebarPanels.push({ name: r[0] || hostOf(resolveInput(r[1])), url: resolveInput(r[1]) }); saveSettings(); nxRenderSidebar(); }
     } else if (a === 'settings') openPage('settings', 'sidebar');
+    else if (a === 'site-graph') nxToggleSiteGraph();
     else openPage(a);
   });
 }
 function nxOpenPanel(i) {
   const p = S.settings.sidebarPanels[i];
   if (!p) return;
+  nxClosePanel();
   nxPanel = i;
   $('#sb-panel-title').textContent = p.name;
   let v = nxPanelViews[p.url];
@@ -462,9 +461,11 @@ function nxOpenPanel(i) {
   $$('#sb-rail .sbr-btn[data-p]').forEach(b => b.classList.toggle('on', +b.dataset.p === i));
 }
 function nxClosePanel() {
+  siteGraphPanel.close();
   nxPanel = -1;
-  document.body.classList.remove('sb-open');
-  $$('#sb-rail .sbr-btn[data-p]').forEach(b => b.classList.remove('on'));
+  document.body.classList.remove('sb-open', 'site-graph-open');
+  $('#sb-panel-pop').hidden = false;
+  $$('#sb-rail .sbr-btn.on, #sb-views .sb-view.on, #sb-notes.on').forEach(item => item.classList.remove('on'));
 }
 $('#sb-panel-close').onclick = nxClosePanel;
 $('#sb-panel-pop').onclick = () => { const p = S.settings.sidebarPanels[nxPanel]; if (p) { createTab(p.url, { afterActive: true }); nxClosePanel(); } };
@@ -545,13 +546,13 @@ function nxExtendSettings(el) {
      <div class="btns"><button class="btn sm" id="sp-add">${icon('plus')}Add panel</button></div>`));
 
   after('performance', nxSection('security', 'lock', 'Security', 'Nexio keeps your data safe: every page runs sandboxed, your profile is backed up automatically, and connections are kept secure.',
-    optToggle('httpsOnly', 'HTTPS-only mode', 'Always use secure connections; you’ll be asked before opening an insecure site') +
+    optToggle('httpsOnly', 'HTTPS-only mode', 'Upgrades pages and embedded frames to HTTPS. An insecure page exception lasts five minutes in that tab.') +
     `<h3 class="sub-h">Site permissions</h3><p class="d">What sites may do without asking. “Ask” shows a small Nexio prompt.</p>` +
     [['media', 'Camera & microphone'], ['geolocation', 'Location'], ['notifications', 'Notifications'], ['display-capture', 'Screen sharing'], ['clipboard-read', 'Read clipboard'], ['openExternal', 'Open apps on your PC'], ['storage-access', 'Cross-site cookie requests']]
-      .map(([k, l]) => nxOpt(l, '', `<select class="inp" data-key="permissions.${k}">${['ask', 'allow', 'block'].map(v => `<option value="${v}" ${(getPath(s, 'permissions.' + k) || { media: 'ask', geolocation: 'block', notifications: 'block', 'display-capture': 'ask', 'clipboard-read': 'ask', openExternal: 'ask', 'storage-access': 'allow' }[k]) === v ? 'selected' : ''}>${{ ask: 'Ask', allow: 'Allow', block: 'Block' }[v]}</option>`).join('')}</select>`)).join('') +
+      .map(([k, l]) => nxOpt(l, '', `<select class="inp" data-key="permissions.${k}">${['ask', 'allow', 'block'].map(v => `<option value="${v}" ${(getPath(s, 'permissions.' + k) || { media: 'ask', geolocation: 'block', notifications: 'block', 'display-capture': 'ask', 'clipboard-read': 'ask', openExternal: 'ask', 'storage-access': 'block' }[k]) === v ? 'selected' : ''}>${{ ask: 'Ask', allow: 'Allow', block: 'Block' }[v]}</option>`).join('')}</select>`)).join('') +
     `<div id="perm-saved" class="perm-saved"></div>` +
-    `<h3 class="sub-h">Backups</h3><p class="d">Nexio backs up your bookmarks, history and settings every day (last 10 kept). If your profile ever gets damaged, it restores itself automatically.</p>
-     <div class="btns"><button class="btn" id="bk-now">${icon('download')}Back up now</button><button class="btn" id="bk-folder">${icon('folder')}Open backups folder</button></div><div class="bk-list" id="bk-list"></div>`));
+    `<h3 class="sub-h">Profile backups</h3><p class="d">Backups include bookmarks, history, downloads and settings. Nexio keeps up to 10 encrypted backups using your operating-system keyring. Older JSON copies are labelled Legacy.</p>
+     <div class="btns"><button class="btn" id="bk-now">${icon('download')}Back up now</button><button class="btn" id="bk-folder">${icon('folder')}Open backups folder</button><button class="btn" id="bk-purge">Delete backups</button></div><div class="bk-list" id="bk-list"></div>`));
 
   const about = $('#sec-about .about > div:last-child', el);
   if (about) about.insertAdjacentHTML('beforeend', '<small class="made-by">Made by emilio p</small>');
@@ -674,16 +675,28 @@ async function nxBindExtra(el) {
   const drawBackups = async () => {
     if (!bl) return;
     const list = await api.backupList().catch(() => []);
-    bl.innerHTML = list.map(b => `<div class="perm-row"><span>${new Date(b.time).toLocaleString()}</span><small>${(b.size / 1024).toFixed(0)} KB</small><button class="btn sm" data-restore="${esc(b.file)}">${icon('reset')}Restore</button></div>`).join('') || '<div class="ext-none">No backups yet.</div>';
+    bl.innerHTML = list.map(b => `<div class="perm-row"><span>${new Date(b.time).toLocaleString()}</span><small>${b.encrypted ? 'Encrypted' : 'Legacy JSON'} · ${(b.size / 1024).toFixed(0)} KB</small><button class="btn sm" data-restore="${esc(b.file)}">${icon('reset')}Restore</button></div>`).join('') || '<div class="ext-none">No backups yet.</div>';
     hydrateIcons(bl);
     $$('[data-restore]', bl).forEach(b => b.onclick = async () => {
       const r = await modal('Restore this backup? Nexio will restart. (Your current data is backed up first.)', [], 'Restore');
       if (!r) return;
-      if (await api.backupRestore(b.dataset.restore)) api.win('relaunch'); else toast('That backup could not be read', 'err');
+      const result = await api.backupRestore(b.dataset.restore).catch(() => null);
+      if (!result?.ok) toast(result?.error || 'Could not restore the backup', 'err');
     });
   };
   drawBackups();
-  const bn = $('#bk-now', el); if (bn) bn.onclick = async () => { flushSaves(); setTimeout(async () => { await api.backupNow(); toast('Backup created', 'ok'); drawBackups(); }, 500); };
+  const bn = $('#bk-now', el); if (bn) bn.onclick = async () => {
+    flushSaves();
+    const result = await api.backupNow().catch(() => null);
+    if (!result?.file) toast(result?.error || 'Could not create the backup', 'err');
+    else toast('Encrypted backup created', 'ok');
+    drawBackups();
+  };
+  const bp = $('#bk-purge', el); if (bp) bp.onclick = async () => {
+    const result = await api.backupPurge().catch(() => ({ error: 'Could not delete profile backups' }));
+    if (result) toast(result.ok ? 'Existing profile backups deleted' : result.error, result.ok ? 'ok' : 'err');
+    drawBackups();
+  };
   const bf = $('#bk-folder', el); if (bf) bf.onclick = () => api.backupFolder();
 }
 

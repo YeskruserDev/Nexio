@@ -174,7 +174,7 @@ viewSource = function () {
 };
 SC['ctrl+u'] = () => viewSource();
 const nxNavigate7 = navigate;
-navigate = function (t, input) {
+navigate = function (t, input, deferLoad) {
   const m = /^\s*view-source:(.+)$/i.exec(String(input || ''));
   if (m) {
     const url = resolveInput(m[1]);
@@ -182,7 +182,7 @@ navigate = function (t, input) {
     t.srcUrl = url; t.srcData = null; t.svTop = 0;
     return nxNavigate7(t, 'emi://source');
   }
-  return nxNavigate7(t, input);
+  return nxNavigate7(t, input, deferLoad);
 };
 const nxUpdateOmni7 = updateOmni;
 updateOmni = function () {
@@ -440,8 +440,8 @@ goBack = function () {
   return nxGoBack7();
 };
 const nxNavigate7b = navigate;
-navigate = function (t, input) {
+navigate = function (t, input, deferLoad) {
   // typing view-source: on a web page keeps that page one Back press away
   if (/^\s*view-source:/i.test(String(input || '')) && t && !t.internal && t.view) t.srcFromView = true;
-  return nxNavigate7b(t, input);
+  return nxNavigate7b(t, input, deferLoad);
 };

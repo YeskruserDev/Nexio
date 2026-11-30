@@ -20,30 +20,10 @@ Object.assign(I, {
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
   boost: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l3-3M17 15l3 3M18 12h3"/>'
 });
-Object.assign(DEFAULT_SETTINGS, { gestures: true, autoPip: false, lazyRestore: true });
+Object.assign(DEFAULT_SETTINGS, { gestures: true, autoPip: false });
 
-/* ------------------------------------------------------------ 1. instant startup: restored background tabs stay asleep until opened */
-const nxBootAt = performance.now();
-let nxLazyNext = false;
-const nxCreateTab9 = createTab;
-createTab = function (url, o = {}) {
-  nxLazyNext = !!(o.background && (o.lazy || (
-    S.settings?.lazyRestore !== false && performance.now() - nxBootAt < 6000 && /^https?:/i.test(url || '')
-  )));
-  try { return nxCreateTab9(url, o); } finally { nxLazyNext = false; }
-};
 const nxCreateView9 = createView;
 createView = function (t, url) {
-  if (nxLazyNext) {
-    // don't load it yet: show the title/icon we remember, and load on first click (wakeTab)
-    nxLazyNext = false;
-    t.sleeping = true; t.url = url;
-    const h = S.history.find(x => x.url === url);
-    if (h) { t.title = h.title || t.title; t.favicon = h.fav || null; }
-    t.el.classList.add('sleeping');
-    updateTab(t);
-    return;
-  }
   nxCreateView9(t, url);
   const v = t.view;
   v.addEventListener('dom-ready', () => {
@@ -367,11 +347,9 @@ renderSettings = function (el) {
   if (br) {
     const opt = (id, title, desc, on) => `<div class="opt"><div class="ol"><b>${title}</b><small>${desc}</small></div><div class="oc"><label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><b></b></label></div></div>`;
     br.insertAdjacentHTML('beforeend', opt('nx-gest', 'Mouse gestures', 'Hold right-click and draw: ← back, → forward, ↓→ close tab, ↓← reopen tab, ↑↓ reload, ↑→ / ↑← next / previous tab.', s.gestures !== false)
-      + opt('nx-pip', 'Automatic picture-in-picture', 'A playing video pops out into a mini player when you switch to another tab.', !!s.autoPip)
-      + opt('nx-lazy', 'Load restored tabs when opened', 'Starts Nexio much faster: tabs from last time only load when you click them.', s.lazyRestore !== false));
+      + opt('nx-pip', 'Automatic picture-in-picture', 'A playing video pops out into a mini player when you switch to another tab.', !!s.autoPip));
     $('#nx-gest', el).onchange = e => { s.gestures = e.target.checked; saveSettings(); toast(e.target.checked ? 'Mouse gestures on (reload open pages to use them there)' : 'Mouse gestures off'); };
     $('#nx-pip', el).onchange = e => { s.autoPip = e.target.checked; saveSettings(); };
-    $('#nx-lazy', el).onchange = e => { s.lazyRestore = e.target.checked; saveSettings(); };
   }
 };
 const nxPalette9 = paletteCommands;

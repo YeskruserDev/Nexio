@@ -17,8 +17,9 @@
   <div id="splash">
     <div class="splash-inner">
       <div class="splash-logo" data-logo></div>
-      <div class="splash-name"></div>
+      <div class="splash-name">Nexio</div>
       <div class="splash-bar"><i></i></div>
+      <div id="splash-tor-status" role="status"></div>
     </div>
   </div>
 
@@ -52,7 +53,7 @@
         <div id="suggest"></div>
       </div>
 
-      <button class="tb-btn" id="btn-vpn" title="VPN"><i data-ic="shield"></i><span>VPN</span></button>
+      <button class="tb-btn" id="btn-vpn" title="Browser proxy"><i data-ic="shield"></i><span>Proxy</span></button>
       <button class="tb-btn" id="btn-downloads" title="Downloads (Ctrl+J)"><i data-ic="download"></i><span>Downloads</span><b class="dl-ring"></b></button>
       <button class="tb-btn icon-only" id="btn-plugins" title="Plugins &amp; extensions"><i data-ic="puzzle"></i></button>
       <button class="tb-btn icon-only" id="btn-profile" title="Google account"><span class="avatar"><i data-ic="user"></i></span></button>
@@ -92,20 +93,13 @@
       <span class="sb-spacer"></span>
       <button class="sb-item" id="sb-zoom" title="Reset zoom">100%</button>
       <button class="sb-item" id="sb-ads" title="Ad blocker"><i data-ic="shieldcheck"></i><span>0</span></button>
-      <button class="sb-item" id="sb-vpn" title="VPN status"><i data-ic="globe"></i><span>VPN off</span></button>
+      <button class="sb-item" id="sb-vpn" title="Browser proxy status"><i data-ic="globe"></i><span>Proxy off</span></button>
       <span class="sb-item" id="sb-tabs"><i data-ic="tabs"></i><span>1</span></span>
       <span class="sb-item sb-brand">Nexio</span>
     </footer>
   </div>
 
   <div id="tab-preview"><img alt=""><div class="tp-t"></div><div class="tp-u"></div></div>
-  <div id="bye">
-    <div class="bye-inner">
-      <div class="bye-logo" data-logo></div>
-      <div class="bye-txt">See you soon</div>
-    </div>
-    <div class="bye-line"></div>
-  </div>
   <div id="layer"></div>
   <div id="toasts"></div>
   <script src="fx.js"></script>
@@ -119,6 +113,10 @@
   <script src="nexio7.js"></script>
   <script src="nexio8.js"></script>
   <script src="nexio9.js"></script>
+  <script src="viewport-preview.js"></script>
+  <script src="bookmarks.js"></script>
+  <script src="site-graph-layout.js"></script>
+  <script src="site-graph-panel.js"></script>
   <script src="slop.js"></script>
 </body>
 </html>

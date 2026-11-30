@@ -1,0 +1,113 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const electron = require('electron');
+
+const fixture = '<!doctype html><meta charset="utf-8"><title>Performance fixture</title><h1>Performance fixture</h1>';
+const tabCount = 30;
+const resultMarker = 'NEXIO_TAB_PERFORMANCE ';
+
+// Serialized into the existing Electron tour runner. Only local fixture tabs are used.
+async function checkTabs(lazyRestore, fixtureUrl, tabCount) {
+  const check = (passed, message) => { if (!passed) throw new Error(message); };
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const waitFor = async (ready, message) => {
+    const deadline = performance.now() + 15000;
+    while (!ready() && performance.now() < deadline) await pause(50);
+    check(ready(), message);
+  };
+  await waitFor(() => tabs.length === tabCount, 'All restored tabs should appear');
+  await waitFor(() => active?.ready && !active.loading, 'The first restored tab should finish loading');
+  const firstTabReadyMs = Math.round(performance.now());
+  await waitFor(() => tabs.every(t => t.sleeping || (t.ready && !t.loading)), 'Awake tabs should finish loading');
+  const awakeAtRestore = document.querySelectorAll('#views webview').length;
+  check(awakeAtRestore === (lazyRestore ? 1 : tabCount), 'Unexpected number of restored webviews');
+  check(tabs.filter(t => t.sleeping).length === tabCount - awakeAtRestore, 'All deferred tabs should be marked sleeping');
+  await pause(1500);
+  const metrics = await emi.metrics([]);
+  const workingSetMiB = Math.round(metrics.procs.reduce((sum, process) => sum + process.mem, 0) / 1024);
+
+  if (lazyRestore) {
+    const original = active;
+    const local = tabs[1];
+    check(local.sleeping && local.url.startsWith('file:'), 'A background local file should defer');
+    local.el.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
+    await waitFor(() => local.ready && !local.loading, 'Selecting a deferred local file should load it');
+    check(active === local && !local.sleeping && local.view.classList.contains('active'), 'The selected tab should be visible and awake');
+
+    const background = createTab(fixtureUrl + '/background', { background: true });
+    check(background.view && !background.sleeping, 'An ordinary background tab should start loading immediately');
+    await waitFor(() => background.ready && !background.loading, 'The background fixture should finish loading');
+    nxSplitWith(original);
+    check(!sleepTab(original) && original.view, 'Sleep should leave the other split pane awake');
+    check(!sleepTab(local), 'Sleep should leave the selected tab awake');
+
+    const preview = document.querySelector('#tab-preview img');
+    showPreview(original);
+    await waitFor(() => preview.hasAttribute('src'), 'Hover preview should show a thumbnail');
+    hidePreview();
+    check(!preview.hasAttribute('src'), 'Dismissing a preview should release its image');
+    S.settings.memorySaver = 1;
+    nxMemorySaver();
+    S.settings.memorySaver = 0;
+    check(background.sleeping && !background.view && original.view && local.view, 'Memory saver should release background guests while preserving both split panes');
+    nxEndSplit();
+    sleepBackgroundTabs();
+    check(background.sleeping && !background.view && original.sleeping && !original.view, 'Sleep should remove eligible background guests');
+    check(local.view && !local.sleeping, 'Sleep should keep the active guest');
+    activate(original);
+    await waitFor(() => original.ready && !original.loading, 'A slept web tab should reload when selected');
+  }
+  return { awakeAtRestore, firstTabReadyMs, workingSetMiB };
+}
+
+async function runElectron(root, session, fixtureUrl, lazyRestore) {
+  const profile = path.join(root, lazyRestore ? 'deferred' : 'eager');
+  await fs.mkdir(profile);
+  const settings = { startup: 'restore', lazyRestore, sleepMinutes: 0, memorySaver: 0, splash: false, animSpeed: 0, adblock: false };
+  await fs.writeFile(path.join(profile, 'emibroswer-data.json'), JSON.stringify({ settings, session }));
+  const check = `(${checkTabs})(${lazyRestore}, ${JSON.stringify(fixtureUrl)}, ${tabCount})`;
+  const step = `async () => console.log(${JSON.stringify(resultMarker)} + JSON.stringify(await ${check}))`;
+  const child = spawn(electron, ['.'], {
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, EMI_PROFILE: profile, EMI_DEBUG: '1', EMI_SHOTS: profile, EMI_SIZE: '1280x800', EMI_SHOT_DELAY: '50',
+      EMI_STEPS: JSON.stringify([['tab-performance', `(${step})()`, 10]]) }
+  });
+  let output = '';
+  child.stdout.on('data', data => { output += data; });
+  child.stderr.on('data', data => { output += data; });
+  const deadline = setTimeout(() => child.kill(), 45000);
+  try {
+    const exitCode = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
+    assert.equal(exitCode, 0, output);
+    const result = output.match(/NEXIO_TAB_PERFORMANCE (\{[^\r\n]+?\})/);
+    assert.ok(result, output);
+    return JSON.parse(result[1]);
+  } finally { clearTimeout(deadline); }
+}
+
+async function main() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'nexio-tab-performance-'));
+  const server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(fixture); });
+  try {
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+    const fixtureUrl = `http://127.0.0.1:${server.address().port}`;
+    const file = path.join(root, 'fixture.html');
+    await fs.writeFile(file, fixture);
+    const fileUrl = pathToFileURL(file).href;
+    const session = Array.from({ length: tabCount }, (_, i) => i % 2 ? `${fileUrl}?tab=${i}` : `${fixtureUrl}/tab/${i}`);
+    console.log('Eager restore', await runElectron(root, session, fixtureUrl, false));
+    console.log('Deferred restore', await runElectron(root, session, fixtureUrl, true));
+  } finally {
+    server.close();
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
