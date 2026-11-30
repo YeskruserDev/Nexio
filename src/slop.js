@@ -2,10 +2,10 @@
 // made by ur local weird furry tech dude — coded by kaffein
 
 const SLOP_REACTIONS = {
-  cookie: { text: 'Cookie accepted', icon: 'cookie', priority: 1, notes: [240, 155] },
-  fed: { text: 'Slop ate a saved cookie', icon: 'cookie', priority: 1, notes: [295, 175] },
-  ads: { text: 'Ad or tracker blocked', icon: 'shield', priority: 2, notes: [185, 136] },
-  vault: { text: 'Password vault encrypted', icon: 'lock', priority: 3, notes: [335, 450] }
+  cookie: { text: 'Cookie accepted', icon: 'cookie', mood: 'happy', priority: 1, notes: [240, 155] },
+  fed: { text: 'Slop ate a saved cookie', icon: 'cookie', mood: 'happy', priority: 1, notes: [295, 175] },
+  ads: { text: 'Ad or tracker blocked', icon: 'shield', mood: 'guard', priority: 2, notes: [185, 136] },
+  vault: { text: 'Password vault encrypted', icon: 'lock', mood: 'guard', priority: 3, notes: [335, 450] }
 };
 const SLOP_FACTS = [
   ['A response marked no-cache can still be stored. The cache has to check with the origin before reusing it.', 'https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.4'],
@@ -37,17 +37,63 @@ const SLOP_CHAT_LINES = [
   'read the error before you paste it in. just once.'
 ];
 const SLOP_MOODS = [
-  ['guard', /\b(password|privacy|security|encryption|phishing)\b/i, 'shield', 'Protective'],
-  ['happy', /\b(cat|cats|furry|furries|fursuit|art|game|games|meme|music)\b/i, 'sparkle', 'Happy'],
-  ['puzzled', /\b(error|crash|broken|bug|failed|fix)\b/i, 'alert', 'Puzzled'],
-  ['focus', /\b(code|coding|debug|compiler|javascript|python|rust|linux|git|electron)\b/i, 'code', 'Focused']
+  ['guard', /\b(password|privacy|security|encryption|phishing)\b/i],
+  ['worried', /\b(crash|crashes|failed|failure|lost|panic|overheating|sad|upset|heartbreak)\b/i],
+  ['sleepy', /\b(sleep|sleepy|tired|nap|bedtime|insomnia|lofi)\b/i],
+  ['happy', /\b(cat|cats|furry|furries|fursuit|art|game|games|meme|music)\b/i],
+  ['puzzled', /\b(error|broken|bug|fix|confused)\b/i],
+  ['focus', /\b(code|coding|debug|compiler|javascript|python|rust|linux|git|electron)\b/i]
 ];
-let slopRest, slopMoodTimer, slopFactTimer, slopAudio;
+// Cell order follows the atlas, left to right and top to bottom.
+const SLOP_FACES = {
+  happy: [0, 'sparkle', 'Happy'],
+  focus: [1, 'code', 'Focused'],
+  guard: [1, 'shield', 'Protective'],
+  puzzled: [2, 'alert', 'Puzzled'],
+  curious: [2, 'search', 'Curious'],
+  worried: [3, 'alert', 'Worried'],
+  smug: [4, 'sparkle', 'Smug'],
+  sleepy: [5, 'moon', 'Sleepy']
+};
+const SLOP_CLIPS = {
+  dance: ['slop-dance.gif', 4500], // Tenor 15992681657292179450
+  meow: ['slop-meow.gif', 1200], // Tenor 6310690632168156700
+  sad: ['slop-sad.gif', 3900] // Tenor 17755790516298839875
+};
+const slopReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let slopRest, slopMoodTimer, slopClipTimer, slopFactTimer, slopAudio;
+let slopMoodPriority = 0;
 let slopTreats = 0;
 let slopFact = Math.floor(Math.random() * SLOP_FACTS.length);
 let slopCon = 0;
 let slopChatLine = 0;
 let slopLastChat = 0;
+
+function nxStopSlopClip(pet) {
+  clearTimeout(slopClipTimer);
+  delete pet.dataset.clip;
+  $('.slop-clip', pet).replaceChildren();
+}
+
+function nxPlaySlopClip(pet, clip) {
+  if (slopReducedMotion.matches || +S.settings.animSpeed === 0) return;
+  const [file, duration] = SLOP_CLIPS[clip];
+  nxStopSlopClip(pet);
+  const image = new Image();
+  image.alt = '';
+  image.addEventListener('load', () => {
+    if (!image.isConnected) return;
+    pet.dataset.clip = clip;
+    slopClipTimer = setTimeout(() => nxStopSlopClip(pet), duration);
+  }, { once: true });
+  $('.slop-clip', pet).append(image);
+  image.src = 'assets/dev/' + file;
+}
+
+slopReducedMotion.addEventListener('change', () => {
+  const pet = $('#slop');
+  if (pet && slopReducedMotion.matches) nxStopSlopClip(pet);
+});
 
 function nxUnlockSlopSound() {
   if (!S.settings?.slop || !S.settings.slopSound) return;
@@ -113,16 +159,21 @@ function nxSlopTellCon() {
   const [name, place, start, end, source] = upcoming[slopCon++ % upcoming.length];
   const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
   nxSlopSay(`${name} · ${dates.formatRange(new Date(start), new Date(end))} · ${place}`, source);
+  const pet = $('#slop');
+  if (pet) nxSlopMood(pet, 'happy');
 }
 
 function nxSlopNoticeAi(tab) {
-  if (!$('#slop') || !tab || tab.internal || tab.incognito || tab.google || document.hidden) return;
+  const pet = $('#slop');
+  if (!pet || !tab || tab.internal || tab.incognito || tab.google || document.hidden) return;
   const url = URL.parse(tab.url);
   if (url?.protocol !== 'https:' || !SLOP_CHAT_HOSTS.includes(url.hostname)) return;
   if (tab.slopChatHost === url.hostname || Date.now() - slopLastChat < 30_000) return;
   tab.slopChatHost = url.hostname;
   slopLastChat = Date.now();
   nxSlopSay(SLOP_CHAT_LINES[slopChatLine++ % SLOP_CHAT_LINES.length]);
+  nxStopSlopClip(pet);
+  nxSlopMood(pet, 'smug', 5000, 3);
 }
 
 function nxSyncSlop() {
@@ -130,25 +181,35 @@ function nxSyncSlop() {
   if (!S.settings?.slop) {
     clearTimeout(slopRest);
     clearTimeout(slopMoodTimer);
+    clearTimeout(slopClipTimer);
     clearInterval(slopFactTimer);
     slopFactTimer = null;
+    slopMoodPriority = 0;
     slopTreats = 0;
     pet?.remove();
     return;
   }
+  if (pet && +S.settings.animSpeed === 0) nxStopSlopClip(pet);
   if (!pet) {
     const el = document.createElement('div');
     el.id = 'slop';
     el.innerHTML = `<div class="slop-card" hidden>
       <div class="slop-card-head"><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="Slop portrait">Slop</button><button type="button" class="icon-btn slop-close" aria-label="Close">${icon('x')}</button></div>
       <p class="slop-fact" aria-live="polite">Clear site cookies or block a cross-site cookie request to save a treat.</p>
-      <div class="slop-buttons"><button type="button" id="slop-feed" class="btn sm"></button><button type="button" class="btn sm slop-next">Next fact</button><button type="button" class="btn sm slop-con">Cons</button><button type="button" class="btn sm slop-fact-link" hidden>Source</button></div>
+      <div class="slop-buttons"><button type="button" id="slop-feed" class="btn sm"></button><button type="button" class="btn sm slop-dance">Dance</button><button type="button" class="btn sm slop-next">Next fact</button><button type="button" class="btn sm slop-con">Cons</button><button type="button" class="btn sm slop-fact-link" hidden>Source</button></div>
     </div><span class="slop-mood" aria-hidden="true"></span><span class="slop-action" aria-hidden="true"></span>
-    <button type="button" class="slop-pet" title="Slop" aria-label="Slop" aria-expanded="false"><img src="assets/dev/source.gif" alt=""></button>
+    <button type="button" class="slop-pet" title="Slop" aria-label="Slop" aria-expanded="false">
+      <span class="slop-sprite"><img class="slop-idle" src="assets/dev/source.gif" alt=""><span class="slop-face" aria-hidden="true"></span><span class="slop-clip" aria-hidden="true"></span></span>
+    </button>
     <span class="slop-status" role="status"></span>`;
     nxBindDevEgg($('.dev-egg-icon', el), 'tasks-cutout.png', 'Cat illustration');
-    $('.slop-pet', el).onclick = () => { nxUnlockSlopSound(); nxSlopOpenCard(el); };
+    $('.slop-pet', el).onclick = () => {
+      nxUnlockSlopSound();
+      nxSlopOpenCard(el);
+      nxPlaySlopClip(el, 'meow');
+    };
     $('.slop-close', el).onclick = () => nxSlopOpenCard(el);
+    $('.slop-dance', el).onclick = () => { nxSlopMood(el, 'happy', 4500, 3); nxPlaySlopClip(el, 'dance'); };
     $('.slop-next', el).onclick = nxSlopTellFact;
     $('.slop-con', el).onclick = nxSlopTellCon;
     $('#slop-feed', el).onclick = () => {
@@ -188,6 +249,8 @@ function nxReactSlop(kind) {
   $('.slop-action', pet).innerHTML = icon(reaction.icon);
   $('.slop-status', pet).textContent = reaction.text;
   pet.dataset.reaction = kind;
+  nxSlopMood(pet, reaction.mood, 1550, kind === 'fed' ? 3 : 1);
+  if (kind === 'fed') nxPlaySlopClip(pet, 'dance');
   nxSlopWoof(reaction.notes);
   slopRest = setTimeout(() => {
     delete pet.dataset.reaction;
@@ -195,21 +258,34 @@ function nxReactSlop(kind) {
   }, 1550);
 }
 
+function nxSlopMood(pet, mood, duration = 5000, priority = 1) {
+  if (priority < slopMoodPriority) return;
+  const [cell, glyph, label] = SLOP_FACES[mood];
+  const button = $('.slop-pet', pet);
+  slopMoodPriority = priority;
+  clearTimeout(slopMoodTimer);
+  $('.slop-mood', pet).innerHTML = icon(glyph);
+  $('.slop-face', pet).style.backgroundPosition = `${cell % 3 * 50}% ${Math.floor(cell / 3) * 100}%`;
+  pet.dataset.mood = mood;
+  button.title = `Slop · ${label}`;
+  button.setAttribute('aria-label', button.title);
+  slopMoodTimer = setTimeout(() => {
+    slopMoodPriority = 0;
+    delete pet.dataset.mood;
+    button.title = 'Slop';
+    button.setAttribute('aria-label', 'Slop');
+  }, duration);
+}
+
 function nxSlopSearch(query, resolved) {
   const pet = $('#slop');
   if (!pet || !query.trim() || active?.incognito || active?.google) return;
   const searchPrefix = (ENGINES[S.settings.searchEngine] || ENGINES.google).url.split('%s')[0];
   if (resolved && (!resolved.startsWith(searchPrefix) || /^\w+:\/\//.test(query))) return;
-  const [mood, , glyph, label] = SLOP_MOODS.find(([, pattern]) => pattern.test(query)) ||
-    ['curious', null, 'search', 'Curious'];
-  clearTimeout(slopMoodTimer);
-  $('.slop-mood', pet).innerHTML = icon(glyph);
-  pet.dataset.mood = mood;
-  $('.slop-pet', pet).title = `Slop · ${label}`;
-  slopMoodTimer = setTimeout(() => {
-    delete pet.dataset.mood;
-    $('.slop-pet', pet).title = 'Slop';
-  }, 5000);
+  const mood = SLOP_MOODS.find(([, pattern]) => pattern.test(query))?.[0] || 'curious';
+  nxSlopMood(pet, mood, 5000, 3);
+  if (mood === 'worried') nxPlaySlopClip(pet, 'sad');
+  else nxStopSlopClip(pet);
 }
 
 api.on('slop:reaction', nxReactSlop);
