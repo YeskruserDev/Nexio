@@ -59,7 +59,9 @@ jobs:
       - name: Check native Wayland startup with software rendering
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
+          export XDG_DATA_HOME="$(mktemp -d)"
           export XDG_SESSION_TYPE=wayland
+          export XDG_CURRENT_DESKTOP=GNOME
           export WAYLAND_DISPLAY=nexio-wayland
           unset DISPLAY
           weston --backend=headless-backend.so --use-pixman --socket="$WAYLAND_DISPLAY" --idle-time=0 \
@@ -70,4 +72,7 @@ jobs:
             cat "$XDG_RUNTIME_DIR/weston.log"
             exit 1
           fi
-          dbus-run-session -- node tests/release-smoke.js dist/linux-unpacked/nexio --ozone-platform=wayland --disable-gpu
+          dbus-run-session -- bash -e <<'WAYLAND'
+          printf '%s' 'nexio-ci-keyring' | gnome-keyring-daemon --unlock --components=secrets
+          node tests/release-smoke.js dist/linux-unpacked/nexio --ozone-platform=wayland --disable-gpu
+          WAYLAND
