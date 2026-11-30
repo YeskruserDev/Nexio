@@ -514,11 +514,12 @@ const PERM_LABEL = {
 // sensible defaults so sites stop nagging: things nobody wants are blocked silently
 const PERM_DEFAULTS = { media: 'ask', geolocation: 'block', notifications: 'block', 'clipboard-read': 'ask', midi: 'block', midiSysex: 'block', openExternal: 'ask', 'display-capture': 'ask', 'storage-access': 'allow', 'top-level-storage-access': 'allow', other: 'ask' };
 const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock', 'window-management', 'speaker-selection']);
+const DEVICE_PERMS = new Set(['hid', 'serial', 'usb']);
 let permSeq = 0;
 const pendingPerms = new Map();
 function permissionDocument(wc, details) {
   if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' ||
-      !details?.isMainFrame || wc.isLoadingMainFrame()) return null;
+      details?.isMainFrame !== true || wc.isLoadingMainFrame()) return null;
   const owner = shellWins().find(w => w.webContents === wc.hostWebContents);
   const frame = wc.mainFrame;
   const origin = siteOrigin(details.requestingUrl);
@@ -601,27 +602,31 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
 
   ses.on('will-download', (_event, item, owner) => onDownload(item, privateSession, owner));
 
+  function permissionDecision(permission, document) {
+    if (SAFE_PERMS.has(permission)) return true;
+    if (DEVICE_PERMS.has(permission) ||
+        (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) ||
+        (google && permission === 'clipboard-read')) return false;
+
+    // Storage Access also runs in embedded frames. Only the global cookie policy applies there.
+    if (!document && !isCookiePermission(permission)) return false;
+    const saved = !privateSession && document ? store.perms?.[document.origin + '|' + permission] : undefined;
+    if (typeof saved === 'boolean') return saved;
+    const policy = permPolicy(permission);
+    if (policy === 'allow') return true;
+    if (policy !== 'ask' || !document) return false;
+    return null;
+  }
+
+  ses.setDevicePermissionHandler(() => false);
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
-    if (SAFE_PERMS.has(permission)) return cb(true);
-    if (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return cb(false);
-    if (google && permission === 'clipboard-read') return cb(false);
-    let origin = 'This site';
-    try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch { }
-    const key = origin + '|' + permission;
-    store.perms = store.perms || {};
-    if (!privateSession && key in store.perms) {
-      const allowed = store.perms[key];
-      if (!allowed && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
+    const document = permissionDocument(wc, details);
+    const allowed = permissionDecision(permission, document);
+    if (allowed !== null) {
+      if (!allowed && !privateSession && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
       return cb(allowed);
     }
-    const pol = permPolicy(permission);
-    if (pol === 'allow') return cb(true);
-    if (pol === 'block') {
-      if (!privateSession && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
-      return cb(false);
-    }
-    const document = permissionDocument(wc, details);
-    if (!document) return cb(false);
+    const key = document.origin + '|' + permission;
     const id = ++permSeq;
     const timer = setTimeout(() => finishPermission(id, false, true), 60000);
     timer.unref();
@@ -630,15 +635,11 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
       id, origin: document.origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
       media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id, privateSession
     });
-
   });
-  ses.setPermissionCheckHandler((wc, permission, origin) => {
-    if (SAFE_PERMS.has(permission)) return true;
-    if (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return false;
-    if (google && permission === 'clipboard-read') return false;
-    const key = origin + '|' + permission;
-    if (!privateSession && store.perms && key in store.perms) return store.perms[key];
-    return permPolicy(permission) === 'allow';
+  ses.setPermissionCheckHandler((wc, permission, origin, details) => {
+    const document = permissionDocument(wc, details);
+    const requester = document?.origin === siteOrigin(origin) ? document : null;
+    return permissionDecision(permission, requester) === true;
   });
 }
 
@@ -1357,12 +1358,19 @@ on('perm:answer', (e, id, allow, remember) => {
   if (!allow && !privateSession && isCookiePermission(permission)) slopReact(request.owner, 'treat');
   finishPermission(id, allow);
 });
-handle('perm:list', () => Object.entries(store.perms || {}).map(([k, v]) => { const i = k.lastIndexOf('|'); return { origin: k.slice(0, i), permission: k.slice(i + 1), allow: v }; }));
+handle('perm:list', () => Object.entries(store.perms || {}).flatMap(([key, allow]) => {
+  const delimiter = key.lastIndexOf('|');
+  const origin = key.slice(0, delimiter);
+  const permission = key.slice(delimiter + 1);
+  if (origin !== siteOrigin(origin) || typeof allow !== 'boolean' || DEVICE_PERMS.has(permission)) return [];
+  return [{ origin, permission, allow }];
+}));
 handle('perm:forget', (_e, origin, permission) => { if (store.perms) { delete store.perms[origin + '|' + permission]; saveStore(); } return true; });
 handle('perm:set', (_e, origin, permission, allow) => {
-  if (!/^https?:\/\/[^/]+$/.test(String(origin)) || !/^[\w-]+$/.test(String(permission))) return false;
+  if (typeof origin !== 'string' || origin !== siteOrigin(origin) || typeof permission !== 'string' ||
+      !/^[\w-]{1,80}$/.test(permission) || DEVICE_PERMS.has(permission) || typeof allow !== 'boolean') return false;
   store.perms = store.perms || {};
-  store.perms[origin + '|' + permission] = !!allow; saveStore();
+  store.perms[origin + '|' + permission] = allow; saveStore();
   return true;
 });
 
