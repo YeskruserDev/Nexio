@@ -269,11 +269,17 @@ api.on('ctx', p => {
 /* ------------------------------------------------------------ themed permission prompt */
 const nxPermQueue = [];
 api.on('perm-request', p => { nxPermQueue.push(p); if (nxPermQueue.length === 1) nxShowPerm(); });
+api.on('perm-canceled', id => {
+  const index = nxPermQueue.findIndex(request => request.id === id);
+  if (index < 0) return;
+  nxPermQueue.splice(index, 1);
+  if (index === 0) nxShowPerm();
+});
 function nxShowPerm() {
   const bar = $('#perm-bar');
   const p = nxPermQueue[0];
   if (!p) return bar.classList.remove('show');
-  const host = hostOf(p.origin) || p.origin;
+  const host = p.origin;
   let what = p.label;
   if (p.permission === 'media' && p.media.length) what = p.media.includes('video') && p.media.includes('audio') ? 'use your camera and microphone' : p.media.includes('video') ? 'use your camera' : 'use your microphone';
   const ic = { media: 'camera', geolocation: 'compass', notifications: 'info', openExternal: 'fwd', 'display-capture': 'pip' }[p.permission] || 'shield';

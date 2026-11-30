@@ -288,6 +288,7 @@ function hardenShell(w) {
 }
 
 function onShellClosed(w) {
+  cancelPermissions(null, w);
   const fill = pendingFills.get(w);
   if (fill) finishFill(fill);
   for (const [id, record] of downloads) {
@@ -490,6 +491,31 @@ const PERM_DEFAULTS = { media: 'ask', geolocation: 'block', notifications: 'bloc
 const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock', 'window-management', 'speaker-selection']);
 let permSeq = 0;
 const pendingPerms = new Map();
+function permissionDocument(wc, details) {
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' ||
+      !details?.isMainFrame || wc.isLoadingMainFrame()) return null;
+  const owner = shellWins().find(w => w.webContents === wc.hostWebContents);
+  const frame = wc.mainFrame;
+  const origin = siteOrigin(details.requestingUrl);
+  if (!owner || !origin || !frame || frame.origin !== origin || frame.url !== details.requestingUrl) return null;
+  return { wc, owner, frame, url: frame.url, origin };
+}
+
+function finishPermission(id, allow, canceled = false) {
+  const request = pendingPerms.get(id);
+  if (!request) return;
+  pendingPerms.delete(id);
+  clearTimeout(request.timer);
+  if (canceled) sendTo(request.owner, 'perm-canceled', id);
+  request.callback(allow);
+}
+
+function cancelPermissions(wc, owner) {
+  for (const [id, request] of pendingPerms) {
+    if (request.wc === wc || request.owner === owner) finishPermission(id, false, true);
+  }
+}
+
 const permPolicy = p => {
   const pol = settings().permissions || {};
   const related = p === 'top-level-storage-access' ? pol['storage-access'] : undefined;
@@ -569,14 +595,17 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
       if (!privateSession && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
       return cb(false);
     }
-    // ask — with Nexio's own themed prompt instead of a Windows dialog
+    const document = permissionDocument(wc, details);
+    if (!document) return cb(false);
     const id = ++permSeq;
-    const timer = setTimeout(() => { if (pendingPerms.has(id)) { pendingPerms.delete(id); cb(false); } }, 60000);
-    pendingPerms.set(id, { cb, key, permission, privateSession, timer, owner: ownerOf(wc) });
-    sendTo(ownerOf(wc), 'perm-request', {
-      id, origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
+    const timer = setTimeout(() => finishPermission(id, false, true), 60000);
+    timer.unref();
+    pendingPerms.set(id, { ...document, callback: cb, key, permission, privateSession, timer });
+    sendTo(document.owner, 'perm-request', {
+      id, origin: document.origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
       media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id, privateSession
     });
+
   });
   ses.setPermissionCheckHandler((wc, permission, origin) => {
     if (SAFE_PERMS.has(permission)) return true;
@@ -891,9 +920,17 @@ app.on('web-contents-created', (_e, wc) => {
     if (!details.isMainFrame) return;
     clearGesturePress(wc);
     cancelGuestFill(wc);
+    cancelPermissions(wc);
   });
-  wc.on('destroyed', () => cancelGuestFill(wc));
-  wc.on('render-process-gone', () => cancelGuestFill(wc));
+  wc.on('did-navigate-in-page', details => {
+    if (details.isMainFrame) cancelPermissions(wc);
+  });
+  function cancelDocumentRequests() {
+    cancelGuestFill(wc);
+    cancelPermissions(wc);
+  }
+  wc.on('destroyed', cancelDocumentRequests);
+  wc.on('render-process-gone', cancelDocumentRequests);
   wc.on('dom-ready', () => injectIntoPage(wc));
   // Ctrl + mouse wheel zoom
   wc.on('zoom-changed', (_ev, dir) => sendTo(ownerOf(wc), 'zoom-wheel', { wcId: wc.id, dir }));
@@ -1097,7 +1134,7 @@ handle('net:ip', async () => {
 });
 // open the TCP/TLS connection early when the user is about to visit a site
 on('net:preconnect', (_e, url, incognito) => {
-  if (proxyBlocked || settings().vpn?.enabled) return;
+  if (proxyBlocked || proxyEnabled) return;
   try { if (/^https?:\/\//.test(url)) session.fromPartition(incognito ? PART_INCOG : PART_MAIN).preconnect({ url, numSockets: 1 }); } catch { }
 });
 on('net:allow-http', (_e, host) => { if (typeof host === 'string') httpAllowed.add(host); });
@@ -1273,14 +1310,21 @@ handle('ctx', async (e, action, wcId, data = {}) => {
 
 // themed permission prompt answers
 on('perm:answer', (e, id, allow, remember) => {
-  const p = pendingPerms.get(id);
-  if (!p || p.owner?.webContents !== e.sender) return;
-  pendingPerms.delete(id);
-  clearTimeout(p.timer);
-  if (p.permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return p.cb(false);
-  if (remember && !p.privateSession) { store.perms = store.perms || {}; store.perms[p.key] = !!allow; saveStore(); }
-  if (!allow && !p.privateSession && isCookiePermission(p.key.split('|').at(-1))) slopReact(p.owner, 'treat');
-  p.cb(!!allow);
+  const request = pendingPerms.get(id);
+  if (!request || request.owner.isDestroyed() || request.owner.webContents !== e.sender) return;
+  const { wc, frame, url, origin, permission, privateSession, key } = request;
+  if (typeof allow !== 'boolean' || wc.isDestroyed() || wc.isLoadingMainFrame() ||
+      wc.hostWebContents !== e.sender || wc.mainFrame !== frame || frame.url !== url || frame.origin !== origin ||
+      (permission === 'openExternal' && (proxyEnabled || proxyBlocked))) {
+    return finishPermission(id, false, true);
+  }
+  if (remember === true && !privateSession) {
+    store.perms = store.perms || {};
+    store.perms[key] = allow;
+    saveStore();
+  }
+  if (!allow && !privateSession && isCookiePermission(permission)) slopReact(request.owner, 'treat');
+  finishPermission(id, allow);
 });
 handle('perm:list', () => Object.entries(store.perms || {}).map(([k, v]) => { const i = k.lastIndexOf('|'); return { origin: k.slice(0, i), permission: k.slice(i + 1), allow: v }; }));
 handle('perm:forget', (_e, origin, permission) => { if (store.perms) { delete store.perms[origin + '|' + permission]; saveStore(); } return true; });
@@ -1557,8 +1601,8 @@ if (!gotLock) {
     Menu.setApplicationMenu(null);
     // the Nexio window itself only gets the permissions it needs (installed fonts for the font picker)
     const SHELL_PERMS = new Set(['local-fonts', 'clipboard-sanitized-write', 'clipboard-read']);
-    session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(SHELL_PERMS.has(perm) && isShell(wc)));
-    session.defaultSession.setPermissionCheckHandler((wc, perm) => SHELL_PERMS.has(perm));
+    session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => cb(SHELL_PERMS.has(perm) && isShell(wc) && details?.isMainFrame !== false));
+    session.defaultSession.setPermissionCheckHandler((wc, perm, _origin, details) => SHELL_PERMS.has(perm) && isShell(wc) && details?.isMainFrame !== false);
     vault = createVault({
       file: path.join(app.getPath('userData'), 'vault.bin'), safeStorage, log,
       onProtected: () => slopReact(BrowserWindow.getFocusedWindow() || win, 'vault')
