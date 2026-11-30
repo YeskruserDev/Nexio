@@ -61,7 +61,9 @@ npm run dist        # Windows installer -> dist/Nexio-Setup.exe
 npm run dist:linux  # Linux AppImage + tar.gz (run on Linux)
 ```
 
-Before cutting a release, protect the `v*` tags and require reviewers on the GitHub environments `windows-signing` and `release`. Set the Windows signing certificate and password as `WINDOWS_CERT` and `WINDOWS_CERT_PASSWORD` in `windows-signing`. Set an ASCII-armored CI signing key in `RELEASE_GPG_PRIVATE_KEY` and set its 40-character public fingerprint as `RELEASE_GPG_FINGERPRINT` in `release`. If the signing key has a passphrase, set it in `RELEASE_GPG_PASSPHRASE`. Publish the public key and fingerprint through a maintainer-controlled channel.
+Before cutting a release, protect the `v*` tags and require reviewers on the GitHub environments `windows-signing` and `release`. Set the Windows signing certificate and password as `WINDOWS_CERT` and `WINDOWS_CERT_PASSWORD` in `windows-signing`. In that environment, set `WINDOWS_SIGNER_SHA256` to the 64 hexadecimal digits of the signing certificate's SHA-256 fingerprint. Renew the fingerprint when rotating the certificate.
+
+Set an ASCII-armored CI signing key in `RELEASE_GPG_PRIVATE_KEY` and set its 40-character public fingerprint as `RELEASE_GPG_FINGERPRINT` in `release`. If the signing key has a passphrase, set it in `RELEASE_GPG_PASSPHRASE`. Publish the GPG public key, its fingerprint, and the Windows signing certificate fingerprint through a maintainer-controlled channel.
 
 Dependabot tracks Electron updates daily. The maintainer handling releases should triage known exploited engine issues the same day and test an upgrade with a copy of a profile from the previous release before tagging. A `v*` tag builds the Windows and Linux packages, verifies the Windows installer and signs the release checksums before publication.
 

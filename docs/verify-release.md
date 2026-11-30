@@ -13,10 +13,14 @@ sha256sum --check --ignore-missing --strict SHA256SUMS
 
 Only continue if GPG reports a valid signature from the expected key and your asset is marked `OK`.
 
-On Windows, also check the installer's signature in PowerShell and expect `Valid`:
+On Windows, check the installer's signature in PowerShell 7. Expect `Valid` and compare the second line with the SHA-256 certificate fingerprint published by the maintainers for that release.
 
 ```powershell
-(Get-AuthenticodeSignature .\Nexio-Setup.exe).Status
+$signature = Get-AuthenticodeSignature .\Nexio-Setup.exe
+$signature.Status
+if ($signature.Status -eq 'Valid') {
+    $signature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
+}
 ```
 
 Close Nexio before running the new installer or replacing the extracted Linux files. If the executable path changed, run the [desktop integration script](linux.md) again.

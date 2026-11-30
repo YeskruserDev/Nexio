@@ -29,12 +29,14 @@ jobs:
         env:
           WIN_CSC_LINK: ${{ secrets.WINDOWS_CERT }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_SIGNER_SHA256: ${{ vars.WINDOWS_SIGNER_SHA256 }}
         run: |
           if (!$env:WIN_CSC_LINK) { throw 'Windows signing certificate is missing' }
+          if (!$env:WINDOWS_SIGNER_SHA256) { throw 'Windows signing certificate fingerprint is missing' }
           npm run dist -- --config.forceCodeSigning=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $signature = Get-AuthenticodeSignature dist/Nexio-Setup.exe
-          if ($signature.Status -ne 'Valid') { throw "Installer signature: $($signature.Status)" }
+          ./build/verify-windows-signature.ps1 -Path dist/Nexio-Setup.exe, dist/win-unpacked/Nexio.exe `
+            -ExpectedSha256 $env:WINDOWS_SIGNER_SHA256
       - name: Smoke-test the packaged browser
         run: node tests/release-smoke.js dist/win-unpacked/Nexio.exe
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
