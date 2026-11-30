@@ -2,7 +2,7 @@
 // made by ur local weird furry tech dude — coded by kaffein (fork changes)
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = ['open-tab', 'shortcut', 'download', 'download:clear', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'perm-cancel', 'zoom-wheel', 'pw-save', 'pw-fill', 'pw-cancel', 'toast', 'store-sync', 'slop:reaction', 'google:cleared', 'site-graph:changed'];
+const CHANNELS = ['open-tab', 'shortcut', 'download', 'download:clear', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'perm-cancel', 'zoom-wheel', 'pw-save', 'pw-fill', 'pw-cancel', 'toast', 'store-sync', 'slop:reaction', 'google:cleared', 'site-graph:changed', 'guest-gesture', 'threat', 'os-theme'];
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 
 contextBridge.exposeInMainWorld('emi', {
@@ -19,12 +19,19 @@ contextBridge.exposeInMainWorld('emi', {
   setProxy: cfg => inv('proxy:set', cfg),
   torAvailable: () => inv('tor:available'),
   checkIp: () => inv('net:ip'),
+  allowThreat: host => ipcRenderer.send('net:allow-threat', host),
+  preconnect: (url, incognito) => ipcRenderer.send('net:preconnect', url, !!incognito),
   allowHttp: (id, url) => inv('net:allow-http', id, url),
   clearData: what => inv('data:clear', what),
   dl: (action, id, started, retryTab) => inv('dl', action, id, started, retryTab),
   exportSettings: json => inv('settings:export', json),
   importSettings: () => inv('settings:import'),
   info: () => inv('app:info'),
+  checkUpdate: () => inv('app:check-update'),
+  downloadUpdate: target => inv('app:download-update', target),
+  clearGoogleSession: () => inv('google:clear'),
+  privateTabs: open => ipcRenderer.send('private:tabs', open),
+  privateReady: () => inv('private:ready'),
   tabPreview: id => inv('tab:preview', id),
   screenshot: id => inv('tab:screenshot', id),
   ctx: (action, wcId, data) => inv('ctx', action, wcId, data),
@@ -35,6 +42,8 @@ contextBridge.exposeInMainWorld('emi', {
   siteInfo: (origin, id) => inv('site:info', origin, id),
   siteClear: (origin, id) => inv('site:clear', origin, id),
   metrics: ids => inv('app:metrics', ids),
+  systemMemory: () => inv('app:memory'),
+  windowMaterial: choice => inv('win:material', choice),
   pageSource: (url, incognito) => inv('page:source', url, !!incognito),
   openPdfs: () => inv('file:open-pdfs'),
   saveFile: (name, text) => inv('file:save', name, text),

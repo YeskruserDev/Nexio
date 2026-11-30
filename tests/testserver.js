@@ -1,6 +1,7 @@
 // made by ur local weird furry tech dude — coded by kaffein (fork changes)
 // Local fixtures for the UI tours.
 const http = require('http');
+const port = Number(process.env.NEXIO_TOUR_PORT || 47123);
 const LOGIN = `<!doctype html><title>Test Login</title><style>body{font:16px system-ui;background:#f4f4f7;display:grid;place-items:center;height:100vh;margin:0}form{background:#fff;padding:30px;border-radius:14px;box-shadow:0 10px 30px #0002;display:grid;gap:12px;width:300px}input{padding:10px;border:1px solid #ccc;border-radius:8px}button{padding:10px;border:0;border-radius:8px;background:#4f46e5;color:#fff}</style>
 <form method="post" action="/done"><h2>Sign in to TestSite</h2><input name="email" type="email" placeholder="Email" autocomplete="username"><input name="password" type="password" placeholder="Password" autocomplete="current-password"><button id="go">Sign in</button></form>`;
 
@@ -23,6 +24,7 @@ function samplePdf() {
 }
 
 http.createServer((req, res) => {
+  if (req.url === '/proxy-route') return res.end('direct');
   if (req.url === '/document') {
     const pdf = samplePdf();
     res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length });
@@ -31,6 +33,10 @@ http.createServer((req, res) => {
   if (req.url === '/private-download') {
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="private-fixture.txt"' });
     return res.end('Nexio private download test');
+  }
+  if (req.url.startsWith('/api/json')) {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    return res.end(JSON.stringify({ name: 'nexio', version: '2.9.0', pet: { name: 'slop', species: 'cat', likes: ['cookies', 'blocked ads'] }, links: { repo: 'https://github.com/kaffeindecaf/Nexio' }, items: Array.from({ length: 450 }, (_, i) => ({ id: i, ok: i % 3 !== 0, score: i / 7 })), nothing: null }));
   }
   if (req.url.startsWith('/login')) { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(LOGIN); }
   if (req.url.startsWith('/article')) {
@@ -49,4 +55,18 @@ http.createServer((req, res) => {
     return;
   }
   res.writeHead(404); res.end();
-}).listen(47123, '127.0.0.1', () => console.log('test server ready'));
+}).listen(port, '127.0.0.1', () => console.log('test server ready'));
+
+// The fixture never forwards traffic.
+const proxy = http.createServer((req, res) => {
+  if (req.url === 'http://127.0.0.1:' + port + '/proxy-route') return res.end('proxied');
+  if (req.url === 'http://127.0.0.1:' + port + '/stop-proxy') {
+    res.setHeader('Connection', 'close');
+    res.end('closing');
+    proxy.close();
+    return;
+  }
+  res.writeHead(502);
+  res.end();
+});
+proxy.listen(port + 1, '127.0.0.1');

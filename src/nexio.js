@@ -191,6 +191,20 @@ api.on('zoom-wheel', ({ wcId, dir }) => {
   if (t && t === active) setZoom(t.zoom + (dir === 'in' ? .1 : -.1));
 });
 
+/* ------------------------------------------------------------ faster loading: warm up connections */
+function nxPreconnect(url) { if (!active?.google && /^https?:\/\//.test(url || '')) api.preconnect(url, active && active.incognito); }
+$('#url').addEventListener('input', () => debounce('pc', () => {
+  const v = $('#url').value.trim();
+  if (tabSearchQuery(v) !== null) return;
+  const r = resolveInput(v);
+  if (/^https?:/.test(r) && !r.startsWith((ENGINES[S.settings.searchEngine] || ENGINES.google).url.split('%s')[0])) nxPreconnect(r);
+}, 250));
+document.addEventListener('mouseover', e => {
+  const tile = e.target.closest('.tile[data-i]'); if (tile) return nxPreconnect((S.settings.speedDial[+tile.dataset.i] || {}).u);
+  const bm = e.target.closest('.bm[data-i]'); if (bm) return nxPreconnect((S.bookmarks[+bm.dataset.i] || {}).url);
+  const row = e.target.closest('.row[data-h]'); if (row) return nxPreconnect((S.history[+row.dataset.h] || {}).url);
+}, { passive: true });
+
 /* ------------------------------------------------------------ tile tilt */
 document.addEventListener('mousemove', e => {
   const tile = e.target.closest && e.target.closest('.tile');
@@ -262,11 +276,17 @@ api.on('perm-cancel', id => {
   nxPermQueue.splice(index, 1);
   if (index === 0) nxShowPerm();
 });
+const NX_PERM_NAMES = {
+  'media-video': 'Camera', 'media-audio': 'Microphone', 'display-capture': 'Screen sharing',
+  geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard',
+  midi: 'MIDI devices', midiSysex: 'MIDI devices', pointerLock: 'Mouse lock',
+  openExternal: 'Open other apps', fullscreen: 'Full screen', 'idle-detection': 'Idle detection'
+};
 function nxShowPerm() {
   const bar = $('#perm-bar');
   const p = nxPermQueue[0];
   if (!p) return bar.classList.remove('show');
-  const host = hostOf(p.origin) || p.origin;
+  const host = p.origin;
   let what = p.label;
   if (p.permission === 'media' && p.media.length) what = p.media.includes('video') && p.media.includes('audio') ? 'use your camera and microphone' : p.media.includes('video') ? 'use your camera' : 'use your microphone';
   const ic = { media: 'camera', geolocation: 'compass', notifications: 'info', openExternal: 'fwd', 'display-capture': 'pip' }[p.permission] || 'shield';
@@ -335,12 +355,12 @@ async function renderPlugins(el) {
     <div class="pl-grid stagger" id="pl-grid"></div>
     <h2 class="pl-h">Chrome extensions <button type="button" class="beta dev-egg-trigger" aria-label="Experimental extensions easter egg">experimental</button></h2>
     <div class="card ext-card">
-      <p class="d">Paste a Chrome Web Store link to install an extension. Many work in Nexio; some need Chrome-only features and won't.</p>
-      <div class="ext-add"><input class="inp" id="ext-url" placeholder="https://chromewebstore.google.com/detail/…" spellcheck="false"><button class="btn primary" id="ext-go">${icon('download')}Install</button><button class="btn" id="ext-folder">${icon('folder')}Load unpacked…</button></div>
+      <p class="d">Nexio checks Store package signatures and shows their requested access before installing. Reinstall older Store extensions to activate them.</p>
+      <div class="ext-add"><input class="inp" id="ext-url" aria-label="Chrome Web Store link or extension ID" placeholder="Chrome Web Store link or extension ID" spellcheck="false"><button class="btn primary" id="ext-go">${icon('download')}Install</button><button class="btn" id="ext-folder">${icon('folder')}Load unpacked…</button></div>
       <div class="ext-status" id="ext-status"></div>
       <div class="ext-list" id="ext-list"></div>
     </div></div>`;
-  nxBindDevEgg($('.beta', el), 'extensions-cutout.png', 'Cat illustration');
+  nxBindDevEgg($('.beta', el), 'assets/dev/extensions-cutout.png', 'Cat illustration');
   hydrateIcons(el);
   const list = await api.pluginsList().catch(() => []);
   const grid = $('#pl-grid', el);
@@ -372,7 +392,12 @@ async function renderPlugins(el) {
     status.className = 'ext-status ok'; status.textContent = `Installed ${r.ext.name}`;
     nxRenderExtList();
   };
-  $('#ext-go', el).onclick = async () => { const v = $('#ext-url', el).value.trim(); if (!v) return; busy(true, 'Downloading and installing…'); done(await api.extInstallStore(v)); };
+  $('#ext-go', el).onclick = async () => {
+    const input = $('#ext-url', el).value.trim();
+    if (!input) return;
+    busy(true, 'Verifying package…');
+    done(await api.extInstallStore(input));
+  };
   $('#ext-folder', el).onclick = async () => { busy(true, 'Loading…'); done(await api.extInstallFolder()); };
   nxRenderExtList();
 }
@@ -386,7 +411,7 @@ async function nxRenderExtList() {
   const box = $('#ext-list');
   if (!box) return;
   const exts = await api.extList().catch(() => []);
-  box.innerHTML = exts.length ? exts.map(x => `<div class="ext-row" data-id="${esc(x.id)}">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : icon('puzzle')}<div class="ext-meta"><b>${esc(x.name)}</b><small>v${esc(x.version || '')} · ${esc(x.source === 'store' ? 'Chrome Web Store' : 'Unpacked')}</small></div>
+  box.innerHTML = exts.length ? exts.map(x => `<div class="ext-row" data-id="${esc(x.id)}">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : icon('puzzle')}<div class="ext-meta"><b>${esc(x.name)}</b><small>v${esc(x.version || '')} · ${esc(x.source === 'verified-store' ? 'Chrome Web Store' : 'Unpacked')}</small></div>
       ${x.popup ? `<button class="btn sm" data-a="popup">Open</button>` : ''}${x.options ? `<button class="btn sm" data-a="options">Options</button>` : ''}<button class="btn sm danger" data-a="remove">${icon('trash')}</button></div>`).join('')
     : '<div class="ext-none">No extensions yet.</div>';
   hydrateIcons(box);
@@ -668,7 +693,7 @@ async function nxBindExtra(el) {
   const ps = $('#perm-saved', el);
   if (ps) {
     const list = await api.permList().catch(() => []);
-    ps.innerHTML = list.length ? `<div class="sub-h small">Remembered site choices</div>` + list.map(p => `<div class="perm-row"><span>${esc(hostOf(p.origin) || p.origin)}</span><small>${esc(p.permission)}</small><b class="${p.allow ? 'ok' : 'no'}">${p.allow ? 'Allowed' : 'Blocked'}</b><button class="icon-btn" data-forget="${esc(p.origin)}|${esc(p.permission)}" title="Forget">${icon('x')}</button></div>`).join('') : '';
+    ps.innerHTML = list.length ? `<div class="sub-h small">Remembered site choices</div>` + list.map(p => `<div class="perm-row"><span>${esc(hostOf(p.origin) || p.origin)}</span><small>${esc(NX_PERM_NAMES[p.permission] || p.permission)}</small><b class="${p.allow ? 'ok' : 'no'}">${p.allow ? 'Allowed' : 'Blocked'}</b><button class="icon-btn" data-forget="${esc(p.origin)}|${esc(p.permission)}" title="Forget">${icon('x')}</button></div>`).join('') : '';
     $$('[data-forget]', ps).forEach(b => b.onclick = async () => { const [o, ...rest] = b.dataset.forget.split('|'); await api.permForget(o, rest.join('|')); b.closest('.perm-row').classList.add('out'); setTimeout(() => b.closest('.perm-row').remove(), dur(220)); });
   }
   const bl = $('#bk-list', el);

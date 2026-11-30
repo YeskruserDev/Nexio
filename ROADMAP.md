@@ -24,7 +24,9 @@ The current password flow uses a sandboxed preload and exact HTTPS origin checks
 
 ### Verify proxy privacy under failure
 
-Nexio now blocks HTTP requests while restoring a configured proxy and waits before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Authenticate Tor readiness instead of trusting that a local SOCKS port has opened. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
+Tor mode authenticates the launched process over a loopback control connection and checks bootstrap and the SOCKS listener before routing. On exit, Nexio blocks web requests and closes cached connections. Before adding explicit bypass rules, Nexio checks Chromium’s proxy resolution for IPv4 loopback, IPv6 loopback, and an ordinary HTTPS URL in each session. The settings label SOCKS4 as using local DNS. Packet captures and cross-platform privacy checks are still pending.
+
+Nexio now blocks new HTTP requests and closes existing connections before enabling or restoring a proxy. It waits until proxy setup finishes before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
 
 **Done when** documented proxy policies match the observed traffic on Windows and Linux, and the settings UI gives an accurate account of blocked, bypassed, and proxied traffic.
 
@@ -50,7 +52,9 @@ The profile menu opens fixed Google destinations in a dedicated Chromium session
 
 ### Verify extension packages before loading
 
-The experimental Chrome Store loader downloads and unpacks packages without independently checking their publisher signatures. Verify CRX3 proofs and the requested extension ID before extraction. Reject unsigned store packages and unsupported formats. Bound archive size and entry count, reject symlinks, extract to staging, inspect permissions, and activate atomically. Keep explicit developer loading separate and require an opt-in. Test extension updates, uninstall, path containment, and failure recovery. Review supported Electron APIs before promising compatibility with any extension.
+New Chrome Web Store installs require CRX3 publisher and extension identity proofs before extraction. Nexio bounds downloads and archive expansion, rejects ambiguous paths and file types, and shows declared access before activating a staged package. It checks the signed archive again at startup and restores the previous extension after a failed update. Older unverified packages remain disabled until reinstalled. Developer folders require separate consent.
+
+The signed fixture covers publisher and developer proofs, identity mismatch, byte changes, rollback, startup, and removal. Continue checking real extension compatibility across Windows and Linux.
 
 **Done when** valid packages install and modified or mismatched packages cannot reach the active profile, including through a failed update.
 
@@ -61,6 +65,8 @@ Private and Google downloads now stay out of the persistent download list. Downl
 **Done when** closing a private session leaves only user-requested files and the app can explain how to clear older download and history records.
 
 ### Make Linux a supported release target
+
+The Linux packages advertise HTTP, HTTPS, and PDF handlers. The desktop install script and application argument handling cover AppImage and tarball launches. Desktop and keyring testing across distributions is still pending.
 
 Test the AppImage and tarball on representative Ubuntu, Fedora, and Debian versions under Wayland and X11. Add installable desktop and MIME registration with safe argument handling. Verify opening PDFs and URLs from the file manager, default browser registration, keyring behavior, GPU fallback, portals for dialogs and screen sharing, and system Tor discovery. Measure startup before adding more distribution formats. Keep the Chromium sandbox enabled, with a documented recovery path for distributions that restrict unprivileged namespaces.
 
@@ -89,6 +95,12 @@ The blocker defaults to official uBlock Origin lists through Ghostery’s matchi
 Keep onboarding short and start with a usable tab. Offer theme preview, browser-data import, and privacy choices in a resumable checklist. Explain what the importer reads and show counts before saving. Surface the Google session, PDF opener, vertical tabs, and focus features once the user can browse. Test keyboard-only navigation, screen-reader names, high contrast, scaling, and reduced motion before expanding the wizard.
 
 **Done when** a new user can import chosen data and begin browsing with two or three clear decisions, including with assistive technology.
+
+### Match Slop's tips to the user's experience level (implemented)
+
+When the setup's developer option ("I build websites") is on, add one optional question that asks whether the user considers themselves a beginner, intermediate, or advanced developer. Store the answer as a plain setting and let Slop choose dev tips that fit: more explanation at beginner, terser and deeper notes at advanced. Keep the question skippable, default to intermediate, and make the level editable later in Settings. Do not gate any feature behind the answer.
+
+**Done when** a developer can pick a level during setup (or skip it) and Slop's developer tips visibly shift to match the chosen level, with the choice changeable afterwards.
 
 ## Low
 

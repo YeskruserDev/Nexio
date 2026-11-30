@@ -1,5 +1,5 @@
 'use strict';
-// made by ur local weird furry tech dude — coded by kaffein (fork changes)
+// made by ur localfurry t ech dude
 /* =====================================================================
    Nexio 2.4 — full screen, split view, peek, workspaces, calculator,
    paste chip, per-site zoom, gliding tab indicator, close poof, load sweep
@@ -120,9 +120,9 @@ showActive = function () {
   requestAnimationFrame(nxMoveTabIndicator);
 };
 const nxCloseTab4 = closeTab;
-closeTab = function (t) {
+closeTab = function (t, options) {
   if (nxSplit && (t === nxSplit.a || t === nxSplit.b)) nxSplit = null;
-  nxCloseTab4(t);
+  nxCloseTab4(t, options);
   nxLayoutSplit();
   setTimeout(nxMoveTabIndicator, dur(280) + 30);
 };

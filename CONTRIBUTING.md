@@ -19,17 +19,17 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 
 | Path | What it is |
 | --- | --- |
-| `main.js` | Main process: windows (including torn-off tab windows), sessions, ad blocking, VPN/Tor, downloads, permissions, password vault and every IPC handler. |
+| `main.js` | Main process: windows (including torn-off tab windows), sessions, ad blocking, browser proxy, downloads, permissions, password vault and every IPC handler. |
 | `preload.js` | The only bridge between the UI and the main process (`window.emi`). New IPC calls need a wrapper here. |
 | `lib/` | Ad-block engine, built-in plugins (`plugins.js`), Chrome-extension loader, encrypted password vault, reader mode. |
 | `src/index.html` | The browser window's layout and script order. |
 | `src/renderer.js` | The core: tabs, navigation, address bar, settings and the internal pages (`emi://newtab`, `emi://settings`â€¦). |
-| `src/nexio.js` â€¦ `src/nexio9.js` | Feature layers, one per release. Each one is a classic script that **wraps** earlier functions, for example `const base = updateTab; updateTab = function (t) { base(t); /* more */ };`. Add new features in the newest layer (or a new `nexioN.js`, added at the end of `index.html`). |
+| `src/nexio.js` â€¦ `src/nexio10.js` | Feature layers, one per release. Each one is a classic script that **wraps** earlier functions, for example `const base = updateTab; updateTab = function (t) { base(t); /* more */ };`. Add new features in the newest layer (or a new `nexioN.js`, added at the end of `index.html`). |
 | `src/fx.js` | Canvas effects: live wallpapers (`FX.register(name, drawFn)`), the intro and the outro. |
 | `src/styles.css` | All styles, appended per version. Every colour is a CSS variable so themes and Settings can restyle it live. |
 | `build/` | App icon, installer artwork and the NSIS installer script. |
 | `tests/` | Automated UI tours (see below). |
-| `tor/` | The bundled Tor client for the free VPN on Windows. |
+| `tor/` | The bundled Tor client for the browser proxy on Windows. |
 
 ### Rules of thumb
 
@@ -52,6 +52,8 @@ Screenshots land in `tests/out/<name>/`. Look at them: a tour can pass while som
 
 The security tour uses a local fixture and prints `SECURITY-TOUR-END` on completion. Check the log for any `step error` entries.
 
+Run `node tests/credential-tour.js` in a desktop session with working secure storage to exercise password save and fill over HTTPS. Install OpenSSL or set `NEXIO_OPENSSL` to its executable path. The tour uses a temporary certificate and profile and checks the guest console for the fixture password.
+
 ## Building
 
 ```bash
@@ -59,7 +61,11 @@ npm run dist        # Windows installer -> dist/Nexio-Setup.exe
 npm run dist:linux  # Linux AppImage + tar.gz (run on Linux)
 ```
 
-Pushing a tag like `v2.7.0` builds both and attaches them to a GitHub Release (`.github/workflows/release.yml`).
+Before cutting a release, protect the `v*` tags and require reviewers on the GitHub environments `windows-signing` and `release`. Set the Windows signing certificate and password as `WINDOWS_CERT` and `WINDOWS_CERT_PASSWORD` in `windows-signing`. In that environment, set `WINDOWS_SIGNER_SHA256` to the 64 hexadecimal digits of the signing certificate's SHA-256 fingerprint. Renew the fingerprint when rotating the certificate.
+
+Set an ASCII-armored private signing key in the `RELEASE_GPG_PRIVATE_KEY` secret in `release`. If it has a passphrase, set `RELEASE_GPG_PASSPHRASE` there too. Set the repository variables `RELEASE_GPG_PUBLIC_KEY` to the ASCII-armored public key and `RELEASE_GPG_FINGERPRINT` to its 40-character fingerprint. Tagged builds embed the public key before packaging. Use the same fingerprint for signing and remove any conflicting environment variable. Publish the GPG public key, its fingerprint, and the Windows signing certificate fingerprint through a maintainer-controlled channel.
+
+Dependabot tracks Electron updates daily. The maintainer handling releases should triage known exploited engine issues the same day and test an upgrade with a copy of a profile from the previous release before tagging. Use a stable tag such as `v2.9.1` that matches `package.json`. The tag builds the Windows and Linux packages, verifies the Windows signatures, and signs the checksums and versioned update manifest before publication.
 
 ## Pull requests
 

@@ -28,58 +28,24 @@ createView = function (t, url) {
   const v = t.view;
   v.addEventListener('dom-ready', () => {
     if (t.google || isPdfUrl(v.getURL())) return;
-    if (S.settings.gestures !== false) v.executeJavaScript(nxGestureJs()).catch(() => { });
     nxApplyVolume(t);
-  });
-  v.addEventListener('console-message', e => {
-    const m = e.message || '';
-    if (m.startsWith(NX_G_TOKEN)) nxRunGesture(t, m.slice(NX_G_TOKEN.length));
   });
 };
 
-/* ------------------------------------------------------------ 2. mouse gestures: hold the right button and draw */
-const NX_G_TOKEN = '⁣nxg' + Math.random().toString(36).slice(2, 10) + ':';
+/* ------------------------------------------------------------ 2. mouse gestures */
 const NX_GESTURES = { L: ['back', 'Back'], R: ['fwd', 'Forward'], U: ['up', 'Top of page'], D: ['down', 'Bottom of page'], UD: ['reload', 'Reload'], DU: ['reload', 'Reload'], DR: ['x', 'Close tab'], DL: ['history', 'Reopen closed tab'], UR: ['fwd', 'Next tab'], UL: ['back', 'Previous tab'], RL: ['newtab', 'New tab'] };
-function nxGestureJs() {
-  const accent = (S.settings.colors && S.settings.colors.accent) || '#ffffff';
-  return `(() => {
-  if (window.__nxG) return; window.__nxG = 1;
-  const TOK = ${JSON.stringify(NX_G_TOKEN)}, COL = ${JSON.stringify(accent)};
-  let down = null, pts = [], drawn = false, eat = false, cv = null, g = null;
-  const dirOf = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1]; return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy > 0 ? 'D' : 'U'); };
-  const shape = () => { let out = '', anchor = pts[0]; for (const p of pts) { if (Math.hypot(p[0] - anchor[0], p[1] - anchor[1]) < 34) continue; const d = dirOf(anchor, p); if (out[out.length - 1] !== d) out += d; anchor = p; } return out.slice(0, 3); };
-  const clear = () => { if (cv) { cv.remove(); cv = null; g = null; } };
-  addEventListener('mousedown', e => { if (e.button === 2) { down = [e.clientX, e.clientY]; pts = [down]; drawn = false; } else { down = null; clear(); } }, true);
-  addEventListener('mousemove', e => {
-    if (!down || !(e.buttons & 2)) return;
-    pts.push([e.clientX, e.clientY]);
-    if (!drawn && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 18) {
-      drawn = true;
-      cv = document.createElement('canvas'); cv.width = innerWidth; cv.height = innerHeight;
-      cv.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none';
-      document.documentElement.appendChild(cv); g = cv.getContext('2d');
-    }
-    if (g) { g.clearRect(0, 0, cv.width, cv.height); g.lineWidth = 4; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = COL; g.shadowColor = COL; g.shadowBlur = 10; g.globalAlpha = .85; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
-  }, true);
-  addEventListener('mouseup', e => {
-    if (e.button !== 2 || !down) return;
-    const s = drawn ? shape() : '';
-    down = null; clear();
-    if (!s) return;
-    eat = true; setTimeout(() => { eat = false; }, 400);
-    if (s === 'U') { scrollTo({ top: 0, behavior: 'smooth' }); console.debug(TOK + 'U'); return; }
-    if (s === 'D') { scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }); console.debug(TOK + 'D'); return; }
-    console.debug(TOK + s);
-  }, true);
-  addEventListener('contextmenu', e => { if (eat) { e.preventDefault(); e.stopImmediatePropagation(); eat = false; } }, true);
-})()`;
-}
+api.on('guest-gesture', ({ id, stroke }) => {
+  if (S.settings.gestures === false || !active?.ready || active.view.getWebContentsId() !== id) return;
+  nxRunGesture(active, stroke);
+});
+
 function nxRunGesture(t, s) {
   const g = NX_GESTURES[s];
   if (!g) return;
   nxGestureBadge(g[0], g[1]);
   if (t !== active) return;
-  const run = { L: goBack, R: goFwd, UD: () => reload(), DU: () => reload(), DR: () => closeTab(t), DL: reopenClosed, UR: () => cycleTab(1), UL: () => cycleTab(-1), RL: () => createTab() }[s];
+  const scroll = top => t.view.executeJavaScript(top ? 'scrollTo({ top: 0, behavior: "smooth" })' : 'scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" })').catch(() => {});
+  const run = { U: () => scroll(true), D: () => scroll(false), L: goBack, R: goFwd, UD: () => reload(), DU: () => reload(), DR: () => closeTab(t), DL: reopenClosed, UR: () => cycleTab(1), UL: () => cycleTab(-1), RL: () => createTab() }[s];
   if (run) run();
   if (!S.settings.gesturesSeen) { S.settings.gesturesSeen = true; saveSettings(); setTimeout(() => toast('Mouse gestures: hold right-click and draw. ← back, → forward, ↓→ close tab, ↑↓ reload (Settings → Browsing)', 'ok', 6500), 500); }
 }
@@ -313,21 +279,41 @@ activate = function (t) {
 /* ------------------------------------------------------------ 6. "switch to tab" suggestions in the address bar */
 const nxBuildSug9 = buildSuggestions;
 buildSuggestions = function (q) {
-  nxBuildSug9(q);
-  const ql = String(q || '').trim().toLowerCase();
-  if (ql.length < 2 || !sugg.length) return;
-  const hits = tabs.filter(x => x !== active && !x.closing && ((x.title || '').toLowerCase().includes(ql) || (!x.internal && (x.url || '').toLowerCase().includes(ql)))).slice(0, 3);
-  if (!hits.length) return;
+  const tabQuery = tabSearchQuery(q);
+  const onlyTabs = tabQuery !== null;
+  if (!onlyTabs) nxBuildSug9(q);
+  const query = (tabQuery ?? q.trim()).toLowerCase();
+  if (!onlyTabs && query.length < 2) return;
+  const terms = onlyTabs ? query.split(/\s+/).filter(Boolean) : [query];
+  const hits = [];
+  for (const tab of tabs) {
+    if ((!onlyTabs && tab === active) || tab.closing ||
+        !!tab.incognito !== !!active?.incognito || !!tab.google !== !!active?.google) continue;
+    const text = `${tab.title || ''} ${tab.internal ? 'emi://' + tab.internal : tab.url || ''}`.toLowerCase();
+    if (!terms.every(term => text.includes(term))) continue;
+    hits.push(tab);
+    if (hits.length === (onlyTabs ? 8 : 3)) break;
+  }
   const box = $('#suggest'), first = box.querySelector('.sg');
-  sugg.splice(1, 0, ...hits.map(x => ({ kind: 'tab', tab: x, url: x.url, title: x.title })));
-  if (first) first.insertAdjacentHTML('afterend', hits.map(x => `<div class="sg tabsw" data-i="0">${x.favicon ? `<img src="${esc(x.favicon)}" alt="">` : icon(x.internal ? 'sparkle' : 'tabs')}<span class="t">${esc(x.title || x.url)}</span><span class="u sw">${icon('tabs')}Switch to tab</span></div>`).join(''));
+  const matches = hits.map(tab => ({ kind: 'tab', tab, url: tab.url, title: tab.title }));
+  const rows = hits.map(tab => `<div class="sg tabsw" data-i="0">${tab.favicon ? `<img src="${esc(tab.favicon)}" alt="">` : icon(tab.internal ? 'sparkle' : 'tabs')}<span class="t">${esc(tab.title || tab.url)}</span><span class="u sw">${tab === active ? 'Current tab' : 'Switch to tab'}</span></div>`).join('');
+  if (onlyTabs) {
+    sugg = matches;
+    suggSel = 0;
+    box.innerHTML = rows || '<div class="ts-none" role="status">No matching open tabs</div>';
+    box.classList.add('show');
+  } else {
+    if (!first || !hits.length) return;
+    sugg.splice(1, 0, ...matches);
+    first.insertAdjacentHTML('afterend', rows);
+  }
   $$('.sg', box).forEach((el, k) => { el.dataset.i = k; el.classList.toggle('sel', k === suggSel); });
   $$('img', box).forEach(img => img.onerror = () => img.replaceWith(document.createRange().createContextualFragment(icon('tabs'))));
 };
 const nxPickSug9 = pickSuggestion;
 pickSuggestion = function (i, newTab) {
   const s = sugg[i];
-  if (s && s.kind === 'tab') { $('#suggest').classList.remove('show'); $('#url').blur(); if (tabs.includes(s.tab)) activate(s.tab); return; }
+  if (s && s.kind === 'tab') { $('#suggest').classList.remove('show'); $('#url').blur(); if (tabs.includes(s.tab) && !s.tab.closing) activate(s.tab); return; }
   return nxPickSug9(i, newTab);
 };
 // clicking a suggestion row goes through pickSuggestion too

@@ -210,7 +210,7 @@ function nxShortcutSheet() {
   const w = document.createElement('div');
   w.id = 'kb-sheet';
   w.innerHTML = `<div class="kb"><h3><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="Keyboard shortcuts illustration">${icon('keyboard')}</button>Keyboard shortcuts<span>Press Ctrl + / or Esc to close</span></h3><div class="kb-grid">${groups.map(([g, l], gi) => `<div class="kb-col" style="animation-delay:${dur(gi * 60)}ms"><b>${g}</b>${l.map(([k, d]) => `<div class="kb-row"><span>${d}</span><span>${k.split('+').map(x => `<kbd class="k">${esc(x)}</kbd>`).join('')}</span></div>`).join('')}</div>`).join('')}</div></div>`;
-  nxBindDevEgg($('.dev-egg-icon', w), 'source.gif', 'White cartoon cat with a puff of smoke');
+  nxBindDevEgg($('.dev-egg-icon', w), 'assets/slop/slop.png', 'Slop, a white cartoon cat, smoking');
   hydrateIcons(w);
   document.body.appendChild(w);
   w.addEventListener('mousedown', e => { if (e.target === w) w.remove(); });
@@ -272,7 +272,9 @@ renderSettings = function (el) {
       <div class="opt"><div class="ol"><b>Search suggestions</b><small>Show ideas from your search engine while you type in the address bar</small></div><div class="oc"><label class="switch"><input type="checkbox" id="nx-sug" ${s.searchSuggest ? 'checked' : ''}><b></b></label></div></div>`);
     hydrateIcons(br);
     api.appDefault().then(d => { const st = $('#nx-def-state', el); if (st) st.textContent = d.isDefault ? 'Nexio is your default browser ✓' : 'Links from other apps open in another browser'; });
-    $('#nx-def', el).onclick = () => api.makeDefault();
+    $('#nx-def', el).onclick = async () => {
+      if (await api.makeDefault() === false) toast('Register the Nexio desktop entry, then try again.', 'err');
+    };
     $('#nx-sug', el).onchange = e => { s.searchSuggest = e.target.checked; saveSettings(); };
   }
   const about = $('#sec-about', el);

@@ -88,6 +88,61 @@ test('PIN guards reads and writes after restarting', t => {
   assert.throws(() => locked.get(id), /Unlock the password vault/);
 });
 
+test('a live vault backs up its last ciphertext if the file on disk changes', t => {
+  const { file, open } = fixture(t);
+  const vault = open();
+  const { id } = vault.upsert(origin, '', password);
+  const original = fs.readFileSync(file);
+
+  fs.writeFileSync(file, JSON.stringify({ password }));
+  vault.edit(id, { password: 'updated fixture password' });
+  assert.deepEqual(fs.readFileSync(file + '.bak'), original);
+
+  fs.writeFileSync(file, 'damaged');
+  assert.equal(open().get(id).password, password);
+});
+
+test('recovery uses the current PIN after adding, changing or removing it', t => {
+  const { file, open } = fixture(t);
+  const vault = open();
+  const { id } = vault.upsert(origin, '', password);
+  vault.setPin('1234');
+  fs.writeFileSync(file, 'damaged');
+
+  const recovered = open();
+  assert.throws(() => recovered.get(id), /Unlock the password vault/);
+  assert.equal(recovered.unlock('1234').ok, true);
+  recovered.setPin('5678');
+  fs.writeFileSync(file, 'damaged');
+
+  const changed = open();
+  assert.equal(changed.unlock('1234').error, 'Wrong PIN');
+  assert.equal(changed.unlock('5678').ok, true);
+  changed.setPin('');
+  fs.writeFileSync(file, 'damaged');
+  assert.equal(open().get(id).password, password);
+});
+
+test('a failed backup refresh cannot restore the old PIN policy', t => {
+  const { file, open } = fixture(t);
+  const vault = open();
+  const { id } = vault.upsert(origin, '', password);
+  vault.upsert(origin, 'second', password);
+  assert.equal(fs.existsSync(file + '.bak'), true);
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === file + '.bak') throw new Error('could not install backup');
+    return rename(from, to);
+  });
+
+  vault.setPin('1234');
+  assert.equal(fs.existsSync(file + '.bak'), false);
+  const reopened = open();
+  assert.throws(() => reopened.get(id), /Unlock the password vault/);
+  assert.equal(reopened.unlock('1234').ok, true);
+  assert.equal(reopened.get(id).password, password);
+});
+
 test('failed writes roll back and unavailable encryption disables access', t => {
   const { file, safeStorage, open } = fixture(t);
   const vault = open();

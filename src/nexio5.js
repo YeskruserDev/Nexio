@@ -18,7 +18,7 @@ Object.assign(I, {
   cookie: '<path d="M12 3a9 9 0 1 0 9 9 3 3 0 0 1-3.5-3.5A3 3 0 0 1 14 5a2 2 0 0 1-2-2z"/><circle cx="8.5" cy="11" r="1"/><circle cx="12" cy="15.5" r="1"/><circle cx="15.5" cy="12.5" r="1"/>',
   next: '<path d="M6 5l9 7-9 7zM18 5v14"/>'
 });
-Object.assign(DEFAULT_SETTINGS, { verticalTabs: false, vtabsWidth: 240, boosts: {}, weatherCity: '', weatherUnit: 'c', memorySaver: 0, tabGroupState: null });
+Object.assign(DEFAULT_SETTINGS, { verticalTabs: false, vtabsWidth: 240, boosts: {}, weatherCity: '', weatherUnit: 'c', memorySaver: 0, sleepWhenLowMemory: true, tabGroupState: null });
 
 /* ------------------------------------------------------------ tab groups */
 const NX_GCOLORS = { grey: '#9aa0a6', blue: '#5b9cff', red: '#ff5f6d', yellow: '#ffd24a', green: '#3ddc84', pink: '#ff6ec7', purple: '#a98bff', cyan: '#3fd6e8', orange: '#ff9a3c' };
@@ -129,7 +129,7 @@ createTab = function (url, o = {}) {
   return t;
 };
 const nxCloseTab5 = closeTab;
-closeTab = function (t) { nxCloseTab5(t); if (t && t.group) setTimeout(() => { nxRenderGroups(); nxSaveGroups(); }, dur(280) + 40); };
+closeTab = function (t, options) { nxCloseTab5(t, options); if (t && t.group) setTimeout(() => { nxRenderGroups(); nxSaveGroups(); }, dur(280) + 40); };
 const nxActivate5 = activate;
 activate = function (t) {
   if (t && t.group) { const g = nxGroupOf(t); if (g && g.collapsed) g.collapsed = false; }
@@ -222,7 +222,6 @@ document.addEventListener('dragover', e => {
 }, true);
 
 /* ------------------------------------------------------------ site info (click the lock) */
-const NX_PERM_NAMES = { media: 'Camera & microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard', midi: 'MIDI devices', midiSysex: 'MIDI devices', pointerLock: 'Mouse lock', 'display-capture': 'Screen sharing', openExternal: 'Open other apps', fullscreen: 'Full screen', 'idle-detection': 'Idle detection', hid: 'HID devices', serial: 'Serial ports', usb: 'USB devices' };
 async function nxSiteInfo() {
   const t = active;
   if (!t || !t.ready || t.internal || !/^https?:/.test(t.url)) return;
@@ -437,7 +436,7 @@ function nxTaskManager() {
     <p class="d">Sleeping tabs release their web pages and reload when selected. Tabs sharing a process show the same memory and CPU figures. The total counts each process once.</p></div>`;
   hydrateIcons(w);
   document.body.appendChild(w);
-  nxBindDevEgg($('.tm-egg', w), 'tasks-cutout.png', 'Cat illustration');
+  nxBindDevEgg($('.tm-egg', w), 'assets/dev/tasks-cutout.png', 'Cat illustration');
   let timer = null;
   const close = () => { clearInterval(timer); w.classList.add('out'); setTimeout(() => w.remove(), dur(240)); };
   $('[data-x]', w).onclick = close;
@@ -487,12 +486,31 @@ function nxMemorySaver() {
   if (!n) return;
   const awake = tabs.filter(t => t.view && !t.internal && !t.sleeping && !t.closing);
   if (awake.length <= n) return;
-  awake.filter(canSleepTab)
+  awake.filter(canAutoSleepTab)
     .sort((a, b) => a.lastActive - b.lastActive)
     .slice(0, awake.length - n)
     .forEach(sleepTab);
 }
 setInterval(nxMemorySaver, 20000);
+
+// When the computer itself is short on RAM, put the least recently used background tab to sleep,
+// one every 15 s until there's room again. Works the same on Windows and Linux (see lib/system-memory.js).
+let nxPressureBusy = false;
+async function nxSleepUnderPressure() {
+  if (!S.settings || S.settings.sleepWhenLowMemory === false || nxPressureBusy || !api.systemMemory) return;
+  nxPressureBusy = true;
+  try {
+    const m = await api.systemMemory();
+    if (!m || !m.low) return;
+    const [t] = tabs.filter(canAutoSleepTab)
+      .sort((a, b) => a.lastActive - b.lastActive);
+    if (t) {
+      sleepTab(t);
+      console.log(`memory: ${m.availableMB} MB of ${m.totalMB} MB free, put "${hostOf(t.url)}" to sleep`);
+    }
+  } catch { } finally { nxPressureBusy = false; }
+}
+setInterval(nxSleepUnderPressure, 15000);
 
 /* ------------------------------------------------------------ tab search (Ctrl+Shift+A) */
 function nxTabSearch() {
@@ -597,10 +615,22 @@ renderSettings = function (el) {
   const pf = $('#sec-performance', el);
   if (pf) {
     pf.insertAdjacentHTML('beforeend', opt('Memory saver', 'Set a target for awake tabs. Eligible background tabs sleep in order of least recent use.', `<select class="inp" id="nx-ms" aria-label="Target number of awake tabs">${[[0, 'Off'], [4, '4 tabs'], [6, '6 tabs'], [8, '8 tabs'], [12, '12 tabs'], [20, '20 tabs']].map(([v, l]) => `<option value="${v}" ${+s.memorySaver === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
+      opt('Sleep tabs when memory is low', 'If your computer starts running out of RAM, the tabs you used least recently go to sleep first.', `<label class="switch"><input type="checkbox" id="nx-lowmem" ${s.sleepWhenLowMemory !== false ? 'checked' : ''}><b></b></label>`) +
+      opt('Always keep sites awake', 'Enter domains separated by commas. Subdomains and pinned tabs stay awake during automatic sleeping.', `<input class="inp" id="nx-keep-awake" aria-label="Always keep sites awake" spellcheck="false" placeholder="example.com" value="${esc(Array.isArray(s.keepAwakeHosts) ? s.keepAwakeHosts.join(', ') : '')}">`) +
       opt('Task manager', 'See memory and CPU use by browser process (Shift+Esc).', `<button class="btn sm" id="nx-tm">${icon('cpu')}Open</button>`));
     hydrateIcons(pf);
     $('#nx-ms', el).onchange = e => { s.memorySaver = +e.target.value; saveSettings(); nxMemorySaver(); };
     $('#nx-tm', el).onclick = nxTaskManager;
+    $('#nx-lowmem', el).onchange = e => { s.sleepWhenLowMemory = e.target.checked; saveSettings(); };
+    $('#nx-keep-awake', el).onchange = e => {
+      const input = e.target;
+      const domains = input.value.trim().split(/[,\s]+/).filter(Boolean);
+      s.keepAwakeHosts = [...new Set(domains.map(domain =>
+        hostOf(/^https?:\/\//i.test(domain) ? domain : 'https://' + domain).replace(/\.$/, '')
+      ).filter(Boolean))];
+      input.value = s.keepAwakeHosts.join(', ');
+      saveSettings();
+    };
   }
   const css = $('#sec-css', el);
   if (css) {

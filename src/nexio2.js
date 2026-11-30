@@ -200,6 +200,10 @@ async function renderPasswords(el) {
     el.innerHTML = `<div class="page">${head}</div><div class="card pw-empty">${icon('alert')}<b>Secure storage isn’t available</b><p>${navigator.platform.startsWith('Win') ? 'Windows data protection could not be used.' : 'Install and unlock a keyring (GNOME Keyring or KWallet) so Nexio can encrypt your passwords.'} Nexio won’t store passwords without it.</p></div></div>`;
     return;
   }
+  if (st.broken) {
+    el.innerHTML = '<div class="card pw-empty"><b>Nexio could not open the password vault or its encrypted backup.</b><p>Keep both vault files and check that your OS account and keyring are available.</p></div>';
+    return;
+  }
   if (st.locked) {
     el.innerHTML = `<div class="page pw-lock-page"><div class="pw-lock"><div class="pw-lock-ic">${icon('lock')}</div><h2>Passwords are locked</h2><p>Enter your PIN to view them.</p>
       <form id="pw-unlock"><input class="inp pw-pin" id="pw-pin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN" autocomplete="off"><button class="btn primary">${icon('key')}Unlock</button></form><div class="pw-err" id="pw-err"></div></div></div>`;
@@ -230,7 +234,7 @@ async function renderPasswords(el) {
           <div class="opt"><div class="ol"><b>Symbols</b></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-sym" checked><b></b></label></div></div>
           <div class="btns"><button class="btn" id="pw-regen">${icon('reload')}New</button><button class="btn primary" id="pw-copy-gen">${icon('copy')}Copy</button></div></div>
         <div class="card"><h2>${icon('settings')}Options</h2>
-          <div class="opt"><div class="ol"><b>Offer to save &amp; autofill</b><small>Shows a “Save password?” prompt and a fill menu on login forms</small></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-on" ${S.settings.passwordManager !== false ? 'checked' : ''}><b></b></label></div></div>
+          <div class="opt"><div class="ol"><b>Offer to save &amp; autofill</b><small>Click a login field or press Alt+Down to open the browser’s password menu</small></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-on" ${S.settings.passwordManager !== false ? 'checked' : ''}><b></b></label></div></div>
           <div class="opt"><div class="ol"><b>PIN lock</b><small>Ask for a PIN before showing or copying passwords</small></div><div class="oc"><button class="btn sm" id="pw-pin-set">${st.hasPin ? 'Change' : 'Set PIN'}</button>${st.hasPin ? `<button class="btn sm danger" id="pw-pin-off">Remove</button>` : ''}</div></div>
           <div class="opt"><div class="ol"><b>Import</b><small>CSV exported from Chrome, Edge, Brave, Opera or Firefox</small></div><div class="oc"><button class="btn sm" id="pw-import">${icon('upload')}Import</button></div></div>
           <div class="opt"><div class="ol"><b>Export</b><small>Unencrypted CSV — keep it safe and delete it after use</small></div><div class="oc"><button class="btn sm" id="pw-export">${icon('download')}Export</button></div></div>
@@ -266,8 +270,10 @@ async function renderPasswords(el) {
         if (a === 'copyu') { await api.pw.copy(id, 'user'); toast('Username copied'); }
         if (a === 'copyp') { await api.pw.copy(id, 'pass'); toast('Password copied — clipboard clears in 30 s', 'ok'); }
         if (a === 'edit') {
-          const cur = await api.pw.reveal(id).catch(() => '');
-          const r = await modal('Edit login for ' + x.site, [{ label: 'Username', value: x.username }, { label: 'Password', value: cur }], 'Save');
+          const r = await modal('Edit login for ' + x.site, [
+            { label: 'Username', value: x.username },
+            { label: 'New password', placeholder: 'Leave blank to keep the saved password', secret: true }
+          ], 'Save');
           if (r) { await api.pw.edit(id, { username: r[0], password: r[1] }); renderInternal('passwords'); toast('Saved', 'ok'); }
         }
         if (a === 'del') {
@@ -280,7 +286,7 @@ async function renderPasswords(el) {
   draw();
   $('#pw-q', el).oninput = e => { nxPwFilter = e.target.value; draw(); };
   $('#pw-add', el).onclick = async () => {
-    const r = await modal('Add a password', [{ label: 'Website', placeholder: 'example.com' }, { label: 'Username', placeholder: 'you@example.com' }, { label: 'Password', placeholder: '' }], 'Add');
+    const r = await modal('Add a password', [{ label: 'Website', placeholder: 'example.com' }, { label: 'Username', placeholder: 'you@example.com' }, { label: 'Password', secret: true }], 'Add');
     if (!r || !r[0] || !r[2]) return;
     try { await api.pw.add(resolveInput(r[0]), r[1], r[2]); renderInternal('passwords'); toast('Password added', 'ok'); } catch (e) { toast(String(e.message || e), 'err'); }
   };
@@ -295,9 +301,12 @@ async function renderPasswords(el) {
   // options
   $('#pw-on', el).onchange = e => { S.settings.passwordManager = e.target.checked; saveSettings(); };
   $('#pw-pin-set', el).onclick = async () => {
-    const r = await modal(st.hasPin ? 'Change your PIN' : 'Set a PIN (4–12 digits)', [{ label: 'New PIN', placeholder: '••••' }, { label: 'Repeat PIN', placeholder: '••••' }], 'Save');
+    const r = await modal(st.hasPin ? 'Change your PIN' : 'Set a PIN (4–12 digits)', [
+      { label: 'New PIN', secret: true }, { label: 'Repeat PIN', secret: true }
+    ], 'Save');
     if (!r) return;
     if (r[0] !== r[1]) return toast('The PINs don’t match', 'err');
+    if (!/^\d{4,12}$/.test(r[0])) return toast('Enter a PIN with 4–12 digits', 'err');
     const res = await api.pw.setPin(r[0]);
     if (res.error) return toast(res.error, 'err');
     toast('PIN set — passwords now lock after 10 minutes', 'ok'); renderInternal('passwords');
@@ -341,9 +350,10 @@ renderSettings = function (el) {
 let nxSugSeq = 0;
 $('#url').addEventListener('input', () => {
   const q = $('#url').value.trim();
-  if (!S.settings.searchSuggest || active?.incognito || active?.google || !q || /^[a-z]+:\/\//i.test(q) || q.length > 120) return;
   const seq = ++nxSugSeq;
+  if (!S.settings.searchSuggest || active?.incognito || active?.google || !q || tabSearchQuery(q) !== null || /^[a-z]+:\/\//i.test(q) || q.length > 120) return;
   debounce('sug', async () => {
+    if (seq !== nxSugSeq || $('#url').value.trim() !== q) return;
     const list = await api.suggest(q, active && active.incognito).catch(() => []);
     if (seq !== nxSugSeq || $('#url').value.trim() !== q || !$('#suggest').classList.contains('show') || !list.length) return;
     const engine = (ENGINES[S.settings.searchEngine] || ENGINES.google);
@@ -425,7 +435,7 @@ updateTab = function (t) { nxUpdateTab2(t); if (t.pinned) nxSavePinned(); };
 
 /* ------------------------------------------------------------ small fixes */
 const nxCloseTabBase = closeTab;
-closeTab = function (t) { hidePreview(); nxCloseTabBase(t); if (t && t.pinned) nxSavePinned(); };
+closeTab = function (t, options) { hidePreview(); nxCloseTabBase(t, options); if (t && t.pinned) nxSavePinned(); };
 reopenClosed = function () {
   let c;
   while ((c = S.closed.pop()) && /^emi:\/\/newtab/.test(c.url)) { /* skip empty new tabs */ }
@@ -454,25 +464,31 @@ toggleBookmark = function () {
   if (!was && active && S.bookmarks.some(b => b.url === active.url)) nxBurst($('#btn-star'));
 };
 
-/* ------------------------------------------------------------ theme switch: circular reveal */
-let nxLastPointer = { x: innerWidth / 2, y: 80 };
-document.addEventListener('pointerdown', e => { nxLastPointer = { x: e.clientX, y: e.clientY }; }, true);
-function nxReveal(change) {
-  const can = document.startViewTransition && active && active.internal && +S.settings.animSpeed > 0 && S.settings.perfMode !== 'extreme';
-  if (!can) return change();
-  const { x, y } = nxLastPointer;
-  const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  document.documentElement.classList.add('vt');
-  const vt = document.startViewTransition(change);
-  vt.ready.then(() => document.documentElement.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] }, { duration: dur(650) + 1, easing: 'cubic-bezier(.3,.8,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => { });
-  vt.finished.finally(() => document.documentElement.classList.remove('vt'));
+/* ------------------------------------------------------------ theme crossfade */
+let nxThemeTransition;
+function nxFadeTheme(change) {
+  if (!document.startViewTransition || !+S.settings.animSpeed || S.settings.perfMode === 'extreme' ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  const root = document.documentElement;
+  nxThemeTransition?.skipTransition();
+  root.style.setProperty('--theme-fade', `${dur(280)}ms`);
+  root.classList.add('theme-fading');
+  const transition = document.startViewTransition(change);
+  nxThemeTransition = transition;
+  transition.ready.catch(() => {});
+  const cleanup = () => {
+    if (nxThemeTransition !== transition) return;
+    nxThemeTransition = null;
+    root.classList.remove('theme-fading');
+  };
+  transition.finished.then(cleanup, cleanup);
 }
 document.addEventListener('click', e => {
   const card = e.target.closest && e.target.closest('#sec-appearance .theme[data-theme]');
   if (!card) return;
   e.stopImmediatePropagation();
   const k = card.dataset.theme, s = S.settings;
-  nxReveal(() => {
+  nxFadeTheme(() => {
     s.theme = k; s.themeCss = '';
     if (THEMES[k]) { s.colors = { ...THEMES[k] }; delete s.colors.name; delete s.colors.style; }
     settingChanged('theme');
@@ -481,7 +497,7 @@ document.addEventListener('click', e => {
   });
 }, true);
 const nxApplyTheme2 = applyTheme;
-applyTheme = function (k) { nxReveal(() => nxApplyTheme2(k)); };
+applyTheme = function (k) { nxFadeTheme(() => nxApplyTheme2(k)); };
 
 /* ------------------------------------------------------------ menu + palette */
 const nxMainMenu2 = mainMenu;

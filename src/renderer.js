@@ -180,6 +180,13 @@ const saveSettings = () => debounce('settings', () => api.storeSet('settings', S
 const saveBookmarks = () => api.storeSet('bookmarks', { entries: S.bookmarks, folders: S.bookmarkFolders });
 const saveHistory = () => debounce('history', () => api.storeSet('history', S.history.slice(0, 5000)), 800);
 const saveSession = () => debounce('session', () => api.storeSet('session', tabs.filter(t => !t.incognito && !t.google).map(t => t.url).filter(Boolean)), 500);
+let hadPrivateTabs = false;
+function reportPrivateTabs() {
+  const open = !!S.win?.incognito || tabs.some(t => t.incognito);
+  if (open === hadPrivateTabs) return;
+  hadPrivateTabs = open;
+  api.privateTabs(open);
+}
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const dur = ms => ms * (reducedMotion.matches ? 0 : S.settings?.animSpeed ?? 1);
@@ -261,13 +268,13 @@ function closePop() {
   setTimeout(() => p.el.remove(), dur(90) + 10);
 }
 function nxBindDevEgg(button, file, description) {
-  button.addEventListener('click', () => {
+  button?.addEventListener('click', () => {
     const dialog = document.createElement('dialog');
     dialog.className = 'dev-egg';
     dialog.setAttribute('aria-label', 'Developer easter egg');
 
     const art = new Image();
-    art.src = 'assets/dev/' + file;
+    art.src = file;
     art.alt = description;
 
     const close = document.createElement('button');
@@ -331,13 +338,24 @@ function modal(title, fields, okLabel = 'Save') {
   return new Promise(resolve => {
     const w = document.createElement('div');
     w.className = 'modal-wrap';
-    w.innerHTML = `<form class="modal"><h3>${esc(title)}</h3>${fields.map((f, i) => `<label>${esc(f.label)}</label><input class="inp" name="f${i}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" spellcheck="false">`).join('')}
+    w.innerHTML = `<form class="modal"><h3>${esc(title)}</h3>${fields.map((f, i) => `<label>${esc(f.label)}</label><input class="inp" name="f${i}" ${f.secret ? 'type="password" autocomplete="off"' : `value="${esc(f.value || '')}"`} placeholder="${esc(f.placeholder || '')}" spellcheck="false">`).join('')}
       <div class="row"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary">${esc(okLabel)}</button></div></form>`;
     document.body.appendChild(w);
-    const close = v => { w.classList.add('out'); setTimeout(() => w.remove(), dur(240)); resolve(v); };
     const f = $('form', w);
+    const close = v => {
+      for (const input of f.querySelectorAll('input[type="password"]')) input.value = '';
+      w.classList.add('out');
+      setTimeout(() => w.remove(), dur(240));
+      resolve(v);
+    };
     setTimeout(() => { const i = $('input', f); i && (i.focus(), i.select()); }, 30);
-    f.addEventListener('submit', e => { e.preventDefault(); close(fields.map((_, i) => f.elements['f' + i].value.trim())); });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      close(fields.map((field, i) => {
+        const value = f.elements['f' + i].value;
+        return field.secret ? value : value.trim();
+      }));
+    });
     $('[data-x]', f).addEventListener('click', () => close(null));
     w.addEventListener('mousedown', e => { if (e.target === w) close(null); });
     f.addEventListener('keydown', e => { if (e.key === 'Escape') close(null); });
@@ -430,6 +448,7 @@ function createTab(url = 'emi://newtab', o = {}) {
   idx = Math.max(0, Math.min(idx, tabs.length));
   const ref = tabs[idx];
   tabs.splice(idx, 0, t);
+  reportPrivateTabs();
   $('#tabs').insertBefore(el, ref ? ref.el : null);
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('enter')));
 
@@ -440,17 +459,20 @@ function createTab(url = 'emi://newtab', o = {}) {
   return t;
 }
 
-function closeTab(t) {
+function closeTab(t, { keepWindow = false, immediate = false } = {}) {
   if (!t || t.closing) return;
-  if (tabs.length === 1 && S.settings.closeWindowOnLastTab) return api.win('close');
+  if (!keepWindow && tabs.length === 1 && S.settings.closeWindowOnLastTab) return api.win('close');
   t.closing = true;
   if (!t.incognito && !t.google && t.url) S.closed.push({ url: t.url, index: tabs.indexOf(t) });
   const i = tabs.indexOf(t);
   tabs.splice(i, 1);
+  reportPrivateTabs();
   if (!tabs.length) createTab();
   else if (active === t) activate(tabs[i] || tabs[i - 1]);
   t.el.classList.add('closing');
-  setTimeout(() => { t.el.remove(); if (t.view) t.view.remove(); }, dur(145) + 20);
+  const remove = () => { t.el.remove(); if (t.view) t.view.remove(); };
+  if (immediate) remove();
+  else setTimeout(remove, dur(145) + 20);
   updateStatus();
   saveSession();
 }
@@ -460,6 +482,14 @@ function canSleepTab(t) {
   return !!(t.view && t.ready && t !== active && !t.audible && !t.loading && !t.internal && !t.closing &&
     /^(https?|file):/i.test(t.url) && !(nxSplit && (t === nxSplit.a || t === nxSplit.b)));
 }
+function canAutoSleepTab(t) {
+  if (t.pinned || !canSleepTab(t)) return false;
+  const hosts = S.settings?.keepAwakeHosts;
+  if (!Array.isArray(hosts) || !hosts.length) return true;
+  const current = hostOf(t.url).replace(/\.$/, '');
+  return !hosts.some(host => current === host || current.endsWith('.' + host));
+}
+
 function setTabSleeping(t, sleeping) {
   t.sleeping = sleeping;
   t.el.classList.toggle('sleeping', sleeping);
@@ -489,7 +519,7 @@ setInterval(() => {
   const m = +S.settings?.sleepMinutes;
   if (!m) return;
   const now = Date.now();
-  for (const t of tabs) if (now - t.lastActive > m * 60000) sleepTab(t);
+  for (const t of tabs) if (now - t.lastActive > m * 60000 && canAutoSleepTab(t)) sleepTab(t);
 }, 30000);
 
 /* --- tab hover previews --- */
@@ -530,6 +560,7 @@ function hidePreview() {
 function activate(t) {
   if (!t) return;
   hidePreview();
+  if (active !== t && openPop?.el.classList.contains('pw-fill-menu')) closePop();
   if (active) active.lastActive = Date.now();
   active = t;
   t.lastActive = Date.now();
@@ -681,7 +712,13 @@ function createView(t, url) {
     if (t === active) renderError(t);
   });
   v.addEventListener('focus', () => closePop());
-  $('#views').appendChild(v);
+  if (!t.incognito) $('#views').appendChild(v);
+  else void api.privateReady().catch(() => false).then(ready => {
+    if (t.closing || t.view !== v) return;
+    if (!ready) return toast('Restart Nexio to open a clean private session.', 'err');
+    v.classList.toggle('active', t === active && !t.internal);
+    $('#views').appendChild(v);
+  });
 }
 
 function onNav(t) {
@@ -807,6 +844,11 @@ function updateOmni() {
 function focusOmni() { urlInput.focus(); urlInput.select(); }
 
 let sugg = [], suggSel = -1;
+function tabSearchQuery(input) {
+  const match = /^(?:@tabs|%)(?:\s+(.*))?$/i.exec(input.trim());
+  return match ? (match[1] || '') : null;
+}
+
 function buildSuggestions(q) {
   q = q.trim();
   const box = $('#suggest');
@@ -848,14 +890,18 @@ urlInput.addEventListener('blur', () => { $('#omnibox').classList.remove('focus'
 urlInput.addEventListener('keydown', e => {
   const box = $('#suggest');
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    if (!sugg.length) return;
+    if (!box.classList.contains('show') || !sugg.length) return;
     e.preventDefault();
     suggSel = (suggSel + (e.key === 'ArrowDown' ? 1 : -1) + sugg.length) % sugg.length;
     $$('.sg', box).forEach((el, i) => el.classList.toggle('sel', i === suggSel));
     const s = sugg[suggSel];
-    if (s.kind !== 'search') urlInput.value = s.url;
+    if (s.kind !== 'search' && tabSearchQuery(urlInput.value) === null) urlInput.value = s.url;
   } else if (e.key === 'Enter') {
     e.preventDefault();
+    if (tabSearchQuery(urlInput.value) !== null) {
+      if (box.classList.contains('show') && sugg[suggSel]?.kind === 'tab') pickSuggestion(suggSel);
+      return;
+    }
     if (box.classList.contains('show') && suggSel > 0) return pickSuggestion(suggSel, e.altKey);
     const v = urlInput.value;
     nxSlopSearch(v, resolveInput(v));
@@ -1112,7 +1158,7 @@ function dlItems(limit) {
     </div>`;
   }).join('');
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('.dli [data-a]');
   if (!b) return;
   const d = S.downloads[+b.closest('.dli').dataset.k];
@@ -1161,15 +1207,16 @@ function vpnFormHtml() {
     ${tor ? `<div class="vpn-form"><div class="full">
       <label>Tor connection
         <select class="inp" data-v="torConnection" ${disabled}>
-          <option value="auto" ${v.torConnection !== 'bridge' ? 'selected' : ''}>Automatic (direct, then Snowflake)</option>
+          <option value="auto" ${!['direct', 'bridge'].includes(v.torConnection) ? 'selected' : ''}>Automatic (direct, then Snowflake)</option>
+          <option value="direct" ${v.torConnection === 'direct' ? 'selected' : ''}>Direct Tor only</option>
           <option value="bridge" ${v.torConnection === 'bridge' ? 'selected' : ''}>Snowflake bridge only</option>
         </select>
       </label></div></div>
       ${!S.torAvailable ? '<div class="vpn-note">Install Tor on Linux or reinstall Nexio on Windows.</div>'
         : !S.torBridgeAvailable ? '<div class="vpn-note">Snowflake requires Lyrebird. Install it on Linux or reinstall Nexio on Windows.</div>' : ''}`
     : `<div class="vpn-form">
-        <div class="full"><label>Protocol</label><select class="inp" data-v="type">${['http', 'https', 'socks4', 'socks5'].map(p => `<option ${v.type === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
-        <div><label>Server / host</label><input class="inp" data-v="host" value="${esc(v.host)}" placeholder="e.g. 127.0.0.1 or proxy.example.com" spellcheck="false"></div>
+        <div class="full"><label>Protocol</label><select class="inp" data-v="type">${['http', 'https', 'socks4', 'socks5'].map(p => `<option value="${p}" ${v.type === p ? 'selected' : ''}>${p === 'socks4' ? 'SOCKS4 (local DNS)' : p.toUpperCase()}</option>`).join('')}</select></div>
+        <div><label>Server / host</label><input class="inp" data-v="host" value="${esc(v.host)}" placeholder="e.g. 127.0.0.1, ::1, or proxy.example.com" spellcheck="false"></div>
         <div><label>Port</label><input class="inp" data-v="port" value="${esc(v.port)}" placeholder="1080" spellcheck="false"></div>
         <div class="full"><label>Bypass list</label><input class="inp" data-v="bypass" value="${esc(v.bypass)}" placeholder="<local>;*.example.com" spellcheck="false"></div>
         <div class="full vpn-note" style="padding:0">Each bypass rule connects to matching destinations directly and exposes your network address to them. Leave this empty to proxy all matching web traffic.</div>
@@ -1193,7 +1240,7 @@ function bindVpnForm(root, rerender) {
     const was = S.settings.vpn.enabled;
     S.settings.vpn.mode = b.dataset.m;
     saveSettings();
-    if (was) await setVpn(false, true);
+    if (was) await setVpn(true, true);
     rerender();
   }));
   $$('[data-v]', root).forEach(i => i.addEventListener('change', async () => {
@@ -1202,6 +1249,8 @@ function bindVpnForm(root, rerender) {
     if (S.settings.vpn.enabled) await setVpn(true);
   }));
   $('#vpn-toggle', root).addEventListener('change', async e => { await setVpn(e.target.checked); rerender(); });
+  $('#vpn-retry', root)?.addEventListener('click', () => setVpn(true));
+  $('#vpn-external', root).addEventListener('click', () => createTab('https://protonvpn.com/free-vpn', { afterActive: true }));
   $('#vpn-check', root).addEventListener('click', async () => { $('#vpn-ip', root).textContent = 'Checking…'; await checkIp(); const el = $('#vpn-ip', root); if (el) el.innerHTML = ipText(); });
 }
 function vpnPopover() {
@@ -1359,6 +1408,14 @@ function applyTheme(k) {
   if (THEMES[k]) { s.colors = { ...THEMES[k] }; delete s.colors.name; delete s.colors.style; }
   settingChanged('theme');
   if (active && active.internal) renderInternal(active.internal);
+}
+
+function cycleTheme(direction) {
+  if (!S.settings || $('#onb')) return;
+  const themes = [...Object.keys(THEMES), ...(S.settings.userThemes || []).map(theme => theme.id)];
+  const current = themes.indexOf(S.settings.theme);
+  const next = current < 0 ? (direction > 0 ? 0 : themes.length - 1) : (current + direction + themes.length) % themes.length;
+  applyTheme(themes[next]);
 }
 
 /* ------------------------------------------------------------ incognito new tab */
@@ -1784,9 +1841,9 @@ function renderSettings(el) {
         <div class="btns"><button class="btn primary" id="set-import-browser">${icon('import')}Import from another browser…</button></div>
       </section>
       <section class="card" id="sec-appearance"><h2>${icon('palette')}Appearance</h2><p class="d">Pick a preset, then fine-tune any color.</p>
-        ${optToggle('slop', 'Slop the browser pet', 'Slop reacts when Nexio accepts cookies, encrypts the password vault, or blocks ads.')}
+        ${optToggle('slop', 'Slop the browser pet', 'A cat who wanders along the bottom of the window. Click to pet, double-click to make him dance, right-click for more.')}
         ${optToggle('slopSound', 'Slop sound effects', 'Play soft, retro barks when Slop reacts.')}
-        ${optToggle('slopFacts', 'Slop facts and tips', 'Occasional tech tips and facts about software in the furry community.')}
+        ${optToggle('slopFacts', 'Slop tips', 'Now and then Slop says a dev tip or fact for a few seconds. At most once a minute.')}
         <div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${s.theme === k ? 'on' : ''}" data-theme="${k}"><div class="pv" style="background:${t.bg}"><div class="a" style="background:${t.accent}"></div><div class="b" style="background:${t.panel2};border:1px solid ${t.border}"></div><div class="c" style="background:${t.muted}"></div></div><span class="nm">${esc(t.name)}</span></button>`).join('')}
           <button class="theme ${s.theme === 'custom' ? 'on' : ''}" data-theme="custom" title="Your own colors"><div class="pv" style="background:conic-gradient(from 90deg, #ff3b5c, #ff8a3d, #22ff66, #1fd1ff, #a874ff, #ff3b5c)"></div><span class="nm">Custom</span></button></div>
         <div class="colors">${[['bg', 'Background'], ['panel', 'Panels'], ['panel2', 'Raised'], ['border', 'Borders'], ['text', 'Text'], ['muted', 'Muted text'], ['accent', 'Accent']].map(([k, l]) => `<label><input type="color" data-color="${k}" value="${esc(s.colors[k].slice(0, 7))}"><span>${l}</span><code>${esc(s.colors[k].slice(0, 7))}</code></label>`).join('')}</div>
@@ -1859,10 +1916,43 @@ function renderSettings(el) {
       </section>
       <section class="card" id="sec-about"><h2><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="About Nexio illustration">${icon('info')}</button>About</h2>
         <div class="about"><div class="lg">${logoSvg()}</div><div><b>Nexio</b><small>v${esc(info.version || '1.0.0')} · Chromium ${esc(info.chrome || '')} · Electron ${esc(info.electron || '')}</small></div></div>
+        <div class="opt"><div class="ol"><b>Updates</b><small id="update-status" aria-live="polite"></small></div><div class="oc"><select id="update-package" class="inp sm" aria-label="Update package" hidden></select><button class="btn sm" id="update-check">Check for updates</button></div></div>
       </section>
     </div>
   </div></div>`;
-  nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'extensions-cutout.png', 'Cat illustration');
+  nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'assets/dev/extensions-cutout.png', 'Cat illustration');
+  const updateCheck = $('#update-check', el);
+  const updateStatusText = $('#update-status', el);
+  const updatePackage = $('#update-package', el);
+  updateCheck.onclick = async () => {
+    updateCheck.disabled = true;
+    updateStatusText.textContent = 'Checking…';
+    const update = await api.checkUpdate().catch(() => ({ error: 'Could not verify the latest release.' }));
+    if (update.releaseUrl) {
+      updateStatusText.textContent = `Signed release v${update.version} is available.`;
+      if (update.packages.length) {
+        for (const { target, label } of update.packages) updatePackage.add(new Option(label, target));
+        updatePackage.hidden = update.packages.length === 1;
+        updateCheck.textContent = 'Download update';
+        updateCheck.onclick = async () => {
+          updateCheck.disabled = true;
+          updatePackage.disabled = true;
+          updateStatusText.textContent = 'Downloading and verifying…';
+          const result = await api.downloadUpdate(updatePackage.value).catch(() => ({ error: 'Could not download the update.' }));
+          updateStatusText.textContent = result.saved ? 'Verified package saved. Close Nexio before installing.' :
+            result.error || `Signed release v${update.version} is available.`;
+          updateCheck.disabled = false;
+          updatePackage.disabled = false;
+        };
+      } else {
+        updateCheck.textContent = 'View release';
+        updateCheck.onclick = () => createTab(update.releaseUrl);
+      }
+    } else {
+      updateStatusText.textContent = update.error || 'Nexio is up to date.';
+    }
+    updateCheck.disabled = false;
+  };
   bindSettings(el);
   if (active && active.subsection) { const sec = active.subsection; active.subsection = null; setTimeout(() => scrollToSection(sec), 60); }
   else $('.set-nav button', el).classList.add('on');
@@ -1998,6 +2088,7 @@ const SC = {
   'ctrl+l': focusOmni, 'ctrl+k': focusOmni,
   'ctrl+r': () => reload(), 'f5': () => reload(), 'ctrl+shift+r': () => reload(true),
   'ctrl+tab': () => cycleTab(1), 'ctrl+shift+tab': () => cycleTab(-1),
+  'ctrl+shift+left': () => cycleTheme(-1), 'ctrl+shift+right': () => cycleTheme(1),
   'ctrl+f': openFind,
   'ctrl+h': () => openPage('history'),
   'ctrl+j': () => openPage('downloads'),
@@ -2023,6 +2114,7 @@ for (let i = 1; i <= 9; i++) SC['ctrl+' + i] = () => activate(i === 9 ? tabs[tab
 function runShortcut(c) { const f = SC[c]; if (f) { f(); return true; } return false; }
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
+    if ($('#first-run-tour[open]')) return;
     if (openPop) return closePop();
     if ($('#findbar').classList.contains('show')) return closeFind();
     if (document.body.classList.contains('zen')) return toggleZen(false);
@@ -2060,7 +2152,7 @@ function wireChrome() {
   api.on('google:cleared', () => {
     closePop();
     if (tabs.length && tabs.every(t => t.google)) createTab('emi://newtab', { background: true });
-    tabs.filter(t => t.google).forEach(closeTab);
+    for (const tab of tabs.filter(t => t.google)) closeTab(tab, { keepWindow: true, immediate: true });
     S.downloads = S.downloads.filter(d => !d.googleSession);
     updateStatus();
   });

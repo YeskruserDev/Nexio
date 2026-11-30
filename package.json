@@ -1,7 +1,7 @@
 {
   "name": "nexio",
   "productName": "Nexio",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "description": "Nexio",
   "main": "main.js",
   "author": "emilio p",
@@ -9,9 +9,9 @@
   "scripts": {
     "start": "electron .",
     "icon": "node build/gen-icon.js",
-    "dist": "node build/gen-icon.js && node build/gen-installer-art.js && electron-builder --win nsis --x64",
-    "dist:portable": "node build/gen-icon.js && electron-builder --win portable --x64",
-    "dist:linux": "node build/gen-icon.js && electron-builder --linux AppImage tar.gz --x64"
+    "dist": "node build/gen-icon.js && node build/gen-installer-art.js && electron-builder --win nsis --x64 --publish never",
+    "dist:portable": "node build/gen-icon.js && electron-builder --win portable --x64 --publish never",
+    "dist:linux": "node build/gen-icon.js && electron-builder --linux AppImage tar.gz --x64 --publish never"
   },
   "build": {
     "appId": "com.emi.broswer",
@@ -97,7 +97,8 @@
   },
   "dependencies": {
     "@ghostery/adblocker": "^2.20.3",
-    "adm-zip": "^0.6.1",
+    "adm-zip": "0.6.1",
+    "openpgp": "6.3.3",
     "qrcode": "^1.5.4"
   },
   "desktopName": "nexio.desktop"
