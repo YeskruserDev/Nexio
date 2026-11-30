@@ -20,7 +20,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/site-permissions.test.js tests/proxy-settings.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js
       - name: Check proxy, session, and permission behavior
         shell: pwsh
         run: |

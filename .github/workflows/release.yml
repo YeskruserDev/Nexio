@@ -21,7 +21,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js
       - run: npm run dist
         if: github.ref_type != 'tag'
       - name: Build and verify the signed installer
@@ -56,7 +56,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js
       - name: Drop the Windows-only Tor files
         run: |
           rm -rf tor
@@ -90,28 +90,38 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: 24
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
           path: artifacts
           merge-multiple: true
-      - name: Sign the release checksums
+      - name: Write the update manifest and release checksums
+        working-directory: artifacts
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node "$GITHUB_WORKSPACE/build/release-metadata.js" "$RELEASE_TAG"
+      - name: Sign release metadata
         working-directory: artifacts
         env:
           RELEASE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
           RELEASE_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
           RELEASE_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           export GNUPGHOME
           GNUPGHOME="$(mktemp -d)"
           trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
           [[ "$RELEASE_FINGERPRINT" =~ ^[[:xdigit:]]{40}$ ]]
           printf '%s\n' "$RELEASE_KEY" | gpg --batch --import
-          version="${RELEASE_TAG#v}"
-          sha256sum Nexio-Setup.exe "Nexio-$version.AppImage" "Nexio-$version.tar.gz" > SHA256SUMS
-          printf '%s\n' "$RELEASE_PASSPHRASE" | gpg --batch --pinentry-mode loopback \
-            --passphrase-fd 0 --local-user "$RELEASE_FINGERPRINT" --armor --detach-sign SHA256SUMS
-          gpg --batch --verify SHA256SUMS.asc SHA256SUMS
+          for metadata in SHA256SUMS update-manifest.json; do
+            printf '%s\n' "$RELEASE_PASSPHRASE" | gpg --batch --pinentry-mode loopback \
+              --passphrase-fd 0 --local-user "$RELEASE_FINGERPRINT" --armor --detach-sign "$metadata"
+            gpg --batch --verify "$metadata.asc" "$metadata"
+          done
           sha256sum --check --strict SHA256SUMS
       - name: Publish verified artifacts
         working-directory: artifacts
@@ -122,4 +132,5 @@ jobs:
         run: |
           version="${RELEASE_TAG#v}"
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes \
-            Nexio-Setup.exe "Nexio-$version.AppImage" "Nexio-$version.tar.gz" SHA256SUMS SHA256SUMS.asc
+            Nexio-Setup.exe "Nexio-$version.AppImage" "Nexio-$version.tar.gz" \
+            SHA256SUMS SHA256SUMS.asc update-manifest.json update-manifest.json.asc

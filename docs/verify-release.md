@@ -13,6 +13,8 @@ sha256sum --check --ignore-missing --strict SHA256SUMS
 
 Only continue if GPG reports a valid signature from the expected key and your asset is marked `OK`.
 
+Signed releases also publish `update-manifest.json` and `update-manifest.json.asc`. The manifest records the release version, package sizes, and the same SHA-256 digests by package type. Use `gpg --verify update-manifest.json.asc update-manifest.json` to verify the version and digest together.
+
 On Windows, check the installer's signature in PowerShell 7. Expect `Valid` and compare the second line with the SHA-256 certificate fingerprint published by the maintainers for that release.
 
 ```powershell
