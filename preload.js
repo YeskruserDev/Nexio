@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('emi', {
   exportSettings: json => inv('settings:export', json),
   importSettings: () => inv('settings:import'),
   info: () => inv('app:info'),
+  checkUpdate: () => inv('app:check-update'),
   tabPreview: id => inv('tab:preview', id),
   screenshot: id => inv('tab:screenshot', id),
   ctx: (action, wcId, data) => inv('ctx', action, wcId, data),

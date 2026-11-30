@@ -2,6 +2,8 @@
 
 Do this before you install an update.
 
+In a signed build, **Settings → About → Check for updates** verifies the latest release manifest with the public key packaged in Nexio. After opening the release page, use the steps below to verify the package you downloaded.
+
 1. From the release page, download the asset you want plus `SHA256SUMS` and `SHA256SUMS.asc`.
 2. Get the release public key and confirm its fingerprint through a channel the maintainers control before you import it.
 3. In the download folder, run:

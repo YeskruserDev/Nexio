@@ -1,5 +1,6 @@
 node_modules/
 dist/
+lib/update-public-key.json
 out/
 *.log
 npm-debug.log*

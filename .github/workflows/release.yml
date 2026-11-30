@@ -21,9 +21,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js tests/update-check.test.js
       - run: npm run dist
         if: github.ref_type != 'tag'
+      - name: Embed the public update key
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+        run: node build/embed-update-key.js
       - name: Build and verify the signed installer
         if: github.ref_type == 'tag'
         env:
@@ -56,12 +62,18 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js tests/update-check.test.js
       - name: Drop the Windows-only Tor files
         run: |
           rm -rf tor
           mkdir tor
           echo "Install Tor from your Linux distribution's package manager." > tor/README.txt
+      - name: Embed the public update key
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+        run: node build/embed-update-key.js
       - run: npm run dist:linux
       - name: Install desktop test tools
         run: |

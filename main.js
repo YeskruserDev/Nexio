@@ -1515,6 +1515,19 @@ handle('ext:install-folder', async (e) => {
 handle('ext:remove', (_e, id) => extensions.remove(id));
 
 handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: process.platform, perf: PERF }));
+handle('app:check-update', async () => {
+  if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
+  if (!app.isPackaged || !fs.existsSync(path.join(__dirname, 'lib', 'update-public-key.json'))) {
+    return { error: 'This build has no trusted update key.' };
+  }
+  try {
+    const trust = require('./lib/update-public-key.json');
+    const { checkForUpdate } = require('./lib/update-check');
+    return await checkForUpdate(net, session.fromPartition(PART_MAIN), app.getVersion(), trust);
+  } catch {
+    return { error: 'Could not verify the latest release.' };
+  }
+});
 
 /* ------------------------------------------------------------------ */
 /*  Import from other browsers (Windows + Linux)                       */
