@@ -9,6 +9,7 @@ Object.assign(I, {
   terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>',
   devices: '<rect x="2" y="5" width="14" height="10" rx="1.5"/><path d="M6 19h6M9 15v4"/><rect x="17" y="9" width="5" height="10" rx="1"/>',
   outline: '<rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="3 3"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  grid: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
   rotate: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/>'
 });
 Object.assign(DEFAULT_SETTINGS, { devToolbar: false, jsonViewer: true, devConsoleHello: true, devSlopUnlocked: false });
@@ -46,6 +47,7 @@ const NX_DEV_TIPS = [
   'Ctrl+Shift+D opens the dev kit. it has a responsive mode and a user agent switcher.'
 ];
 const NX_DEV_OUTLINE_CSS = '*, *::before, *::after { outline: 1px solid rgba(255, 70, 150, .5) !important; outline-offset: -1px !important; }';
+const NX_DEV_GRID_CSS = 'html::before { content: ""; position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; background-image: repeating-linear-gradient(to right, rgba(255, 70, 150, .16) 0 1px, transparent 1px 8px), repeating-linear-gradient(to bottom, rgba(255, 70, 150, .16) 0 1px, transparent 1px 8px); }';
 
 /* ------------------------------------------------------------ hooks on each web tab */
 const nxCreateView10 = createView;
@@ -53,7 +55,7 @@ createView = function (t, url) {
   nxCreateView10(t, url);
   const v = t.view;
   if (!v) return;
-  v.addEventListener('did-navigate', () => { t.devOutline = null; t.devEdit = false; t.devHello = false; });
+  v.addEventListener('did-navigate', () => { t.devOutline = null; t.devGrid = null; t.devEdit = false; t.devHello = false; });
   v.addEventListener('dom-ready', () => { if (S.settings.jsonViewer !== false && !t.google) nxJsonView(t); });
 };
 
@@ -150,6 +152,7 @@ async function nxDevKit(anchor) {
     <div class="dk-sec">
       <label class="dk-row"><span>${icon('outline')}Outline every element</span><span class="switch"><input type="checkbox" data-dk="outline" ${t.devOutline ? 'checked' : ''}><b></b></span></label>
       <label class="dk-row"><span>${icon('edit')}Edit text on the page</span><span class="switch"><input type="checkbox" data-dk="edit" ${t.devEdit ? 'checked' : ''}><b></b></span></label>
+      <label class="dk-row"><span>${icon('grid')}Show a layout grid</span><span class="switch"><input type="checkbox" data-dk="grid" ${t.devGrid ? 'checked' : ''}><b></b></span></label>
     </div>
     <div class="dk-sec">
       <div class="dk-label">${icon('devices')}Viewport width</div>
@@ -160,6 +163,7 @@ async function nxDevKit(anchor) {
     <div class="dk-foot">
       <button class="btn sm" data-dk="source">${icon('file')}Source</button>
       <button class="btn sm" data-dk="curl">${icon('copy')}Copy as cURL</button>
+      <button class="btn sm" data-dk="pick">${icon('pipette')}Pick a colour</button>
       <button class="btn sm" data-dk="storage">${icon('trash')}Clear storage</button>
       <button class="btn sm" data-dk="hard" title="Reload without cache (Ctrl+Shift+R)">${icon('reload')}Hard reload</button>
     </div>`, { cls: 'devkit' });
@@ -178,6 +182,13 @@ async function nxDevKit(anchor) {
     closePop(); toast('Cleared localStorage and sessionStorage for ' + (hostOf(t.url) || 'this page')); reload();
   };
   $('[data-dk=outline]', el).onchange = e => nxDevOutline(t, e.target.checked);
+  $('[data-dk=grid]', el).onchange = e => nxDevGrid(t, e.target.checked);
+  $('[data-dk=pick]', el).onclick = async () => {
+    const hex = await t.view.executeJavaScript(`(async () => { if (!window.EyeDropper) return null; try { const r = await new EyeDropper().open(); return r.sRGBHex; } catch { return ''; } })()`, true).catch(() => null);
+    if (hex === null) return toast('This page’s engine has no colour picker');
+    if (!hex) return;
+    try { await navigator.clipboard.writeText(hex); toast('Copied ' + hex); } catch { toast(hex); }
+  };
   $('[data-dk=edit]', el).onchange = e => nxDevEdit(t, e.target.checked);
   $$('[data-vp]', el).forEach(b => b.onclick = () => {
     nxSetViewport(t, b.dataset.vp);
@@ -213,6 +224,11 @@ function nxDevOutline(t, on) {
   if (!t.view) return;
   if (on && !t.devOutline) t.view.insertCSS(NX_DEV_OUTLINE_CSS).then(k => { t.devOutline = k; }).catch(() => { });
   else if (!on && t.devOutline) { t.view.removeInsertedCSS(t.devOutline).catch(() => { }); t.devOutline = null; }
+}
+function nxDevGrid(t, on) {
+  if (!t.view) return;
+  if (on && !t.devGrid) t.view.insertCSS(NX_DEV_GRID_CSS).then(k => { t.devGrid = k; }).catch(() => { });
+  else if (!on && t.devGrid) { t.view.removeInsertedCSS(t.devGrid).catch(() => { }); t.devGrid = null; }
 }
 function nxDevEdit(t, on) {
   if (!t.view) return;
@@ -444,6 +460,7 @@ paletteCommands = function () {
     c('Dev kit', 'terminal', 'Ctrl+Shift+D', () => nxDevKit()),
     ...(web ? [
       c(t.devOutline ? 'Stop outlining elements' : 'Outline every element', 'outline', '', () => nxDevOutline(t, !t.devOutline)),
+      c(t.devGrid ? 'Hide the layout grid' : 'Show a layout grid', 'grid', '', () => nxDevGrid(t, !t.devGrid)),
       c(t.devEdit ? 'Stop editing page text' : 'Edit text on the page', 'edit', '', () => nxDevEdit(t, !t.devEdit)),
       c(t.devVp ? 'Back to full-width viewport' : 'Responsive mode: phone width', 'devices', '', () => nxSetViewport(t, t.devVp ? 'full' : 'phone'))
     ] : []),

@@ -300,6 +300,14 @@ function nxSlopCommand(what) {
   const run = {
     dance: nxSlopDance,
     pet: nxSlopPet,
+    treat: () => {
+      slopWake(true);
+      cancelAnimationFrame(slop.frame);
+      nxReactSlop('treat');
+      slopPose('happy', 1800);
+      nxSlopSay(slop.treats > 1 ? `treats! ${slop.treats} saved` : 'a treat! :3', null, 1800);
+      nxSlopWoof([392, 523]);
+    },
     nap: () => { slopNap(); slop.held = true; },
     wake: () => slopWake(),
     sit: () => { slopWake(true); cancelAnimationFrame(slop.frame); slopPose('smoke', 20000); },
@@ -312,6 +320,8 @@ function slopMenu(e) {
   showMenu(null, [
     { icon: 'music', label: 'Dance', run: () => nxSlopCommand('dance') },
     { icon: 'smile', label: 'Pet', run: () => nxSlopCommand('pet') },
+    { icon: 'cookie', label: slop.treats ? `Give a treat (${slop.treats} saved)` : 'Give a treat', run: () => nxSlopCommand('treat') },
+    { icon: 'pin', label: 'Come here', run: () => nxSlopCommand('come') },
     slop.asleep ? { icon: 'sun', label: 'Wake up', run: () => nxSlopCommand('wake') } : { icon: 'moon', label: 'Take a nap', run: () => nxSlopCommand('nap') },
     { icon: 'pin', label: 'Sit still', run: () => nxSlopCommand('sit') },
     '-',
@@ -420,6 +430,7 @@ paletteCommands = function () {
   if (!slop.el) return list;
   const c = (label, ic, what) => ({ label, ico: icon(ic), k: '', run: () => nxSlopCommand(what) });
   return [...list, c('Slop: dance', 'music', 'dance'), c('Slop: pet', 'smile', 'pet'),
+    c('Slop: give a treat', 'cookie', 'treat'),
     slop.asleep ? c('Slop: wake up', 'sun', 'wake') : c('Slop: take a nap', 'moon', 'nap'),
     c('Slop: come here', 'pin', 'come'), c('Slop: sit still', 'pin', 'sit')];
 };
