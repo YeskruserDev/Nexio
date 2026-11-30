@@ -249,7 +249,7 @@ function createWindow() {
     ...b,
     minWidth: 760, minHeight: 480,
     frame: false, show: false,
-    ...windowOptions(settings().matWindow, shellBg()),
+    ...windowOptions(settings().matWindow || 'mica', shellBg()),
     icon: ICON, title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -288,7 +288,7 @@ function hardenShell(w) {
   ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'].forEach(ev => w.on(ev, state));
   // Frameless windows can lose their acrylic/mica after maximize or restore (electron#46753); set it again.
   ['maximize', 'unmaximize', 'restore'].forEach(ev => w.on(ev, () => {
-    const m = resolveMaterial(settings().matWindow);
+    const m = resolveMaterial(settings().matWindow || 'mica');
     if (m !== 'solid' && !w.isDestroyed()) try { w.setBackgroundMaterial(m); } catch { }
   }));
   w.webContents.on('did-finish-load', state); // so the maximize/restore icon is right from the start
@@ -332,7 +332,7 @@ function createExtraWindow({ urls = [], incognito = false, x, y, width, height }
     width: width || Math.max(900, Math.round(b.width * .8)), height: height || Math.max(600, Math.round(b.height * .8)),
     ...(Number.isFinite(x) && Number.isFinite(y) ? { x: Math.round(x), y: Math.round(y) } : {}),
     minWidth: 760, minHeight: 480, frame: false, show: false,
-    ...windowOptions(settings().matWindow, shellBg()), icon: ICON, title: APP_NAME,
+    ...windowOptions(settings().matWindow || 'mica', shellBg()), icon: ICON, title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       webviewTag: true, contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -1506,7 +1506,7 @@ handle('file:save', async (e, name, text) => {
 // window material (acrylic/mica on Windows 11 22H2+). With no argument, just report the current state.
 handle('win:material', (e, choice) => {
   const supported = materialSupported();
-  if (choice === undefined) return { material: resolveMaterial(settings().matWindow), supported };
+  if (choice === undefined) return { material: resolveMaterial(settings().matWindow || 'mica'), supported };
   let material = 'solid';
   for (const w of shellWins()) material = applyMaterial(w, choice, shellBg());
   return { material, supported };
@@ -1790,10 +1790,11 @@ if (!gotLock) {
     setupSession(session.fromPartition(PART_INCOG), { privateSession: true });
     setupSession(session.fromPartition(PART_GOOGLE), { privateSession: true, google: true });
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (_details, cb) => cb({ cancel: proxyBlocked }));
-    void adblock.init();
     startupProxy = proxyBlocked ? configureProxy(settings().vpn) : Promise.resolve({ ok: true });
-    if (!proxyBlocked) refreshAdblock();
     createWindow();
+    // after the window: the cache loads asynchronously and a list refresh parses on a worker thread
+    void adblock.init();
+    if (!proxyBlocked) refreshAdblock();
     extensions = createExtensions({
       dir: path.join(app.getPath('userData'), 'verified-extensions'),
       getSession: () => session.fromPartition(PART_MAIN),

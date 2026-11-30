@@ -39,7 +39,7 @@ const ICED_LOOK = {
 Object.assign(DEFAULT_SETTINGS, {
   theme: 'iced-graphite', colors: (({ name, ...c }) => c)(ICED_THEMES['iced-graphite']),
   radius: 6, glow: false, ntBlobs: false,
-  matWindow: 'acrylic',  // solid | acrylic | mica (Windows 11 22H2+, see lib/window-material.js)
+  matWindow: 'mica',     // solid | acrylic | mica (Windows 11 22H2+). Mica samples the wallpaper once; acrylic re-blurs whatever moves behind the window
   matTint: 72,           // % of the theme color over the blur (Iced "opacity")
   matPopups: true,       // menus, dialogs and dropdowns are glass
   matGrain: 25,          // 0..100
@@ -161,8 +161,8 @@ renderSettings = function (el) {
   const sel = (id, cur, list) => `<select class="inp" id="${id}">${list.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const range = (id, min, max, v, unit) => `<input type="range" id="${id}" min="${min}" max="${max}" value="${v}"><span class="rv" id="${id}-v">${v}${unit}</span>`;
   ap.insertAdjacentHTML('beforeend', `<h3 class="mat-h">Glass</h3>` +
-    opt('Window material', 'Blur the desktop behind Nexio. Acrylic shows the windows behind it, Mica only picks up your wallpaper.',
-      sel('mat-win', s.matWindow || 'solid', [['solid', 'Solid'], ['acrylic', 'Acrylic'], ['mica', 'Mica']])) +
+    opt('Window material', 'Mica tints Nexio with your wallpaper and costs almost nothing. Acrylic blurs the windows behind it live, which uses more GPU.',
+      sel('mat-win', s.matWindow || 'mica', [['solid', 'Solid'], ['acrylic', 'Acrylic'], ['mica', 'Mica']])) +
     opt('Frost', 'How much of the theme color covers the blur.', range('mat-tint', 20, 95, +s.matTint || 72, '%')) +
     opt('Glass menus and dialogs', 'Menus, dialogs, toasts and the address bar dropdown blur what’s behind them.',
       `<label class="switch"><input type="checkbox" id="mat-pop" ${s.matPopups !== false ? 'checked' : ''}><b></b></label>`) +

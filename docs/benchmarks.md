@@ -73,6 +73,23 @@ One run on the same laptop (Windows, 1440×900 window at 200% scaling), before t
 
 The GPU process is the outlier. A bare Electron window of the same size uses about 42 MB there, so roughly 350 MB comes from Nexio itself. It also spikes to about 1.3 GB during the startup intro before settling, and readings taken a few seconds apart vary by up to 200 MB. Watch it over time rather than trusting one sample. Turning off blur, the new-tab blobs or the GPU command-line switches didn't clearly change it. Turning off the live wallpaper saved about 40 MB. The rest is still unexplained.
 
+## Startup lag
+
+On a first start, and every 4 days after, Nexio downloads uBlock Origin's filter lists (about 5 MB) and builds the ad blocker from them. That build is 0.6 to 1.2 s of solid CPU work. It used to run on Electron's main thread, which froze window input, IPC and every network request for that long, right as the window was appearing. Measured with the real lists and a timer that ticks every 5 ms:
+
+| | Longest freeze of the main thread |
+| --- | --- |
+| Before (`FiltersEngine.fromLists` on the main thread) | 858 ms, 1234 ms |
+| After (parsed on a worker thread, `lib/adblock-parse.js`) | 97 ms, 104 ms |
+
+What's left is loading the finished engine (about 6 MB) back on the main thread. If a worker can't start, Nexio parses on the main thread as before, and the log line `adblock lists updated (parsed on the … thread)` says which one ran. The cache is now read once and asynchronously, after the window is created; it used to be read twice, synchronously, before the window existed.
+
+The window side also does less during startup:
+- New-tab animations draw one frame, then wait until the intro is gone and the browser has been idle for a second. If a scene runs slowly (1 in 3 frames over 8 ms or arriving late), it drops to half resolution, then to 15 fps. Tested in `tests/fx-live.test.js`.
+- Window material defaults to Mica, which samples the wallpaper once. Acrylic re-blurs whatever moves behind the window and is still available in Settings.
+- Menus, dialogs and toasts are glass; the always-open sidebar panel and the tab hover preview aren't, so nothing re-blurs a playing video every frame.
+- No `background-attachment: fixed` (it repainted cards and tiles on every scroll step), the header dots only breathe in Silky mode, and Silky's blobs use gradients instead of a live 70 px blur.
+
 ## Known issue
 
 In the automated harness, a full Speedometer run takes about 10 minutes in Nexio versus about 1 minute in Firefox. Between Perf-Dashboard iterations, Nexio pauses for about 60 seconds. That pause happens outside Speedometer's measured time, so the score is unaffected (the per-iteration intervals stay tight). The Perf-Dashboard page loads in about 4 seconds on its own, and turning the ad blocker off doesn't change it. Timers in a page inside the harness window are probably being throttled. This hasn't been checked in normal interactive use yet.

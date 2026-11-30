@@ -136,6 +136,18 @@ const FX = (() => {
   };
 
   let live = null;
+  // Startup is the busiest moment (intro, first tab, adblock lists), so animated backgrounds wait
+  // until the intro is gone and a second has passed with nothing else to do.
+  let calmAt = 0;
+  function settled(now) {
+    if (document.getElementById('splash')) { calmAt = 0; return false; }
+    if (!calmAt) {
+      calmAt = Infinity;
+      const go = () => { calmAt = performance.now() + 1000; };
+      if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 500);
+    }
+    return now >= calmAt;
+  }
   function stopLive() { if (live) { cancelAnimationFrame(live.raf); live.ro.disconnect(); live = null; } }
   function startLive(canvas, kind) {
     stopLive();
@@ -147,15 +159,26 @@ const FX = (() => {
     host.addEventListener('mouseleave', () => { mouse.on = false; });
     const ro = new ResizeObserver(() => { for (const k in state) delete state[k]; });
     ro.observe(canvas);
-    let last = 0;
+    // Quality steps: 30 fps at 1x, then half resolution (soft backgrounds barely change), then 15 fps.
+    const STEPS = [{ dpr: 1, gap: 32 }, { dpr: .5, gap: 32 }, { dpr: .5, gap: 64 }];
+    let last = 0, drawn = false, step = 0, slow = 0, seen = 0;
     const frame = t => {
       if (!canvas.isConnected) return stopLive();
       live.raf = requestAnimationFrame(frame);
-      // 30 fps at 1x is plenty for a background, and a quarter of the pixels of 1.5x at 66 fps
-      if (document.hidden || document.body.classList.contains('idle') || t - last < 32) return;
+      const q = STEPS[step];
+      if (document.hidden || document.body.classList.contains('idle') || t - last < q.gap) return;
+      // first frame right away so the page isn't empty, then hold still until startup has settled
+      if (drawn && !settled(t)) return;
+      const late = last && t - last > q.gap * 2.2; // frames arriving far too late: the GPU or CPU is behind
       last = t;
-      const { g, w, h } = sizeCanvas(canvas, 1);
-      if (w && h) SCENES[kind](state, g, w, h, t, mouse);
+      const { g, w, h } = sizeCanvas(canvas, q.dpr);
+      if (!w || !h) return;
+      const t0 = performance.now();
+      SCENES[kind](state, g, w, h, t, mouse);
+      drawn = true;
+      // judge each step over ~2 s; 1 in 3 frames slow or late means step down
+      if (performance.now() - t0 > 8 || late) slow++;
+      if (++seen >= 60) { if (slow > 20 && step < STEPS.length - 1) { step++; for (const k in state) delete state[k]; } seen = slow = 0; }
     };
     live = { raf: requestAnimationFrame(frame), ro };
   }

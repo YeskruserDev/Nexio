@@ -33,7 +33,7 @@ body.mat-header #toolbar::before {
 }
 
 /* Staggered dot grid: 14 px pitch, 2.5 px dots, every other row shifted half
-   a pitch. Fades in toward the bottom (depth squared) and breathes ±13% over 5 s. */
+   a pitch. Fades in toward the bottom (depth squared); in Silky mode it breathes ±13% over 5 s. */
 body.mat-dots #app::after {
   content: ''; position: absolute; left: 0; right: 0; top: 0; height: var(--hdr-h, 92px);
   z-index: -1; pointer-events: none;
@@ -43,8 +43,9 @@ body.mat-dots #app::after {
     linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.04) 20%, rgba(0,0,0,.16) 40%, rgba(0,0,0,.36) 60%, rgba(0,0,0,.64) 80%, #000);
   mask-composite: intersect;
   opacity: var(--hdr-dots);
-  animation: mat-breathe 5s ease-in-out infinite;
 }
+/* the breathing keeps the compositor busy forever, so only in Silky mode */
+body.silky.mat-dots #app::after { animation: mat-breathe 5s ease-in-out infinite; }
 @keyframes mat-breathe {
   0%, 50%, 100% { opacity: var(--hdr-dots); }
   25% { opacity: calc(var(--hdr-dots) * 1.13); }
@@ -79,19 +80,21 @@ body .nt-grid::before {
 }
 body.mat-header .nt { background: linear-gradient(var(--field-top), var(--bg)); }
 body.mat-header .nt-blobs { display: none; }
+/* an animated scene already moves; three screen-sized blob layers under it only cost GPU memory */
+.nt:has(.nt-live) .nt-blobs { display: none; }
 
 /* ------------------------------------------------------------ grain
-   One 64 px tile at screen resolution, fixed to the window so neighbouring
-   surfaces line up like Iced's screen-space grain. */
+   One 64 px tile at screen resolution. Not background-attachment: fixed, which
+   would repaint every card and tile on each scroll step. */
 #titlebar, #toolbar, #statusbar, .card, .tile, .nt-search, #sidebar {
   background-image: var(--mat-grain);
   background-size: var(--mat-grain-size);
-  background-attachment: fixed;
 }
 
 /* ------------------------------------------------------------ acrylic: menus, dialogs, dropdowns
    Iced's recipe: blur 28, saturation 125%, theme tint at 72%, plus grain. */
-body.mat-acrylic :is(.pop, .modal, .toast, #suggest, #tab-preview, #sb-panel) {
+/* Only short-lived surfaces: a blur that stays open (like the sidebar panel) is redone every frame a video plays under it. */
+body.mat-acrylic :is(.pop, .modal, .toast, #suggest) {
   background-color: color-mix(in srgb, var(--panel) var(--mat-tint), transparent);
   background-image: var(--mat-grain);
   background-size: var(--mat-grain-size);
@@ -152,3 +155,10 @@ body.mat-window .card { background-color: color-mix(in srgb, var(--panel) 85%, t
 
 /* setup wizard: the theme's own background instead of an accent glow */
 #onb { background: linear-gradient(var(--field-top, var(--bg)), var(--bg)); }
+
+/* ------------------------------------------------------------ cheaper Silky blobs
+   A live blur(70px) on three screen-sized moving layers is redrawn every frame.
+   A radial gradient gives nearly the same soft circle and is drawn once. */
+.silky .nt-blobs i { filter: none; background: radial-gradient(circle, rgba(var(--accent-rgb), .5), rgba(var(--accent-rgb), 0) 62%); }
+.silky .nt-blobs i:nth-child(2) { background: radial-gradient(circle, rgba(109, 91, 255, .5), rgba(109, 91, 255, 0) 62%); }
+.silky .nt-blobs i:nth-child(3) { background: radial-gradient(circle, rgba(0, 194, 255, .45), rgba(0, 194, 255, 0) 62%); }
