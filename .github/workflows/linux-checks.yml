@@ -22,7 +22,7 @@ jobs:
       - name: Install desktop test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y desktop-file-utils xvfb xauth libgtk-3-0 libnss3 libgbm1 gnome-keyring
+          sudo apt-get install -y desktop-file-utils xvfb xauth libgtk-3-0 libnss3 libgbm1 gnome-keyring weston
       - run: npm ci
       - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js
       - name: Check the browser proxy and private sessions
@@ -56,3 +56,18 @@ jobs:
           test ! -e "$XDG_DATA_HOME/applications/nexio.desktop"
           xvfb-run -a node tests/release-smoke.js "$(dirname "$installer")/nexio"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a node tests/release-smoke.js dist/Nexio-*.AppImage
+      - name: Check native Wayland startup with software rendering
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          export XDG_SESSION_TYPE=wayland
+          export WAYLAND_DISPLAY=nexio-wayland
+          unset DISPLAY
+          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 \
+            --width=1440 --height=900 --log="$XDG_RUNTIME_DIR/weston.log" &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true' EXIT
+          if ! timeout 15 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'; then
+            cat "$XDG_RUNTIME_DIR/weston.log"
+            exit 1
+          fi
+          node tests/release-smoke.js dist/linux-unpacked/nexio --ozone-platform=wayland --disable-gpu

@@ -26,7 +26,7 @@ try {
       })()`,
       500
     ];
-    const result = spawnSync(executable, [], {
+    const result = spawnSync(executable, process.argv.slice(3), {
       env: {
         ...process.env,
         EMI_PROFILE: profile, EMI_SHOTS: shots, EMI_DEBUG: '1',
