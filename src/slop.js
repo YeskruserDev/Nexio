@@ -143,6 +143,14 @@ const SLOP_DEV_TIPS = {
 };
 const SLOP_WAKE_LINES = ['mrrp?', 'oh you’re back', '…five more minutes', 'i wasn’t asleep'];
 const SLOP_PET_LINES = ['mrrp', 'meow', ':3', 'purr', 'hehe'];
+// said once, the first time you open the browser with Slop turned on
+const SLOP_INTRO = [
+  ['hi — i’m slop, nexio’s mascot', 'happy'],
+  ['i keep you safe while you browse', 'smug'],
+  ['i help encrypt your traffic', 'smug'],
+  ['i eat advertisement cookies — yum', 'happy'],
+  ['…and i say mean stuff about you :3', 'smug']
+];
 const SLOP_MOODS = [
   ['smug', /\b(password|privacy|security|encryption|phishing)\b/i],
   ['worried', /\b(crash|crashes|failed|failure|lost|panic|overheating|sad|upset|heartbreak)\b/i],
@@ -351,7 +359,7 @@ document.addEventListener('pointermove', () => { const n = Date.now(); if (n - s
 document.addEventListener('visibilitychange', () => {
   if (!slop.el) return;
   if (document.hidden) cancelAnimationFrame(slop.frame);
-  else if (!slop.asleep) slopPose('peek', 2900, false);
+  else { if (!slop.asleep) slopPose('peek', 2900, false); nxSlopMaybeIntro(); }
 });
 document.addEventListener('pointerdown', nxUnlockSlopSound, { passive: true });
 
@@ -417,6 +425,35 @@ function slopGreet() {
   nxSlopSay(slopPick(lines), null, 3000);
 }
 
+function nxSlopIntro() {
+  if (!slop.el) return;
+  slopClearTimers();
+  slopWake(true);
+  cancelAnimationFrame(slop.frame);
+  const run = i => {
+    if (!slop.el) return;
+    if (i >= SLOP_INTRO.length) {           // done — hand back to his usual behaviour
+      slop.busyUntil = 0; slopRest(); slopWander(); slopScheduleTip(); slopNoticeInput();
+      return;
+    }
+    const [line, pose] = SLOP_INTRO[i];
+    slop.busyUntil = Date.now() + 3200;     // keep wander/tips from barging in
+    slopPose(pose, 0);
+    nxSlopSay(line, null, 2800);
+    nxSlopWoof(i % 2 ? [392, 523] : [330, 440]);
+    slopLater('intro', 3000, () => run(i + 1));
+  };
+  slop.busyUntil = Infinity;
+  slopWalkTo(SLOP_HOME, () => run(0));       // springs into the middle, then talks
+}
+function nxSlopMaybeIntro() {
+  if (!slop.el || !S.settings?.slop || S.settings.slopIntroSeen) return;
+  if ($('#onb') || document.hidden) return;  // not during setup / when hidden — retried later
+  S.settings.slopIntroSeen = true;
+  saveSettings();
+  slopLater('introStart', 800, () => { if (slop.el && !$('#onb')) nxSlopIntro(); });
+}
+
 /* ------------------------------------------------------------ the pet itself */
 function nxSyncSlop() {
   if (!S.settings?.slop) {
@@ -459,6 +496,7 @@ function nxSyncSlop() {
     if (S.settings.slopIntroSeen) slopLater('greet', 900, slopGreet);
   }
   slopScheduleTip();
+  nxSlopMaybeIntro();
 }
 addEventListener('resize', slopPlace);
 

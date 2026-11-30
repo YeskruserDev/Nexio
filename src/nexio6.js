@@ -440,6 +440,7 @@ nxOnboarding = async function () {
       w.remove();
       if (active?.internal === 'newtab') renderInternal('newtab');
       nxFirstRunTour();
+      setTimeout(nxSlopMaybeIntro, 400);
     }, dur(450) + 50);
   };
   const show = dir => {
