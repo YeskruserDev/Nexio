@@ -276,8 +276,10 @@ async function renderPasswords(el) {
         if (a === 'copyu') { await api.pw.copy(id, 'user'); toast('Username copied'); }
         if (a === 'copyp') { await api.pw.copy(id, 'pass'); toast('Password copied — clipboard clears in 30 s', 'ok'); }
         if (a === 'edit') {
-          const cur = await api.pw.reveal(id).catch(() => '');
-          const r = await modal('Edit login for ' + x.site, [{ label: 'Username', value: x.username }, { label: 'Password', value: cur }], 'Save');
+          const r = await modal('Edit login for ' + x.site, [
+            { label: 'Username', value: x.username },
+            { label: 'New password', placeholder: 'Leave blank to keep the saved password', secret: true }
+          ], 'Save');
           if (r) { await api.pw.edit(id, { username: r[0], password: r[1] }); renderInternal('passwords'); toast('Saved', 'ok'); }
         }
         if (a === 'del') {
@@ -290,7 +292,7 @@ async function renderPasswords(el) {
   draw();
   $('#pw-q', el).oninput = e => { nxPwFilter = e.target.value; draw(); };
   $('#pw-add', el).onclick = async () => {
-    const r = await modal('Add a password', [{ label: 'Website', placeholder: 'example.com' }, { label: 'Username', placeholder: 'you@example.com' }, { label: 'Password', placeholder: '' }], 'Add');
+    const r = await modal('Add a password', [{ label: 'Website', placeholder: 'example.com' }, { label: 'Username', placeholder: 'you@example.com' }, { label: 'Password', secret: true }], 'Add');
     if (!r || !r[0] || !r[2]) return;
     try { await api.pw.add(resolveInput(r[0]), r[1], r[2]); renderInternal('passwords'); toast('Password added', 'ok'); } catch (e) { toast(String(e.message || e), 'err'); }
   };
@@ -305,9 +307,12 @@ async function renderPasswords(el) {
   // options
   $('#pw-on', el).onchange = e => { S.settings.passwordManager = e.target.checked; saveSettings(); };
   $('#pw-pin-set', el).onclick = async () => {
-    const r = await modal(st.hasPin ? 'Change your PIN' : 'Set a PIN (4–12 digits)', [{ label: 'New PIN', placeholder: '••••' }, { label: 'Repeat PIN', placeholder: '••••' }], 'Save');
+    const r = await modal(st.hasPin ? 'Change your PIN' : 'Set a PIN (4–12 digits)', [
+      { label: 'New PIN', secret: true }, { label: 'Repeat PIN', secret: true }
+    ], 'Save');
     if (!r) return;
     if (r[0] !== r[1]) return toast('The PINs don’t match', 'err');
+    if (!/^\d{4,12}$/.test(r[0])) return toast('Enter a PIN with 4–12 digits', 'err');
     const res = await api.pw.setPin(r[0]);
     if (res.error) return toast(res.error, 'err');
     toast('PIN set — passwords now lock after 10 minutes', 'ok'); renderInternal('passwords');

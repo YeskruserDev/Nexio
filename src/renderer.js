@@ -323,13 +323,24 @@ function modal(title, fields, okLabel = 'Save') {
   return new Promise(resolve => {
     const w = document.createElement('div');
     w.className = 'modal-wrap';
-    w.innerHTML = `<form class="modal"><h3>${esc(title)}</h3>${fields.map((f, i) => `<label>${esc(f.label)}</label><input class="inp" name="f${i}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" spellcheck="false">`).join('')}
+    w.innerHTML = `<form class="modal"><h3>${esc(title)}</h3>${fields.map((f, i) => `<label>${esc(f.label)}</label><input class="inp" name="f${i}" ${f.secret ? 'type="password" autocomplete="off"' : `value="${esc(f.value || '')}"`} placeholder="${esc(f.placeholder || '')}" spellcheck="false">`).join('')}
       <div class="row"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary">${esc(okLabel)}</button></div></form>`;
     document.body.appendChild(w);
-    const close = v => { w.classList.add('out'); setTimeout(() => w.remove(), dur(240)); resolve(v); };
     const f = $('form', w);
+    const close = v => {
+      for (const input of f.querySelectorAll('input[type="password"]')) input.value = '';
+      w.classList.add('out');
+      setTimeout(() => w.remove(), dur(240));
+      resolve(v);
+    };
     setTimeout(() => { const i = $('input', f); i && (i.focus(), i.select()); }, 30);
-    f.addEventListener('submit', e => { e.preventDefault(); close(fields.map((_, i) => f.elements['f' + i].value.trim())); });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      close(fields.map((field, i) => {
+        const value = f.elements['f' + i].value;
+        return field.secret ? value : value.trim();
+      }));
+    });
     $('[data-x]', f).addEventListener('click', () => close(null));
     w.addEventListener('mousedown', e => { if (e.target === w) close(null); });
     f.addEventListener('keydown', e => { if (e.key === 'Escape') close(null); });
