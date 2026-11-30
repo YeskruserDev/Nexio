@@ -74,6 +74,20 @@ test('PIN guards reads and writes after restarting', t => {
   assert.throws(() => locked.get(id), /Unlock the password vault/);
 });
 
+test('a live vault backs up its last ciphertext if the file on disk changes', t => {
+  const { file, open } = fixture(t);
+  const vault = open();
+  const { id } = vault.upsert(origin, '', password);
+  const original = fs.readFileSync(file);
+
+  fs.writeFileSync(file, JSON.stringify({ password }));
+  vault.edit(id, { password: 'updated fixture password' });
+  assert.deepEqual(fs.readFileSync(file + '.bak'), original);
+
+  fs.writeFileSync(file, 'damaged');
+  assert.equal(open().get(id).password, password);
+});
+
 test('failed writes roll back and unavailable encryption disables access', t => {
   const { file, safeStorage, open } = fixture(t);
   const vault = open();
