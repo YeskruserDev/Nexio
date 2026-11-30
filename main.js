@@ -805,9 +805,15 @@ function proxySessions() {
 }
 
 async function applyProxy(cfg) {
+  const sessions = proxySessions();
   let conf = { mode: 'direct' };
   let torChild;
   if (cfg && cfg.enabled) {
+    // Tor can take up to 90 seconds to start. Close connections using the old route first.
+    const closed = await Promise.allSettled(sessions.map(s => s.closeAllConnections()));
+    if (closed.some(result => result.status === 'rejected')) {
+      return { error: 'Could not close existing connections. New web requests are blocked.' };
+    }
     let rules;
     if (cfg.mode === 'tor') {
       const r = await startTor();
@@ -827,7 +833,7 @@ async function applyProxy(cfg) {
       proxyBypassRules: torChild ? '<-loopback>' : '<-loopback>;' + (cfg.bypass || '')
     };
   } else stopTor();
-  for (const s of proxySessions()) {
+  for (const s of sessions) {
     await s.setProxy(conf);
     await s.closeAllConnections();
   }

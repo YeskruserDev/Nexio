@@ -12,7 +12,7 @@ Store packages require verified signatures. Pending permission prompts expire wh
 
 ### Ship signed browser-engine updates
 
-The release workflow now tracks Electron via Dependabot and requires Authenticode and signed checksums for tagged publication. Configure the upstream signing environments, verify an actual release, and finish the in-app update channel.
+The release workflow now tracks Electron via Dependabot and requires Authenticode and signed checksums for tagged publication. The Windows installer and executable must match the configured signing certificate fingerprint. Configure the upstream signing environments, verify an actual release, and finish the in-app update channel.
 
 The release has no in-app updater, and the Windows installer is unsigned. A developer who skips a release can leave everyone on an older Chromium build. Track stable Electron and Chromium security releases, have dependency automation open a patch PR, and run clean-profile and upgraded-profile smoke tests before publishing. Sign Windows packages and update manifests, publish verifiable Linux checksums, and use a signed update channel wherever the package format supports it. Document manual verification and updates for other Linux packages. Give only the GitHub release job write access, pin CI actions to reviewed commits, and protect release tags and signing credentials.
 
@@ -30,7 +30,7 @@ The Windows and GNOME Keyring tours cover normal save and fill, lock, private pa
 
 Tor mode authenticates the launched process over a loopback control connection and checks bootstrap and the SOCKS listener before routing. On exit, Nexio blocks web requests and closes cached connections. Chromium’s implicit local bypass is disabled and the UI calls out direct custom bypasses. Packet captures and cross-platform privacy checks are still pending.
 
-Nexio now blocks HTTP requests while restoring a configured proxy and waits before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
+Nexio now blocks new HTTP requests and closes existing connections before enabling or restoring a proxy. It waits until proxy setup finishes before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
 
 **Done when** documented proxy policies match the observed traffic on Windows and Linux, and the settings UI gives an accurate account of blocked, bypassed, and proxied traffic.
 
