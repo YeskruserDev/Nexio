@@ -35,7 +35,12 @@ app.setName(APP_NAME);
 // dev/test runs use a throwaway profile so they never touch the real one
 const DEV_PROFILE = !app.isPackaged && process.env.EMI_PROFILE;
 const SHOT_DIR = DEV_PROFILE && process.env.EMI_SHOTS;
-if (DEV_PROFILE) { app.setPath('userData', DEV_PROFILE); app.setPath('downloads', path.join(DEV_PROFILE, 'downloads')); }
+const CUSTOM_PROFILE = DEV_PROFILE || app.commandLine.getSwitchValue('user-data-dir');
+if (CUSTOM_PROFILE) {
+  const dir = path.resolve(CUSTOM_PROFILE);
+  app.setPath('userData', dir);
+  app.setPath('downloads', path.join(dir, 'downloads'));
+}
 app.setAppUserModelId('com.emi.broswer'); // same id as before, so the installer upgrades the old install in place
 app.enableSandbox();                       // every renderer runs sandboxed
 const DEBUG = !app.isPackaged && !!process.env.EMI_DEBUG;
@@ -96,7 +101,7 @@ const shellBg = () => (settings().colors && settings().colors.bg) || '#0b0b0c';
 
 // Older names of this app: bring their profile (bookmarks, history, settings, sign-ins) along once.
 function migrateFromOldNames() {
-  if (DEV_PROFILE) return;
+  if (CUSTOM_PROFILE) return;
   try {
     if (fs.existsSync(DATA_FILE()) || profileBackups.list().length) return;
     for (const oldName of ['EBrowser', 'EMIBroswer']) {
