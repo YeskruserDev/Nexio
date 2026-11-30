@@ -352,7 +352,7 @@ nxOnboarding = async function () {
   const w = document.createElement('div');
   w.id = 'onb';
   w.className = 'onb2';
-  const PICKS = ['xeno', 'vice', 'lagoon', 'deepwave', 'plaza', 'pocket', 'p5', 'midnight', 'purple', 'sakura', 'matrix', 'light'];
+  const PICKS = ['iced-graphite', 'iced-slate', 'iced-ember', 'iced-frost', 'iced-light', 'xeno', 'vice', 'lagoon', 'plaza', 'pocket', 'p5', 'midnight'];
   const STEPS = ['Welcome', 'Theme', 'About you', 'Import', 'Features', 'Default browser', 'Done'];
   const mock = () => `<div class="onb-mock"><div class="mk-top"><span class="mk-logo">${logoSvg()}</span><span class="mk-tab on"><i></i>New tab</span><span class="mk-tab"><i></i>Music</span><span class="mk-tab"><i></i>Docs</span></div>
     <div class="mk-bar"><span></span><span></span><span class="mk-url">Search or enter address</span></div>
@@ -401,7 +401,7 @@ nxOnboarding = async function () {
     <div class="onb-main"><div class="onb-body"></div><div class="onb-foot"><div class="onb-prog"><i></i></div><button class="btn" data-skip>Skip setup</button><button class="btn" data-back>Back</button><button class="btn primary" data-next>Next</button></div></div></div>`;
   hydrateIcons(w);
   document.body.appendChild(w);
-  const bgScene = () => { if (typeof FX !== 'object' || S.settings.perfMode === 'extreme') return; FX.startLive($('.onb-bg', w), nxLiveKind() || 'aurora'); };
+  const bgScene = () => { if (typeof FX !== 'object') return; const k = S.settings.perfMode === 'extreme' ? null : nxLiveKind(); const cv = $('.onb-bg', w); if (k) FX.startLive(cv, k); else { FX.stopLive(); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); } };
   bgScene();
   const body = $('.onb-body', w);
   const finish = () => { s.onboarded = true; saveSettings(); w.classList.add('out'); setTimeout(() => { w.remove(); if (active && active.internal === 'newtab') renderInternal('newtab'); }, dur(450) + 50); };

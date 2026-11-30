@@ -16,6 +16,7 @@ const { spawn } = require('child_process');
 const { PLUGINS, settingsCss } = require('./lib/plugins');
 const { createAdblock } = require('./lib/adblock');
 const { memoryStatus } = require('./lib/system-memory');
+const { windowOptions, applyMaterial, resolveMaterial, materialSupported } = require('./lib/window-material');
 const { createExtensions } = require('./lib/extensions');
 const { downloadStorePackage } = require('./lib/store-download');
 const { mediaPermissionNames, savedPermissionDecision, migrateMediaPermissions } = require('./lib/site-permissions');
@@ -95,6 +96,7 @@ function backupNow(tag = '') {
   } catch (e) { log('backup failed', e.message); return null; }
 }
 const settings = () => store.settings || {};
+const shellBg = () => (settings().colors && settings().colors.bg) || '#0b0b0c';
 
 // Older names of this app: bring their profile (bookmarks, history, settings, sign-ins) along once.
 function migrateFromOldNames() {
@@ -238,7 +240,7 @@ function createWindow() {
     ...b,
     minWidth: 760, minHeight: 480,
     frame: false, show: false,
-    backgroundColor: (settings().colors && settings().colors.bg) || '#0b0b0c',
+    ...windowOptions(settings().matWindow, shellBg()),
     icon: ICON, title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -275,6 +277,11 @@ function createWindow() {
 function hardenShell(w) {
   const state = () => sendTo(w, 'win-state', { maximized: w.isMaximized(), fullscreen: w.isFullScreen() });
   ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'].forEach(ev => w.on(ev, state));
+  // Frameless windows can lose their acrylic/mica after maximize or restore (electron#46753); set it again.
+  ['maximize', 'unmaximize', 'restore'].forEach(ev => w.on(ev, () => {
+    const m = resolveMaterial(settings().matWindow);
+    if (m !== 'solid' && !w.isDestroyed()) try { w.setBackgroundMaterial(m); } catch { }
+  }));
   w.webContents.on('did-finish-load', state); // so the maximize/restore icon is right from the start
   w.webContents.on('will-attach-webview', (event, wp, params) => {
     if (!PAGE_PARTITIONS.includes(params.partition)) return event.preventDefault();
@@ -310,7 +317,7 @@ function createExtraWindow({ urls = [], incognito = false, x, y, width, height }
     width: width || Math.max(900, Math.round(b.width * .8)), height: height || Math.max(600, Math.round(b.height * .8)),
     ...(Number.isFinite(x) && Number.isFinite(y) ? { x: Math.round(x), y: Math.round(y) } : {}),
     minWidth: 760, minHeight: 480, frame: false, show: false,
-    backgroundColor: (settings().colors && settings().colors.bg) || '#0b0b0c', icon: ICON, title: APP_NAME,
+    ...windowOptions(settings().matWindow, shellBg()), icon: ICON, title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       webviewTag: true, contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -1425,6 +1432,15 @@ handle('file:save', async (e, name, text) => {
   if (r.canceled || !r.filePath) return false;
   fs.writeFileSync(r.filePath, String(text || ''));
   return true;
+});
+
+// window material (acrylic/mica on Windows 11 22H2+). With no argument, just report the current state.
+handle('win:material', (e, choice) => {
+  const supported = materialSupported();
+  if (choice === undefined) return { material: resolveMaterial(settings().matWindow), supported };
+  let material = 'solid';
+  for (const w of shellWins()) material = applyMaterial(w, choice, shellBg());
+  return { material, supported };
 });
 
 // how much RAM the computer has left (drives sleeping tabs under memory pressure)

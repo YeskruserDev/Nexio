@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('emi', {
   siteClear: (origin, incognito, google) => inv('site:clear', origin, !!incognito, !!google),
   metrics: ids => inv('app:metrics', ids),
   systemMemory: () => inv('app:memory'),
+  windowMaterial: choice => inv('win:material', choice),
   pageSource: (url, incognito) => inv('page:source', url, !!incognito),
   openPdfs: () => inv('file:open-pdfs'),
   saveFile: (name, text) => inv('file:save', name, text),

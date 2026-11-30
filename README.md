@@ -35,7 +35,7 @@ There's also split view for comparing two pages side by side, per-site CSS ("Boo
 - **Reading:** reader mode (`F7`), read aloud, a reading list, translation
 - **Focus:** focus sessions that block distracting sites, tab snooze, zen mode (`F9`)
 - **Media:** volume boost up to 300%, automatic picture-in-picture, media controls in the toolbar
-- **Look:** 17 themes, each with its own animated new tab page, or write your own in Theme Studio
+- **Look:** 24 themes, or write your own in Theme Studio. Seven monochrome ones (Graphite, Obsidian, Slate, Carbon, Ember, Frost, Light) come from [Iced](https://github.com/kaffeindecaf), along with its glass: on Windows 11 22H2 and newer the window can be acrylic or mica, blurring the desktop behind it, and menus and dialogs blur the page under them. Grain and a dot pattern are adjustable in Settings > Appearance.
 
 ## Privacy
 
