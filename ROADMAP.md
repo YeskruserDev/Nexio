@@ -84,6 +84,12 @@ Keep onboarding short and start with a usable tab. Offer theme preview, browser-
 
 **Done when** a new user can import chosen data and begin browsing with two or three clear decisions, including with assistive technology.
 
+### Match Slop's tips to the user's experience level
+
+When the setup's developer option ("I build websites") is on, add one optional question that asks whether the user considers themselves a beginner, intermediate, or advanced developer. Store the answer as a plain setting and let Slop choose dev tips that fit: more explanation at beginner, terser and deeper notes at advanced. Keep the question skippable, default to intermediate, and make the level editable later in Settings. Do not gate any feature behind the answer.
+
+**Done when** a developer can pick a level during setup (or skip it) and Slop's developer tips visibly shift to match the chosen level, with the choice changeable afterwards.
+
 ## Low
 
 ### Prototype features with a distinct reason to switch

@@ -356,7 +356,7 @@ async function renderPlugins(el) {
       <div class="ext-status" id="ext-status"></div>
       <div class="ext-list" id="ext-list"></div>
     </div></div>`;
-  nxBindDevEgg($('.beta', el), 'extensions-cutout.png', 'Cat illustration');
+  nxBindDevEgg($('.beta', el), 'assets/dev/extensions-cutout.png', 'Cat illustration');
   hydrateIcons(el);
   const list = await api.pluginsList().catch(() => []);
   const grid = $('#pl-grid', el);

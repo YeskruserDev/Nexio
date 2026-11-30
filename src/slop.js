@@ -16,7 +16,6 @@ const SLOP_POSES = {
   happy: ['happy.png', 1, 0],
   shy: ['shy.png', 1, 0],
   sleep: ['sleep.png', 1, 0],
-  bop: ['bop.png', 3, 170],
   dance: ['dance.png', 4, 150],
   wiggle: ['wiggle.png', 15, 300],
   meow: ['meow.png', 10, 120],
@@ -71,6 +70,14 @@ const SLOP_DEV_LINES = [
 ];
 const SLOP_WAKE_LINES = ['mrrp?', 'oh you’re back', '…five more minutes', 'i wasn’t asleep'];
 const SLOP_PET_LINES = ['mrrp', 'meow', ':3', 'purr', 'hehe'];
+// said once, the first time you open the browser with Slop turned on
+const SLOP_INTRO = [
+  ['hi — i’m slop, nexio’s mascot', 'happy'],
+  ['i keep you safe while you browse', 'smug'],
+  ['i help encrypt your traffic', 'smug'],
+  ['i eat advertisement cookies — yum', 'happy'],
+  ['…and i say mean stuff about you :3', 'smug']
+];
 const SLOP_MOODS = [
   ['smug', /\b(password|privacy|security|encryption|phishing)\b/i],
   ['worried', /\b(crash|crashes|failed|failure|lost|panic|overheating|sad|upset|heartbreak)\b/i],
@@ -147,7 +154,7 @@ function slopPose(pose, ms = 0, loops = true) {
   sprite.style.backgroundImage = `url('assets/slop/${file}')`;
   sprite.style.backgroundSize = `${frames * 100}% 100%`;
   sprite.style.backgroundPosition = '0 0';
-  sprite.style.setProperty('--steps', Math.max(1, frames - 1));
+  sprite.style.setProperty('--steps', frames);
   sprite.style.setProperty('--loop', `${frames * frameMs}ms`);
   sprite.style.setProperty('--count', loops ? 'infinite' : '1');
   if (frames > 1 && !slopStill()) { void sprite.offsetWidth; sprite.classList.add('anim'); }
@@ -212,17 +219,20 @@ function slopWalkTo(target, then) {
   if (Math.abs(target - slop.x) < 8) return done();
   slop.dir = target > slop.x ? 1 : -1;
   if (slopStill()) { slop.x = target; slopPlace(); return done(); }
-  slopPose('bop');
+  slopPose('happy');
   slop.busyUntil = Infinity;
-  let last = performance.now();
+  const from = slop.x;
+  const span = target - from;
+  const ms = Math.max(440, Math.min(1300, Math.abs(span) * 3.6));
+  // easeOutBack: he springs a touch past the spot, then settles back — bouncy, not linear
+  const back = p => { const c1 = 1.70158, c3 = c1 + 1, q = p - 1; return 1 + c3 * q * q * q + c1 * q * q; };
+  const t0 = performance.now();
   const step = now => {
-    const dt = Math.min(64, now - last);
-    last = now;
-    const left = target - slop.x;
-    slop.x += Math.sign(left) * Math.min(Math.abs(left), SLOP_STEP_PX * dt / 1000);
+    const p = Math.min(1, (now - t0) / ms);
+    slop.x = from + span * back(p);
     slopPlace();
-    if (Math.abs(target - slop.x) > .5 && slop.el) slop.frame = requestAnimationFrame(step);
-    else done();
+    if (p < 1 && slop.el) slop.frame = requestAnimationFrame(step);
+    else { slop.x = target; slopPlace(); done(); }
   };
   slop.frame = requestAnimationFrame(step);
 }
@@ -231,7 +241,7 @@ function slopWander() {
     if (slop.el && !slop.asleep && !document.hidden && Date.now() > slop.busyUntil) {
       const roll = Math.random();
       if (roll < .42) slopWalkTo(slop.x + (Math.random() < .5 ? -1 : 1) * (80 + Math.random() * 260));
-      else if (roll < .52) slopPose('bop', 2400);
+      else if (roll < .52) slopPose('happy', 2400);
       else if (roll < .57) slopPose('dance', 4000);
       else if (roll < .62) slopPose('wiggle', 4500);
       else if (roll < .69) slopPose('shy', 3000);
@@ -271,7 +281,7 @@ document.addEventListener('pointermove', () => { const n = Date.now(); if (n - s
 document.addEventListener('visibilitychange', () => {
   if (!slop.el) return;
   if (document.hidden) cancelAnimationFrame(slop.frame);
-  else if (!slop.asleep) slopPose('peek', 2900, false);
+  else { if (!slop.asleep) slopPose('peek', 2900, false); nxSlopMaybeIntro(); }
 });
 document.addEventListener('pointerdown', nxUnlockSlopSound, { passive: true });
 
@@ -329,6 +339,37 @@ function slopMenu(e) {
   ], { at: { x: e.clientX, y: e.clientY } });
 }
 
+/* ------------------------------------------------------------ first-run intro */
+// A short one-time tutorial the first time the browser opens with Slop turned on.
+function nxSlopIntro() {
+  if (!slop.el) return;
+  slopClearTimers();
+  slopWake(true);
+  cancelAnimationFrame(slop.frame);
+  const run = i => {
+    if (!slop.el) return;
+    if (i >= SLOP_INTRO.length) {           // done — hand back to his usual behaviour
+      slop.busyUntil = 0; slopRest(); slopWander(); slopScheduleTip(); slopNoticeInput();
+      return;
+    }
+    const [line, pose] = SLOP_INTRO[i];
+    slop.busyUntil = Date.now() + 3200;     // keep wander/tips from barging in
+    slopPose(pose, 0);
+    nxSlopSay(line, null, 2800);
+    nxSlopWoof(i % 2 ? [392, 523] : [330, 440]);
+    slopLater('intro', 3000, () => run(i + 1));
+  };
+  slop.busyUntil = Infinity;
+  slopWalkTo(SLOP_HOME, () => run(0));       // springs into the middle, then talks
+}
+function nxSlopMaybeIntro() {
+  if (!slop.el || !S.settings?.slop || S.settings.slopIntroSeen) return;
+  if ($('#onb') || document.hidden) return;  // not during setup / when hidden — retried later
+  S.settings.slopIntroSeen = true;
+  saveSettings();
+  slopLater('introStart', 800, () => { if (slop.el && !$('#onb')) nxSlopIntro(); });
+}
+
 /* ------------------------------------------------------------ the pet itself */
 function nxSyncSlop() {
   if (!S.settings?.slop) {
@@ -361,6 +402,8 @@ function nxSyncSlop() {
     pet.oncontextmenu = slopMenu;
     $('#content').append(el);
     slop.el = el;
+    el.classList.add('slop-enter');
+    setTimeout(() => el.classList.remove('slop-enter'), 650);
     slop.x = SLOP_HOME;
     slopPlace();
     slopRest();
@@ -368,6 +411,7 @@ function nxSyncSlop() {
     slopNoticeInput();
   }
   slopScheduleTip();
+  nxSlopMaybeIntro();
 }
 addEventListener('resize', slopPlace);
 

@@ -424,7 +424,7 @@ document.addEventListener('input', e => {
   if (!page || $('.sv-slop', page)) return;
   const s = document.createElement('img');
   s.className = 'sv-slop';
-  s.src = 'assets/dev/slop.png';
+  s.src = 'assets/slop/slop.png';
   s.alt = '';
   s.title = 'you found him';
   page.appendChild(s);

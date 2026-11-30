@@ -259,7 +259,7 @@ function nxBindDevEgg(button, file, description) {
     dialog.setAttribute('aria-label', 'Developer easter egg');
 
     const art = new Image();
-    art.src = 'assets/dev/' + file;
+    art.src = file;
     art.alt = description;
 
     const close = document.createElement('button');
@@ -1837,7 +1837,7 @@ function renderSettings(el) {
       </section>
     </div>
   </div></div>`;
-  nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'extensions-cutout.png', 'Cat illustration');
+  nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'assets/dev/extensions-cutout.png', 'Cat illustration');
   const updateCheck = $('#update-check', el);
   const updateStatusText = $('#update-status', el);
   const updatePackage = $('#update-package', el);

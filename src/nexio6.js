@@ -386,10 +386,10 @@ nxOnboarding = async function () {
       <div class="onb-status" id="onb-imp"></div>
       ${sources.length ? `<button class="btn" id="onb-import">Import</button>` : ''}`,
     () => `<h2>Features</h2><p class="onb-sub">Turn off whatever you don’t want. These are all in Settings later too.</p>
-      <div class="onb-powers">${FEATURES.map(([k, ic, t, d]) => `<label class="onb-power"><span class="pw-i">${k === 'slop' ? '<img src="assets/dev/slop.png" alt="">' : icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${featureOn(k) ? 'checked' : ''}><b></b></span></label>`).join('')}</div>`,
+      <div class="onb-powers">${FEATURES.map(([k, ic, t, d]) => `<label class="onb-power"><span class="pw-i">${k === 'slop' ? '<img src="assets/slop/slop.png" alt="">' : icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${featureOn(k) ? 'checked' : ''}><b></b></span></label>`).join('')}</div>`,
     () => `<h2>Default browser</h2><p class="onb-sub">Make links from other apps open in Nexio.</p>
       <div class="onb-default"><button class="btn primary big" id="onb-default">Set Nexio as default</button><small>${navigator.platform.startsWith('Win') ? 'Windows will open its Default apps page. Pick Nexio there.' : ''}</small></div>`,
-    () => `<div class="onb-hero done">${s.slop ? '<img class="onb-slop" src="assets/dev/slop.png" alt="Slop">' : `<div class="onb-logo">${logoSvg()}</div>`}<h1>That’s it${s.userName ? ', ' + esc(s.userName) : ''}.</h1>
+    () => `<div class="onb-hero done">${s.slop ? '<img class="onb-slop" src="assets/slop/slop.png" alt="Slop">' : `<div class="onb-logo">${logoSvg()}</div>`}<h1>That’s it${s.userName ? ', ' + esc(s.userName) : ''}.</h1>
       <p class="onb-summary">${esc([(THEMES[s.theme] || {}).name || 'Custom theme', s.verticalTabs ? 'tabs on the side' : 'tabs on top', ({ silky: 'silky', balanced: 'balanced', extreme: 'extreme' }[s.perfMode] || 'balanced') + ' motion', s.adblock !== false ? 'ad blocker on' : 'ad blocker off'].join(', '))}.</p>
       <p>Two things worth knowing: <kbd class="k">Ctrl</kbd>+<kbd class="k">Shift</kbd>+<kbd class="k">P</kbd> opens the command palette, and you can drag a tab out of the strip to give it its own window.</p><button class="btn primary big" data-finish>Start browsing</button></div>`
   ];
@@ -404,7 +404,7 @@ nxOnboarding = async function () {
   const bgScene = () => { if (typeof FX !== 'object') return; const k = S.settings.perfMode === 'extreme' ? null : nxLiveKind(); const cv = $('.onb-bg', w); if (k) FX.startLive(cv, k); else { FX.stopLive(); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); } };
   bgScene();
   const body = $('.onb-body', w);
-  const finish = () => { s.onboarded = true; saveSettings(); w.classList.add('out'); setTimeout(() => { w.remove(); if (active && active.internal === 'newtab') renderInternal('newtab'); }, dur(450) + 50); };
+  const finish = () => { s.onboarded = true; saveSettings(); w.classList.add('out'); setTimeout(() => { w.remove(); if (active && active.internal === 'newtab') renderInternal('newtab'); if (typeof nxSlopMaybeIntro === 'function') setTimeout(nxSlopMaybeIntro, 400); }, dur(450) + 50); };
   const show = dir => {
     body.classList.remove('in-l', 'in-r'); void body.offsetWidth;
     body.innerHTML = steps[i]();
