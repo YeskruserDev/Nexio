@@ -8,7 +8,7 @@ Nexio’s priorities are timely security updates, clear privacy boundaries, and 
 
 Mouse gestures now use trusted input from an isolated preload. Tab commands resolve the live guest against the requesting shell, and download controls use main-process records. Completed regular downloads can still open from shared history when the main process recorded the file path.
 
-Finish extension package verification, navigation-bound permissions, and the proxy and private-session checks. Keep detailed findings in the local audit.
+Store packages now require verified signatures. Finish permission grants bound to navigation and the proxy and private-session checks. Keep detailed findings in the local audit.
 
 ### Ship signed browser-engine updates
 
@@ -20,9 +20,9 @@ The release has no in-app updater, and the Windows installer is unsigned. A deve
 
 ### Verify and harden password save and autofill
 
-Password requests now use a sandboxed guest preload and guarded main-process IPC. Account selection now lives in the browser toolbar. Fill requests are canceled on navigation, tab changes, or vault lock. The versioned vault reads older encrypted entries and recovers from ciphertext backups. Complete the Windows and Linux guest and keyring checks.
+Password requests use a sandboxed guest preload and guarded main-process IPC. Account selection lives in the browser toolbar, and fill requests expire on navigation, tab changes, or vault lock. Google sign-in pages and private partitions skip integration. The OS-backed vault reads older encrypted entries and recovers from ciphertext backups.
 
-Google session tabs and Google sign-in pages skip Nexio’s password integration. On other supported sites, the legacy “save password” feature still sends a submitted password through the guest console. Move credential events to narrow, authenticated IPC from a hardened sandboxed preload. Validate the primary frame, document, exact HTTPS origin, and user interaction in the main process. Bind each fill or save request to that document until it completes. Keep passwords out of DevTools output, crash diagnostics, IPC traces, and logs. Preserve the vault's OS-backed encryption, enforce the PIN consistently across every operation, and offer a clear explanation when a Linux keyring is unavailable. Add a migration that preserves saved entries and exercises encrypted backups.
+The Windows and GNOME Keyring tours cover normal save and fill, lock, private partitions, document navigation, and guest console output. Check other Linux keyrings and confirm that crash diagnostics and IPC tracing omit credentials.
 
 **Done when** test credentials do not appear in DevTools or application logs and the tests cover locked, incognito, Google, cross-origin navigation, and Linux keyring cases.
 
@@ -30,7 +30,7 @@ Google session tabs and Google sign-in pages skip Nexio’s password integration
 
 Tor mode authenticates the launched process over a loopback control connection and checks bootstrap and the SOCKS listener before routing. On exit, Nexio blocks web requests and closes cached connections. Chromium’s implicit local bypass is disabled and the UI calls out direct custom bypasses. Packet captures and cross-platform privacy checks are still pending.
 
-Nexio now blocks HTTP requests while restoring a configured proxy and waits before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Authenticate Tor readiness instead of trusting that a local SOCKS port has opened. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
+Nexio now blocks HTTP requests while restoring a configured proxy and waits before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
 
 **Done when** documented proxy policies match the observed traffic on Windows and Linux, and the settings UI gives an accurate account of blocked, bypassed, and proxied traffic.
 
@@ -44,7 +44,9 @@ The profile menu now opens Google sites in a dedicated Chromium session. Legacy 
 
 ### Verify extension packages before loading
 
-Chrome Web Store installation and activation of previously downloaded Store packages are paused until signature verification is available. Verify CRX3 proofs and the requested extension ID before extraction. Reject unsigned store packages and unsupported formats. Bound archive size and entry count, reject symlinks, extract to staging, inspect permissions, and activate atomically. Keep explicit developer loading separate and require an opt-in. Test extension updates, uninstall, path containment, and failure recovery. Review supported Electron APIs before promising compatibility with any extension.
+New Chrome Web Store installs require CRX3 publisher and extension identity proofs before extraction. Nexio bounds downloads and archive expansion, rejects ambiguous paths and file types, and shows declared access before activating a staged package. It checks the signed archive again at startup and restores the previous extension after a failed update. Older unverified packages remain disabled until reinstalled. Developer folders require separate consent.
+
+The signed fixture covers publisher and developer proofs, identity mismatch, byte changes, rollback, startup, and removal. Continue checking real extension compatibility across Windows and Linux.
 
 **Done when** valid packages install and modified or mismatched packages cannot reach the active profile, including through a failed update.
 

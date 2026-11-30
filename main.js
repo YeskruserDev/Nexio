@@ -3,7 +3,7 @@
 /* =====================================================================
    Nexio — main process
    ===================================================================== */
-const { app, BrowserWindow, ipcMain, session, clipboard, dialog, shell, webContents, Menu, safeStorage, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, session, net, clipboard, dialog, shell, webContents, Menu, safeStorage, screen, nativeImage } = require('electron');
 const crypto = require('crypto');
 const { createVault } = require('./lib/passwords');
 const path = require('path');
@@ -16,6 +16,7 @@ const { spawn } = require('child_process');
 const { PLUGINS, settingsCss } = require('./lib/plugins');
 const { createAdblock } = require('./lib/adblock');
 const { createExtensions } = require('./lib/extensions');
+const { downloadStorePackage } = require('./lib/store-download');
 
 const APP_NAME = 'Nexio';
 const IS_WIN = process.platform === 'win32';
@@ -1353,7 +1354,38 @@ handle('plugins:set', (_e, id, value) => {
 });
 let extensions = null;
 handle('ext:list', () => extensions ? extensions.installed() : []);
-handle('ext:install-store', () => ({ error: 'Chrome Web Store installation is paused while Nexio adds signature verification.' }));
+handle('ext:install-store', async (event, input) => {
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  const download = id => downloadStorePackage(net, session.fromPartition(PART_MAIN), id, process.versions.chrome);
+  async function authorize(manifest, id) {
+    if (!owner || owner.isDestroyed()) return false;
+    const access = [
+      ...[manifest.permissions, manifest.host_permissions, manifest.optional_permissions, manifest.optional_host_permissions]
+        .flatMap(value => Array.isArray(value) ? value : []),
+      ...(Array.isArray(manifest.content_scripts) ? manifest.content_scripts.flatMap(script => script?.matches || []) : [])
+    ].filter(value => typeof value === 'string');
+    const permissions = [...new Set(access)].sort((a, b) =>
+      Number(b === '<all_urls>') - Number(a === '<all_urls>') || a.localeCompare(b));
+    const shown = permissions.slice(0, 15).map(value => value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 180));
+    if (permissions.length > shown.length) shown.push('… and ' + (permissions.length - shown.length) + ' more');
+    const decision = await dialog.showMessageBox(owner, {
+      type: 'question',
+      message: 'Install the verified Chrome Web Store extension?',
+      detail: manifest.name.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 180) + '\n' + id + '\n\n' +
+        (shown.length ? 'Declared permissions and site access:\n' + shown.join('\n') : 'No declared permissions or site access.'),
+      buttons: ['Cancel', 'Install'],
+      defaultId: 0,
+      cancelId: 0
+    });
+    return decision.response === 1 && !owner.isDestroyed();
+  }
+  try {
+    const extension = await extensions.installFromStore(input, download, authorize);
+    return extension ? { ok: true, ext: extension } : null;
+  } catch (error) {
+    return { error: error.message };
+  }
+});
 handle('ext:install-folder', async (e) => {
   const owner = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(owner, { title: 'Choose an unpacked extension folder', properties: ['openDirectory'] });
@@ -1370,7 +1402,7 @@ handle('ext:install-folder', async (e) => {
   if (decision.response !== 1 || owner.isDestroyed()) return null;
   try { return { ok: true, ext: await extensions.installUnpacked(r.filePaths[0]) }; } catch (e) { return { error: e.message }; }
 });
-handle('ext:remove', async (_e, id) => { await extensions.remove(id); return true; });
+handle('ext:remove', (_e, id) => extensions.remove(id));
 
 handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: process.platform, perf: PERF }));
 
@@ -1520,6 +1552,7 @@ if (!gotLock) {
     if (!proxyBlocked) refreshAdblock();
     createWindow();
     extensions = createExtensions({
+      dir: path.join(app.getPath('userData'), 'verified-extensions'),
       getSession: () => session.fromPartition(PART_MAIN),
       getStore: () => store, save: () => saveStore(), log
     });
@@ -1527,5 +1560,5 @@ if (!gotLock) {
   });
 
   app.on('window-all-closed', () => shutdown());
-  app.on('before-quit', () => { stopTor(); saveStore(true); });
+  app.on('before-quit', () => { stopTor(); extensions?.close(); saveStore(true); });
 }

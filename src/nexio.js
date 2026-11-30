@@ -339,8 +339,8 @@ async function renderPlugins(el) {
     <div class="pl-grid stagger" id="pl-grid"></div>
     <h2 class="pl-h">Chrome extensions <button type="button" class="beta dev-egg-trigger" aria-label="Experimental extensions easter egg">experimental</button></h2>
     <div class="card ext-card">
-      <p class="d">Chrome Web Store installs and previously downloaded Store extensions are paused until signature verification ships. You can still load a trusted developer extension.</p>
-      <div class="ext-add"><button class="btn" id="ext-folder">${icon('folder')}Load unpacked…</button></div>
+      <p class="d">Nexio checks Store package signatures and shows their requested access before installing. Reinstall older Store extensions to activate them.</p>
+      <div class="ext-add"><input class="inp" id="ext-url" aria-label="Chrome Web Store link or extension ID" placeholder="Chrome Web Store link or extension ID" spellcheck="false"><button class="btn primary" id="ext-go">${icon('download')}Install</button><button class="btn" id="ext-folder">${icon('folder')}Load unpacked…</button></div>
       <div class="ext-status" id="ext-status"></div>
       <div class="ext-list" id="ext-list"></div>
     </div></div>`;
@@ -376,6 +376,12 @@ async function renderPlugins(el) {
     status.className = 'ext-status ok'; status.textContent = `Installed ${r.ext.name}`;
     nxRenderExtList();
   };
+  $('#ext-go', el).onclick = async () => {
+    const input = $('#ext-url', el).value.trim();
+    if (!input) return;
+    busy(true, 'Verifying package…');
+    done(await api.extInstallStore(input));
+  };
   $('#ext-folder', el).onclick = async () => { busy(true, 'Loading…'); done(await api.extInstallFolder()); };
   nxRenderExtList();
 }
@@ -389,7 +395,7 @@ async function nxRenderExtList() {
   const box = $('#ext-list');
   if (!box) return;
   const exts = await api.extList().catch(() => []);
-  box.innerHTML = exts.length ? exts.map(x => `<div class="ext-row" data-id="${esc(x.id)}">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : icon('puzzle')}<div class="ext-meta"><b>${esc(x.name)}</b><small>v${esc(x.version || '')} · ${esc(x.source === 'store' ? 'Chrome Web Store' : 'Unpacked')}</small></div>
+  box.innerHTML = exts.length ? exts.map(x => `<div class="ext-row" data-id="${esc(x.id)}">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : icon('puzzle')}<div class="ext-meta"><b>${esc(x.name)}</b><small>v${esc(x.version || '')} · ${esc(x.source === 'verified-store' ? 'Chrome Web Store' : 'Unpacked')}</small></div>
       ${x.popup ? `<button class="btn sm" data-a="popup">Open</button>` : ''}${x.options ? `<button class="btn sm" data-a="options">Options</button>` : ''}<button class="btn sm danger" data-a="remove">${icon('trash')}</button></div>`).join('')
     : '<div class="ext-none">No extensions yet.</div>';
   hydrateIcons(box);
