@@ -35,6 +35,10 @@ try {
       encoding: 'utf8',
       timeout: 45000
     });
+    if (result.error) {
+      process.stderr.write(result.stdout || '');
+      process.stderr.write(result.stderr || '');
+    }
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /NEXIO-RELEASE-SMOKE/);

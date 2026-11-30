@@ -62,7 +62,7 @@ jobs:
           export XDG_SESSION_TYPE=wayland
           export WAYLAND_DISPLAY=nexio-wayland
           unset DISPLAY
-          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 \
+          weston --backend=headless-backend.so --use-pixman --socket="$WAYLAND_DISPLAY" --idle-time=0 \
             --width=1440 --height=900 --log="$XDG_RUNTIME_DIR/weston.log" &
           compositor=$!
           trap 'kill "$compositor" 2>/dev/null || true' EXIT
@@ -70,4 +70,4 @@ jobs:
             cat "$XDG_RUNTIME_DIR/weston.log"
             exit 1
           fi
-          node tests/release-smoke.js dist/linux-unpacked/nexio --ozone-platform=wayland --disable-gpu
+          dbus-run-session -- node tests/release-smoke.js dist/linux-unpacked/nexio --ozone-platform=wayland --disable-gpu
