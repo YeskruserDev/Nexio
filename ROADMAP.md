@@ -20,7 +20,7 @@ The release has no in-app updater, and the Windows installer is unsigned. A deve
 
 ### Verify and harden password save and autofill
 
-Password requests use a sandboxed guest preload and guarded main-process IPC. Account selection lives in the browser toolbar, and fill requests expire on navigation, tab changes, or vault lock. Google sign-in pages and private partitions skip integration. The OS-backed vault reads older encrypted entries and recovers from ciphertext backups.
+Password requests use a sandboxed guest preload and guarded main-process IPC. Account selection lives in the browser toolbar, and fill requests expire on navigation, tab changes, or vault lock. Google sign-in pages and private partitions skip integration. The OS-backed vault reads older encrypted entries and recovers from ciphertext backups. Changing the PIN refreshes the recovery copy with the new PIN policy.
 
 The Windows and GNOME Keyring tours cover normal save and fill, lock, private partitions, document navigation, and guest console output. Check other Linux keyrings and confirm that crash diagnostics and IPC tracing omit credentials.
 
