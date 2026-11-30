@@ -215,6 +215,20 @@ function shutdown() {
   setTimeout(() => app.exit(0), 2500).unref();
 }
 
+function showShell(w, focus = false) {
+  const show = () => {
+    if (w.isDestroyed() || w.isVisible()) return;
+    w.show();
+    if (focus) w.focus();
+  };
+  const ozone = app.commandLine.getSwitchValue('ozone-platform');
+  const wayland = IS_LINUX && (ozone === 'wayland' ||
+    ((!ozone || ozone === 'auto') && process.env.XDG_SESSION_TYPE === 'wayland'));
+  w.once('ready-to-show', show);
+  // A Wayland compositor may wait for a mapped surface before sending its first frame.
+  if (wayland) w.webContents.once('did-finish-load', show);
+}
+
 function createWindow() {
   allowClose = false; closeRequested = false;
   const b = store.bounds || { width: 1400, height: 880 };
@@ -231,8 +245,8 @@ function createWindow() {
     }
   });
   if (store.maximized) win.maximize();
+  showShell(win);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
-  win.once('ready-to-show', () => win.show());
   if (DEBUG) win.webContents.on('console-message', e => console.log('[renderer]', e.level, e.message, e.lineNumber));
   if (process.env.EMI_SHOTS) runShots();
 
@@ -303,8 +317,8 @@ function createExtraWindow({ urls = [], incognito = false, x, y, width, height }
   extraWins.add(w);
   winInit.set(w.webContents.id, { urls: urls.filter(u => typeof u === 'string' && /^(https?:|emi:|file:)/.test(u)).slice(0, 50), incognito: !!incognito });
   hardenShell(w);
+  showShell(w, true);
   w.loadFile(path.join(__dirname, 'src', 'index.html'));
-  w.once('ready-to-show', () => { w.show(); w.focus(); });
   w.on('closed', () => onShellClosed(w));
   return w;
 }
@@ -322,9 +336,17 @@ function runShots() {
         if (js) await target.webContents.executeJavaScript(js);
       } catch (e) { console.log('step error', name, e.message); }
       await wait(ms || 1200);
-      const img = await win.webContents.capturePage();
-      fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG());
-      console.log('shot', name);
+      const captureTimeout = setTimeout(() => {
+        console.error('shot timed out', name, { visible: win?.isVisible() });
+        app.exit(1);
+      }, 12000);
+      try {
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG());
+        console.log('shot', name);
+      } finally {
+        clearTimeout(captureTimeout);
+      }
     }
     app.quit();
   });
