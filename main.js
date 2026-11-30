@@ -571,7 +571,7 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
 /* ------------------------------------------------------------------ */
 let dlSeq = 0;
 const downloads = new Map();
-// This record is written by the download session, separately from imported history.
+// Imported history cannot authorize opening a file.
 const downloadPathFile = () => path.join(app.getPath('userData'), 'completed-downloads.json');
 const completedDownloadPaths = new Set();
 try {
@@ -695,7 +695,6 @@ async function startTor() {
     child.once('exit', failed);
     child.once('error', failed);
     output.on('line', line => {
-      // Trust only the listener and bootstrap reported by the child we launched.
       const listener = /Opened Socks listener connection \(ready\) on 127\.0\.0\.1:(\d+)$/.exec(line);
       if (listener) port = Number(listener[1]);
       const bootstrap = /Bootstrapped (\d+)%.*?: (.*)$/.exec(line);
@@ -861,7 +860,7 @@ app.on('web-contents-created', (_e, wc) => {
     };
     const show = () => sendTo(ownerOf(wc), 'ctx', menu);
     const press = gesturePresses.get(wc);
-    // Linux can request the menu on mouse-down, before the user draws a stroke.
+    // Linux can request the menu before mouse-up.
     if (press && p.menuSourceType === 'mouse') press.showMenu = show;
     else show();
   });
@@ -923,7 +922,7 @@ on('pw:choose-fill', (event, requestId, choice) => {
   if (choice === 'generate') return finishFill(request, { password: vault.generate(18, true) });
   const item = vault.get(choice);
   if (!item || item.origin !== origin) return finishFill(request);
-  try { vault.markUsed(choice); } catch { /* The login remains readable if usage tracking fails. */ }
+  try { vault.markUsed(choice); } catch {}
   finishFill(request, { username: item.username, password: item.password });
 });
 handle('pw:set-pin', (_e, pin) => { pwGuard(); try { return { ok: vault.setPin(pin) }; } catch (e) { return { error: e.message }; } });
@@ -995,7 +994,6 @@ handle('file:open-pdfs', async e => {
     .map(file => pathToFileURL(file).href);
 });
 
-// search suggestions as you type (through the same session, so the browser proxy applies)
 const SUGGEST = {
   google: q => `https://suggestqueries.google.com/complete/search?client=firefox&q=${q}`,
   youtube: q => `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${q}`,
@@ -1526,7 +1524,7 @@ if (!gotLock) {
       pendingOpen.push(...urls);
       if (!alive() && app.isReady()) createWindow();
       return;
-    } // never leave a launch with nothing on screen
+    }
     if (win.isMinimized()) win.restore();
     win.show(); win.focus();
     for (const url of urls) openTab(url);

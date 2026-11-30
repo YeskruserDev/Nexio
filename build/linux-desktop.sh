@@ -15,7 +15,7 @@ else
         exit 1
     fi
 
-    # The desktop-entry Exec grammar is separate from shell quoting.
+    # Exec has its own quoting rules.
     case "$executable" in
         *[[:cntrl:]]*|*'%'*|*'\'*|*'"'*|*'$'*|*'`'*)
             printf '%s\n' 'Move Nexio to a path without control characters, %, backslash, double quote, dollar sign or backtick.' >&2

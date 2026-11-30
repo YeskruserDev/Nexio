@@ -57,7 +57,7 @@ http.createServer((req, res) => {
   res.writeHead(404); res.end();
 }).listen(port, '127.0.0.1', () => console.log('test server ready'));
 
-// A controlled proxy replies locally and never forwards traffic to the internet.
+// The fixture never forwards traffic.
 const proxy = http.createServer((req, res) => {
   if (req.url === 'http://127.0.0.1:' + port + '/proxy-route') return res.end('proxied');
   if (req.url === 'http://127.0.0.1:' + port + '/stop-proxy') {

@@ -13,7 +13,6 @@ try {
     const shots = path.join(temp, 'shots-' + Number(existing));
     const profile = path.join(temp, 'profile');
     fs.mkdirSync(shots);
-    // Exercise the same profile twice, including user data saved before the second launch.
     const step = [
       'startup',
       `(async () => {
