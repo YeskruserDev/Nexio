@@ -2,8 +2,13 @@ name: Build & release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '!v*-unsigned']
   workflow_dispatch:
+    inputs:
+      package_only:
+        description: Build packages without launching Nexio
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,6 +49,7 @@ jobs:
           ./build/verify-windows-signature.ps1 -Path dist/Nexio-Setup.exe, dist/win-unpacked/Nexio.exe `
             -ExpectedSha256 $env:WINDOWS_SIGNER_SHA256
       - name: Smoke-test the packaged browser
+        if: inputs.package_only != true
         run: node tests/release-smoke.js dist/win-unpacked/Nexio.exe
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
@@ -76,10 +82,12 @@ jobs:
         run: node build/embed-update-key.js
       - run: npm run dist:linux
       - name: Install desktop test tools
+        if: inputs.package_only != true
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libgtk-3-0 libnss3 libgbm1
       - name: Smoke-test the tarball under X11
+        if: inputs.package_only != true
         run: |
           smoke="$(mktemp -d)"
           tar -xzf dist/Nexio-*.tar.gz -C "$smoke"
