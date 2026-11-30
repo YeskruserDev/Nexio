@@ -8,8 +8,8 @@ const FX = (() => {
   const css = (name, fb) => (getComputedStyle(document.body).getPropertyValue(name) || '').trim() || fb;
   const rgb = () => css('--accent-rgb', '255, 255, 255');
 
-  function sizeCanvas(c) {
-    const dpr = Math.min(1.5, devicePixelRatio || 1);
+  function sizeCanvas(c, maxDpr = 1.5) {
+    const dpr = Math.min(maxDpr, devicePixelRatio || 1);
     const w = c.clientWidth, h = c.clientHeight;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     const g = c.getContext('2d');
@@ -151,9 +151,10 @@ const FX = (() => {
     const frame = t => {
       if (!canvas.isConnected) return stopLive();
       live.raf = requestAnimationFrame(frame);
-      if (document.hidden || document.body.classList.contains('idle') || t - last < 15) return;
+      // 30 fps at 1x is plenty for a background, and a quarter of the pixels of 1.5x at 66 fps
+      if (document.hidden || document.body.classList.contains('idle') || t - last < 32) return;
       last = t;
-      const { g, w, h } = sizeCanvas(canvas);
+      const { g, w, h } = sizeCanvas(canvas, 1);
       if (w && h) SCENES[kind](state, g, w, h, t, mouse);
     };
     live = { raf: requestAnimationFrame(frame), ro };

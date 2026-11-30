@@ -31,7 +31,7 @@ There's also split view for comparing two pages side by side, per-site CSS ("Boo
 
 ## Everyday browsing
 
-- **Tabs:** groups, vertical tabs, tab search (`Ctrl+Shift+A`), sleeping tabs, and dragging a tab out into its own window
+- **Tabs:** groups, vertical tabs, tab search (`Ctrl+Shift+A`), and dragging a tab out into its own window. Tabs you haven't used in a while go to sleep, and sooner if your computer is running low on RAM (Windows and Linux).
 - **Reading:** reader mode (`F7`), read aloud, a reading list, translation
 - **Focus:** focus sessions that block distracting sites, tab snooze, zen mode (`F9`)
 - **Media:** volume boost up to 300%, automatic picture-in-picture, media controls in the toolbar

@@ -443,6 +443,7 @@ function closeTab(t) {
 /* --- tab sleeping: unload background tabs to save memory & CPU --- */
 function sleepTab(t) {
   if (!t.view || t === active || t.audible || t.loading || t.internal || t.closing) return;
+  if (typeof nxSplit !== 'undefined' && nxSplit && (t === nxSplit.a || t === nxSplit.b)) return; // on screen
   t.view.remove();
   t.view = null; t.ready = false; t.sleeping = true;
   t.el.classList.add('sleeping');

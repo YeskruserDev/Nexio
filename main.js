@@ -15,6 +15,7 @@ const { urlsFromArgv } = require('./lib/open-arguments');
 const { spawn } = require('child_process');
 const { PLUGINS, settingsCss } = require('./lib/plugins');
 const { createAdblock } = require('./lib/adblock');
+const { memoryStatus } = require('./lib/system-memory');
 const { createExtensions } = require('./lib/extensions');
 const { downloadStorePackage } = require('./lib/store-download');
 
@@ -120,8 +121,6 @@ backupNow();
 /*  Engine switches (must be set before the app is ready)              */
 /* ------------------------------------------------------------------ */
 const PERF = settings().perfMode || 'balanced';
-app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-zero-copy');
 // WebRTC UDP sockets do not use Chromium's HTTP/SOCKS proxy.
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
 if (PERF === 'extreme') {
@@ -324,6 +323,31 @@ function createExtraWindow({ urls = [], incognito = false, x, y, width, height }
   return w;
 }
 
+// Test harness only: memory per process, labelled with what each renderer hosts.
+// privateKB is Windows' private bytes; on Linux it's Private_Clean + Private_Dirty from smaps_rollup.
+function processMemory() {
+  const hosts = new Map();
+  for (const wc of webContents.getAllWebContents()) {
+    if (wc.isDestroyed()) continue;
+    const pid = wc.getOSProcessId();
+    const u = wc.getURL();
+    const label = isShell(wc) ? 'shell' : wc.getType() + ':' + (u.startsWith('file:') ? path.basename(u) : (URL.parse(u)?.host || u.slice(0, 40)));
+    hosts.set(pid, [...(hosts.get(pid) || []), label]);
+  }
+  const linuxPrivate = pid => {
+    try {
+      const t = fs.readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
+      return ['Private_Clean', 'Private_Dirty'].reduce((a, k) => a + +(t.match(new RegExp(k + ':\\s+(\\d+)')) || [0, 0])[1], 0);
+    } catch { return 0; }
+  };
+  return app.getAppMetrics().map(m => ({
+    pid: m.pid, type: m.type, name: m.serviceName || m.name || '',
+    privateKB: process.platform === 'linux' ? linuxPrivate(m.pid) : m.memory.privateBytes || 0,
+    workingSetKB: m.memory.workingSetSize,
+    hosts: hosts.get(m.pid) || []
+  }));
+}
+
 function runShots() {
   const dir = process.env.EMI_SHOTS;
   const steps = JSON.parse(process.env.EMI_STEPS || '[]');
@@ -345,6 +369,7 @@ function runShots() {
         const img = await win.webContents.capturePage();
         fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG());
         console.log('shot', name);
+        if (process.env.EMI_METRICS) console.log('METRICS ' + name + ' ' + JSON.stringify(processMemory()));
       } finally {
         clearTimeout(captureTimeout);
       }
@@ -1389,6 +1414,9 @@ handle('file:save', async (e, name, text) => {
   fs.writeFileSync(r.filePath, String(text || ''));
   return true;
 });
+
+// how much RAM the computer has left (drives sleeping tabs under memory pressure)
+handle('app:memory', () => memoryStatus());
 
 // task manager: memory + CPU per process, mapped onto tabs by webContents id
 handle('app:metrics', (e, wcIds) => {
