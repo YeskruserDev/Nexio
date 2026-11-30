@@ -140,6 +140,8 @@ if (PERF === 'extreme') {
 const PART_MAIN = 'persist:emi';
 const PART_INCOG = 'emi-incognito';
 const PART_GOOGLE = 'persist:emi-google';
+let googleClearing = false;
+let googleClearPending = false;
 const PAGE_PARTITIONS = [PART_MAIN, PART_INCOG, PART_GOOGLE];
 const SHELL_URL = pathToFileURL(path.join(__dirname, 'src', 'index.html')).href;
 let proxyEnabled = !!settings().vpn?.enabled;
@@ -284,7 +286,8 @@ function hardenShell(w) {
   }));
   w.webContents.on('did-finish-load', state); // so the maximize/restore icon is right from the start
   w.webContents.on('will-attach-webview', (event, wp, params) => {
-    if (!PAGE_PARTITIONS.includes(params.partition)) return event.preventDefault();
+    if (!PAGE_PARTITIONS.includes(params.partition) ||
+        (params.partition === PART_GOOGLE && googleClearing)) return event.preventDefault();
     delete wp.preload;
     if (params.partition === PART_MAIN) wp.preload = path.join(__dirname, 'lib', 'password-preload.js');
     wp.nodeIntegration = false; wp.nodeIntegrationInSubFrames = false;
@@ -587,7 +590,7 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
   try { ses.setSpellCheckerEnabled(PERF !== 'extreme'); } catch { }
 
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (d, cb) => {
-    if (proxyBlocked) return cb({ cancel: true });
+    if (proxyBlocked || (google && googleClearing)) return cb({ cancel: true });
     // HTTPS-only: quietly upgrade plain-http page loads
     if (d.resourceType === 'mainFrame' && settings().httpsOnly !== false && d.url.startsWith('http://')) {
       try {
@@ -614,7 +617,10 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
     cb({ requestHeaders: h });
   });
 
-  ses.on('will-download', (_event, item, owner) => onDownload(item, privateSession, owner));
+  ses.on('will-download', (event, item, owner) => {
+    if (google && googleClearing) return event.preventDefault();
+    onDownload(item, privateSession, owner, google);
+  });
 
   function permissionDecision(permission, document, names) {
     if (SAFE_PERMS.has(permission)) return true;
@@ -684,16 +690,20 @@ function uniquePath(p) {
   for (let i = 1; i < 10000; i++) { const c = `${base} (${i})${ext}`; if (!fs.existsSync(c)) return c; }
   return p;
 }
-function onDownload(item, privateSession, wc) {
+function onDownload(item, privateSession, wc, google) {
   const id = ++dlSeq;
   const host = wc?.hostWebContents;
   const owner = shellWins().find(w => w.webContents === wc || w.webContents === host);
-  downloads.set(id, { item, owner, privateSession, completed: false });
-  const report = data => data.done && !privateSession ? send('download', data) : sendTo(owner, 'download', data);
+  downloads.set(id, { item, owner, privateSession, google, completed: false });
+  const report = data => {
+    if (google && (googleClearing || !downloads.has(id))) return;
+    if (data.done && !privateSession) send('download', data);
+    else sendTo(owner, 'download', data);
+  };
   if (!settings().askDownload) item.setSavePath(uniquePath(path.join(app.getPath('downloads'), item.getFilename())));
   const started = Date.now();
   const info = state => ({
-    id, state, started, privateSession, risky: RISKY.test(item.getFilename()),
+    id, state, started, privateSession, google, risky: RISKY.test(item.getFilename()),
     name: path.basename(item.getSavePath() || item.getFilename()),
     url: item.getURL(), path: item.getSavePath(),
     received: item.getReceivedBytes(), total: item.getTotalBytes(), paused: item.isPaused()
@@ -929,6 +939,7 @@ app.on('web-contents-created', (_e, wc) => {
   if (wc.getType() !== 'webview') return;
   const incog = () => wc.session === session.fromPartition(PART_INCOG);
   wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (googleClearing && isGoogleTab(wc)) return { action: 'deny' };
     if (!/^(https?|about|blob|data):/i.test(url)) return { action: 'deny' };
     if (disposition === 'new-window') {
       return {
@@ -989,6 +1000,38 @@ const trusted = e => isShell(e.sender) && e.senderFrame === e.sender.mainFrame &
 const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!trusted(e)) throw new Error('blocked'); return fn(e, ...a); });
 const on = (ch, fn) => ipcMain.on(ch, (e, ...a) => { if (trusted(e)) fn(e, ...a); });
 const STORE_KEYS = new Set(['settings', 'bookmarks', 'history', 'downloads', 'session', 'favs', 'pinned']);
+
+handle('google:clear', async e => {
+  if (googleClearPending) return { error: 'A Google session reset is already in progress.' };
+  googleClearPending = true;
+  try {
+    const owner = BrowserWindow.fromWebContents(e.sender);
+    const { response } = await dialog.showMessageBox(owner, {
+      type: 'warning', buttons: ['Cancel', 'Clear Google session'], defaultId: 0, cancelId: 0,
+      message: 'Clear the Google session on this device?',
+      detail: 'This closes all Google session tabs, cancels their unfinished downloads, and clears their cookies and site data. Files you already saved stay on disk.'
+    });
+    if (response !== 1 || !trusted(e)) return { canceled: true };
+    googleClearing = true;
+    send('google-clearing', true);
+    for (const [id, record] of downloads) {
+      if (!record.google) continue;
+      downloads.delete(id);
+      if (!record.completed) record.item.cancel();
+    }
+    const { clearSession } = require('./lib/session-clear');
+    await clearSession(session.fromPartition(PART_GOOGLE), () => webContents.getAllWebContents());
+    return { cleared: true };
+  } catch {
+    return { error: 'Could not finish clearing the Google session.' };
+  } finally {
+    googleClearPending = false;
+    if (googleClearing) {
+      googleClearing = false;
+      send('google-clearing', false);
+    }
+  }
+});
 
 // password manager IPC (the vault itself stays in this process)
 function pwGuard() {

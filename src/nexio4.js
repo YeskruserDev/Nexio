@@ -119,10 +119,10 @@ showActive = function () {
   requestAnimationFrame(nxMoveTabIndicator);
 };
 const nxCloseTab4 = closeTab;
-closeTab = function (t) {
-  if (t && t.el && !t.closing && S.settings.perfMode !== 'extreme') nxPoof(t.el);
+closeTab = function (t, options) {
+  if (t && t.el && !t.closing && !options?.immediate && S.settings.perfMode !== 'extreme') nxPoof(t.el);
   if (nxSplit && (t === nxSplit.a || t === nxSplit.b)) nxSplit = null;
-  nxCloseTab4(t);
+  nxCloseTab4(t, options);
   nxLayoutSplit();
   setTimeout(nxMoveTabIndicator, dur(280) + 30);
 };

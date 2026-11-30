@@ -2,7 +2,7 @@
 // made by ur local weird furry tech dude — coded by kaffein (fork changes)
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'perm-canceled', 'zoom-wheel', 'guest-gesture', 'pw-fill', 'pw-fill-closed', 'pw-save', 'toast', 'store-sync', 'slop:reaction'];
+const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'perm-canceled', 'zoom-wheel', 'guest-gesture', 'pw-fill', 'pw-fill-closed', 'pw-save', 'toast', 'store-sync', 'slop:reaction', 'google-clearing'];
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 
 contextBridge.exposeInMainWorld('emi', {
@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('emi', {
   info: () => inv('app:info'),
   checkUpdate: () => inv('app:check-update'),
   downloadUpdate: target => inv('app:download-update', target),
+  clearGoogleSession: () => inv('google:clear'),
   tabPreview: id => inv('tab:preview', id),
   screenshot: id => inv('tab:screenshot', id),
   ctx: (action, wcId, data) => inv('ctx', action, wcId, data),

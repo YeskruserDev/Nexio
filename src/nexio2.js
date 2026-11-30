@@ -435,7 +435,7 @@ updateTab = function (t) { nxUpdateTab2(t); if (t.pinned) nxSavePinned(); };
 
 /* ------------------------------------------------------------ small fixes */
 const nxCloseTabBase = closeTab;
-closeTab = function (t) { hidePreview(); nxCloseTabBase(t); if (t && t.pinned) nxSavePinned(); };
+closeTab = function (t, options) { hidePreview(); nxCloseTabBase(t, options); if (t && t.pinned) nxSavePinned(); };
 reopenClosed = function () {
   let c;
   while ((c = S.closed.pop()) && /^emi:\/\/newtab/.test(c.url)) { /* skip empty new tabs */ }

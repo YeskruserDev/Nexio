@@ -38,7 +38,7 @@ Nexio now blocks new HTTP requests and closes existing connections before enabli
 
 ### Verify Google sessions and tighten the browser trust boundary
 
-The profile menu now opens Google sites in a dedicated Chromium session. Legacy profile metadata is scrubbed from Nexio’s local store and backups. Verify Google sign-in, account switching, MFA, passkeys, sign-out, and persistence with a dedicated test account on Windows and Linux. Add a local “Clear Google session” action that closes its tabs and clears only this partition after user confirmation. Audit same-window links, popups, sidebar panels, session export, recent items, and permission prompts for accidental transfers into regular tabs. Restrict all main-process operations that accept a guest ID to the requesting window’s own guest and check input types and payload sizes.
+The profile menu opens Google sites in a dedicated Chromium session. Legacy profile metadata is scrubbed from Nexio’s local store and backups. After confirmation, “Clear Google session” closes its pages across windows, cancels unfinished downloads, and clears the dedicated partition. Verify Google sign-in, account switching, MFA, passkeys, sign-out, clearing, and persistence with a dedicated test account on Windows and Linux. Audit same-window links, popups, sidebar panels, session export, recent items, and permission prompts for accidental transfers into regular tabs. Restrict all main-process operations that accept a guest ID to the requesting window’s own guest and check input types and payload sizes.
 
 **Done when** Google’s signed-in session remains behind its own storage boundary from sign-in to deletion, and regressions are covered with synthetic accounts or local fixtures.
 

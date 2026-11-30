@@ -21,7 +21,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js tests/update-check.test.js tests/window-material.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js tests/update-check.test.js tests/window-material.test.js tests/session-clear.test.js
       - run: npm run dist
         if: github.ref_type != 'tag'
       - name: Embed the public update key
@@ -62,7 +62,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js tests/update-check.test.js tests/window-material.test.js
+      - run: node --test tests/passwords.test.js tests/open-arguments.test.js tests/extensions.test.js tests/tor-control.test.js tests/system-memory.test.js tests/site-permissions.test.js tests/proxy-settings.test.js tests/release-metadata.test.js tests/update-check.test.js tests/window-material.test.js tests/session-clear.test.js
       - name: Drop the Windows-only Tor files
         run: |
           rm -rf tor

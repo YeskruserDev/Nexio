@@ -121,7 +121,7 @@ createTab = function (url, o = {}) {
   return t;
 };
 const nxCloseTab5 = closeTab;
-closeTab = function (t) { nxCloseTab5(t); if (t && t.group) setTimeout(() => { nxRenderGroups(); nxSaveGroups(); }, dur(280) + 40); };
+closeTab = function (t, options) { nxCloseTab5(t, options); if (t && t.group) setTimeout(() => { nxRenderGroups(); nxSaveGroups(); }, dur(280) + 40); };
 const nxActivate5 = activate;
 activate = function (t) {
   if (t && t.group) { const g = nxGroupOf(t); if (g && g.collapsed) g.collapsed = false; }

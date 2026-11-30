@@ -425,9 +425,9 @@ function createTab(url = 'emi://newtab', o = {}) {
   return t;
 }
 
-function closeTab(t) {
+function closeTab(t, { keepWindow = false, immediate = false } = {}) {
   if (!t || t.closing) return;
-  if (tabs.length === 1 && S.settings.closeWindowOnLastTab) return api.win('close');
+  if (!keepWindow && tabs.length === 1 && S.settings.closeWindowOnLastTab) return api.win('close');
   t.closing = true;
   if (!t.incognito && !t.google && t.url) S.closed.push({ url: t.url, index: tabs.indexOf(t) });
   const i = tabs.indexOf(t);
@@ -435,7 +435,9 @@ function closeTab(t) {
   if (!tabs.length) createTab();
   else if (active === t) activate(tabs[i] || tabs[i - 1]);
   t.el.classList.add('closing');
-  setTimeout(() => { t.el.remove(); if (t.view) t.view.remove(); }, dur(260) + 20);
+  const remove = () => { t.el.remove(); if (t.view) t.view.remove(); };
+  if (immediate) remove();
+  else setTimeout(remove, dur(260) + 20);
   updateStatus();
   saveSession();
 }
@@ -1027,6 +1029,9 @@ function onDownload(d) {
   if (d.state === 'completed' && !x.notified) { x.notified = true; toast('Downloaded ' + d.name, 'ok'); bounceDl(); }
   if ((d.state === 'cancelled' || d.state === 'interrupted') && !x.notified) { x.notified = true; toast('Download ' + d.state + ': ' + d.name, 'err'); }
   saveDownloads();
+  refreshDownloadLists();
+}
+function refreshDownloadLists() {
   $('#btn-downloads').classList.toggle('active', S.downloads.some(o => o.state === 'progressing'));
   if (openPop && openPop.el.classList.contains('dlpop')) $('#dl-list', openPop.el).innerHTML = dlItems(6);
   if (active && active.internal === 'downloads') { const l = $('#dl-page-list'); if (l) l.innerHTML = dlItems(); }
@@ -1168,13 +1173,22 @@ function accountHtml() {
     '<button class="btn primary wide" data-g="signin">Open Google sign-in</button>' +
     '<div class="acct-links"><button class="btn sm" data-g="gmail">Gmail</button><button class="btn sm" data-g="youtube">YouTube</button><button class="btn sm" data-g="drive">Drive</button><button class="btn sm" data-g="account">Manage account</button></div>' +
     '<button class="btn sm" data-g="signout">Open Google sign-out</button>' +
+    ' <button class="btn sm danger" data-clear-google>Clear Google session</button>' +
     '<p class="acct-note">Google handles sign-in. Nexio keeps this session separate from regular tabs and Chrome extensions.</p></div>';
 }
+let googleClearing = false;
 function bindAccount(root) {
   $$('[data-g]', root).forEach(button => button.addEventListener('click', () => {
+    if (googleClearing) return;
     closePop();
     createTab(GOOGLE_PAGES[button.dataset.g], { afterActive: true, google: true });
   }));
+  $('[data-clear-google]', root).onclick = async () => {
+    closePop();
+    const result = await api.clearGoogleSession().catch(() => ({ error: 'Could not clear the Google session.' }));
+    if (result.cleared) toast('Google session cleared', 'ok');
+    else if (result.error) toast(result.error, 'err');
+  };
 }
 function profilePopover() {
   bindAccount(popover($('#btn-profile'), accountHtml(), { cls: 'acctpop' }));
@@ -2026,6 +2040,14 @@ function wireChrome() {
   $('#btn-fwd').addEventListener('contextmenu', e => { e.preventDefault(); navHistoryMenu(e, 1); });
 
   api.on('open-tab', ({ url, background, incognito, google }) => createTab(url, { background, incognito, google, afterActive: true }));
+  api.on('google-clearing', clearing => {
+    googleClearing = clearing;
+    for (const tab of tabs.filter(t => t.google)) closeTab(tab, { keepWindow: true, immediate: true });
+    const peek = $('#peek');
+    if (peek?.querySelector('webview[partition="persist:emi-google"]')) $('[data-p=x]', peek)?.click();
+    S.downloads = S.downloads.filter(download => !download.google);
+    refreshDownloadLists();
+  });
   api.on('shortcut', c => runShortcut(c));
   api.on('download', d => onDownload(d)); // late-bound so later scripts can upgrade the handler
   api.on('adblock', n => { S.blocked = n; updateStatus(); });
