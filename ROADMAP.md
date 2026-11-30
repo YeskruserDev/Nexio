@@ -8,7 +8,7 @@ Nexio’s priorities are timely security updates, clear privacy boundaries, and 
 
 Mouse gestures now use trusted input from an isolated preload. Tab commands resolve the live guest against the requesting shell, and download controls use main-process records. Completed regular downloads can still open from shared history when the main process recorded the file path.
 
-Store packages require verified signatures. Pending permission prompts expire when their document changes. Saved site grants apply to the matching top-level document in the regular profile. Finish checking media-specific grants, proxy privacy, and private-session cleanup. Keep detailed findings in the local audit.
+Store packages require verified signatures. Pending permission prompts expire when their document changes. Saved site grants apply to the matching top-level document in the regular profile. Camera and microphone choices are saved separately. Older combined blocks carry forward, and older combined allows require fresh consent. Verify media behavior on Windows and Linux, proxy privacy, and private-session cleanup. Keep detailed findings in the local audit.
 
 ### Ship signed browser-engine updates
 

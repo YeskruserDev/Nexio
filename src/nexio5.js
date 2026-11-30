@@ -214,7 +214,6 @@ document.addEventListener('dragover', e => {
 }, true);
 
 /* ------------------------------------------------------------ site info (click the lock) */
-const NX_PERM_NAMES = { media: 'Camera & microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard', midi: 'MIDI devices', midiSysex: 'MIDI devices', pointerLock: 'Mouse lock', 'display-capture': 'Screen sharing', openExternal: 'Open other apps', fullscreen: 'Full screen', 'idle-detection': 'Idle detection', hid: 'HID devices', serial: 'Serial ports', usb: 'USB devices' };
 async function nxSiteInfo() {
   const t = active;
   if (!t || t.internal || !/^https?:/.test(t.url)) return;

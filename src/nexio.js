@@ -275,6 +275,12 @@ api.on('perm-canceled', id => {
   nxPermQueue.splice(index, 1);
   if (index === 0) nxShowPerm();
 });
+const NX_PERM_NAMES = {
+  'media-video': 'Camera', 'media-audio': 'Microphone', 'display-capture': 'Screen sharing',
+  geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard',
+  midi: 'MIDI devices', midiSysex: 'MIDI devices', pointerLock: 'Mouse lock',
+  openExternal: 'Open other apps', fullscreen: 'Full screen', 'idle-detection': 'Idle detection'
+};
 function nxShowPerm() {
   const bar = $('#perm-bar');
   const p = nxPermQueue[0];
@@ -678,7 +684,7 @@ async function nxBindExtra(el) {
   const ps = $('#perm-saved', el);
   if (ps) {
     const list = await api.permList().catch(() => []);
-    ps.innerHTML = list.length ? `<div class="sub-h small">Remembered site choices</div>` + list.map(p => `<div class="perm-row"><span>${esc(hostOf(p.origin) || p.origin)}</span><small>${esc(p.permission)}</small><b class="${p.allow ? 'ok' : 'no'}">${p.allow ? 'Allowed' : 'Blocked'}</b><button class="icon-btn" data-forget="${esc(p.origin)}|${esc(p.permission)}" title="Forget">${icon('x')}</button></div>`).join('') : '';
+    ps.innerHTML = list.length ? `<div class="sub-h small">Remembered site choices</div>` + list.map(p => `<div class="perm-row"><span>${esc(hostOf(p.origin) || p.origin)}</span><small>${esc(NX_PERM_NAMES[p.permission] || p.permission)}</small><b class="${p.allow ? 'ok' : 'no'}">${p.allow ? 'Allowed' : 'Blocked'}</b><button class="icon-btn" data-forget="${esc(p.origin)}|${esc(p.permission)}" title="Forget">${icon('x')}</button></div>`).join('') : '';
     $$('[data-forget]', ps).forEach(b => b.onclick = async () => { const [o, ...rest] = b.dataset.forget.split('|'); await api.permForget(o, rest.join('|')); b.closest('.perm-row').classList.add('out'); setTimeout(() => b.closest('.perm-row').remove(), dur(220)); });
   }
   const bl = $('#bk-list', el);

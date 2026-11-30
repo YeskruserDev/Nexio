@@ -18,6 +18,7 @@ const { createAdblock } = require('./lib/adblock');
 const { memoryStatus } = require('./lib/system-memory');
 const { createExtensions } = require('./lib/extensions');
 const { downloadStorePackage } = require('./lib/store-download');
+const { mediaPermissionNames, savedPermissionDecision, migrateMediaPermissions } = require('./lib/site-permissions');
 
 const APP_NAME = 'Nexio';
 const IS_WIN = process.platform === 'win32';
@@ -114,6 +115,7 @@ function migrateFromOldNames() {
 
 migrateFromOldNames();
 loadStore();
+migrateMediaPermissions(store.perms);
 forgetCachedGoogleAccount();
 backupNow();
 
@@ -517,13 +519,17 @@ const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerL
 const DEVICE_PERMS = new Set(['hid', 'serial', 'usb']);
 let permSeq = 0;
 const pendingPerms = new Map();
-function permissionDocument(wc, details) {
+function permissionDocument(wc, details, permission) {
   if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' ||
       details?.isMainFrame !== true || wc.isLoadingMainFrame()) return null;
   const owner = shellWins().find(w => w.webContents === wc.hostWebContents);
   const frame = wc.mainFrame;
   const origin = siteOrigin(details.requestingUrl);
-  if (!owner || !origin || !frame || frame.origin !== origin || frame.url !== details.requestingUrl) return null;
+  if (!owner || !origin || !frame || frame.origin !== origin) return null;
+  // Chromium reports only the initiating origin on some external protocol requests.
+  const originOnly = permission === 'openExternal' && details.requestingUrl === origin + '/';
+  if (frame.url !== details.requestingUrl && !originOnly) return null;
+  if (details.securityOrigin !== undefined && siteOrigin(details.securityOrigin) !== origin) return null;
   return { wc, owner, frame, url: frame.url, origin };
 }
 
@@ -602,7 +608,7 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
 
   ses.on('will-download', (_event, item, owner) => onDownload(item, privateSession, owner));
 
-  function permissionDecision(permission, document) {
+  function permissionDecision(permission, document, names) {
     if (SAFE_PERMS.has(permission)) return true;
     if (DEVICE_PERMS.has(permission) ||
         (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) ||
@@ -610,27 +616,24 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
 
     // Storage Access also runs in embedded frames. Only the global cookie policy applies there.
     if (!document && !isCookiePermission(permission)) return false;
-    const saved = !privateSession && document ? store.perms?.[document.origin + '|' + permission] : undefined;
-    if (typeof saved === 'boolean') return saved;
-    const policy = permPolicy(permission);
-    if (policy === 'allow') return true;
-    if (policy !== 'ask' || !document) return false;
-    return null;
+    const rules = !privateSession && document ? store.perms : undefined;
+    const decision = savedPermissionDecision(rules, document ? document.origin + '|' : '', names, permPolicy(permission));
+    return !document && decision === null ? false : decision;
   }
 
   ses.setDevicePermissionHandler(() => false);
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
-    const document = permissionDocument(wc, details);
-    const allowed = permissionDecision(permission, document);
+    const document = permissionDocument(wc, details, permission);
+    const names = permission === 'media' ? mediaPermissionNames(details?.mediaTypes) : [permission];
+    const allowed = permissionDecision(permission, document, names);
     if (allowed !== null) {
       if (!allowed && !privateSession && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
       return cb(allowed);
     }
-    const key = document.origin + '|' + permission;
     const id = ++permSeq;
     const timer = setTimeout(() => finishPermission(id, false, true), 60000);
     timer.unref();
-    pendingPerms.set(id, { ...document, callback: cb, key, permission, privateSession, timer });
+    pendingPerms.set(id, { ...document, callback: cb, names, permission, privateSession, timer });
     sendTo(document.owner, 'perm-request', {
       id, origin: document.origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
       media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id, privateSession
@@ -639,7 +642,8 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
   ses.setPermissionCheckHandler((wc, permission, origin, details) => {
     const document = permissionDocument(wc, details);
     const requester = document?.origin === siteOrigin(origin) ? document : null;
-    return permissionDecision(permission, requester) === true;
+    const names = permission === 'media' ? mediaPermissionNames([details?.mediaType]) : [permission];
+    return permissionDecision(permission, requester, names) === true;
   });
 }
 
@@ -1222,6 +1226,7 @@ handle('backup:restore', (_e, file) => {
     const data = readJson(src);
     if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
     delete data.googleAccount;
+    migrateMediaPermissions(data.perms);
     data.extensions = store.extensions;
     backupNow('before-restore');
     store = data;
@@ -1344,7 +1349,7 @@ handle('ctx', async (e, action, wcId, data = {}) => {
 on('perm:answer', (e, id, allow, remember) => {
   const request = pendingPerms.get(id);
   if (!request || request.owner.isDestroyed() || request.owner.webContents !== e.sender) return;
-  const { wc, frame, url, origin, permission, privateSession, key } = request;
+  const { wc, frame, url, origin, permission, privateSession, names } = request;
   if (typeof allow !== 'boolean' || wc.isDestroyed() || wc.isLoadingMainFrame() ||
       wc.hostWebContents !== e.sender || wc.mainFrame !== frame || frame.url !== url || frame.origin !== origin ||
       (permission === 'openExternal' && (proxyEnabled || proxyBlocked))) {
@@ -1352,7 +1357,7 @@ on('perm:answer', (e, id, allow, remember) => {
   }
   if (remember === true && !privateSession) {
     store.perms = store.perms || {};
-    store.perms[key] = allow;
+    for (const name of names) store.perms[origin + '|' + name] = allow;
     saveStore();
   }
   if (!allow && !privateSession && isCookiePermission(permission)) slopReact(request.owner, 'treat');
@@ -1368,7 +1373,8 @@ handle('perm:list', () => Object.entries(store.perms || {}).flatMap(([key, allow
 handle('perm:forget', (_e, origin, permission) => { if (store.perms) { delete store.perms[origin + '|' + permission]; saveStore(); } return true; });
 handle('perm:set', (_e, origin, permission, allow) => {
   if (typeof origin !== 'string' || origin !== siteOrigin(origin) || typeof permission !== 'string' ||
-      !/^[\w-]{1,80}$/.test(permission) || DEVICE_PERMS.has(permission) || typeof allow !== 'boolean') return false;
+      !/^[\w-]{1,80}$/.test(permission) || permission === 'media' || DEVICE_PERMS.has(permission) ||
+      typeof allow !== 'boolean') return false;
   store.perms = store.perms || {};
   store.perms[origin + '|' + permission] = allow; saveStore();
   return true;
