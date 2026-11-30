@@ -28,7 +28,7 @@ Google session tabs and Google sign-in pages skip Nexio’s password integration
 
 ### Verify proxy privacy under failure
 
-Tor mode waits for bootstrap from the process Nexio launched and blocks web requests on exit. Chromium’s implicit local bypass is disabled and the UI calls out direct custom bypasses. Packet captures and cross-platform privacy checks are still pending.
+Tor mode authenticates the launched process over a loopback control connection and checks bootstrap and the SOCKS listener before routing. On exit, Nexio blocks web requests and closes cached connections. Chromium’s implicit local bypass is disabled and the UI calls out direct custom bypasses. Packet captures and cross-platform privacy checks are still pending.
 
 Nexio now blocks HTTP requests while restoring a configured proxy and waits before opening restored sites. The mode remains a browser proxy. Tor Browser has its own fingerprinting defenses, and browser traffic paths such as WebRTC, DNS, extensions, and system integrations still need end-to-end verification. Use packet capture and controlled network endpoints to test startup, reconnects, Tor crashes, IPv6, WebRTC, DNS, direct bypass, and concurrent windows. Authenticate Tor readiness instead of trusting that a local SOCKS port has opened. Audit external shell requests and how Electron applies proxy bypass rules. Label the feature as a browser proxy throughout the UI and document what each bypass entry exposes.
 

@@ -10,7 +10,7 @@ the official sha256sums-signed-build.txt:
   LICENSE-tor.txt    - Tor's license
 
 Nexio starts its own Tor client with a dynamically allocated loopback SOCKS
-port. It opens the proxy only after that client reports bootstrap completion.
+port. It authenticates the local control connection and checks bootstrap and the SOCKS listener before enabling the proxy.
 On Linux, install Tor through your distribution’s package manager.
 
 To update Tor, replace these files with a newer Expert Bundle and run: npm run dist

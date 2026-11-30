@@ -9,6 +9,7 @@ const { createVault } = require('./lib/passwords');
 const path = require('path');
 const fs = require('fs');
 const readline = require('node:readline');
+const { readTorStatus } = require('./lib/tor-control');
 const { pathToFileURL } = require('url');
 const { urlsFromArgv } = require('./lib/open-arguments');
 const { spawn } = require('child_process');
@@ -615,7 +616,12 @@ async function startTor() {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const config = path.join(dataDir, 'nexio.torrc');
   fs.writeFileSync(config, '', { mode: 0o600 });
+  const controlDir = fs.mkdtempSync(path.join(dataDir, 'control-'));
+  const portFile = path.join(controlDir, 'port');
+  const cookieFile = path.join(controlDir, 'cookie');
   const args = ['-f', config, 'SocksPort', 'auto', 'DataDirectory', dataDir,
+    'ControlPort', 'auto', 'ControlPortWriteToFile', portFile,
+    'CookieAuthentication', '1', 'CookieAuthFile', cookieFile,
     'Log', 'notice stdout', 'ClientOnly', '1', 'SafeSocks', '1'];
   const geo = path.join(path.dirname(exe), '..', 'data');
   if (fs.existsSync(path.join(geo, 'geoip'))) {
@@ -624,10 +630,16 @@ async function startTor() {
 
   const child = spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'ignore'] });
   torProc = child;
+  child.once('close', () => {
+    for (const file of [portFile, cookieFile]) { try { fs.unlinkSync(file); } catch {} }
+    try { fs.rmdirSync(controlDir); } catch {}
+  });
   return new Promise(resolve => {
     const output = readline.createInterface({ input: child.stdout });
-    let port, bootstrapped = false;
+    let port, bootstrapped = false, checking = false, settled = false;
     const finish = result => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       output.close();
       child.stdout.resume();
@@ -639,6 +651,7 @@ async function startTor() {
         if (torPort) {
           torPort = null;
           proxyBlocked = true;
+          for (const ses of proxySessions()) void ses.closeAllConnections().catch(() => {});
           send('tor', { progress: 0, error: 'Tor stopped. Web requests are blocked.' });
         }
       }
@@ -660,10 +673,18 @@ async function startTor() {
         send('tor', { progress, text: bootstrap[2] });
         bootstrapped = progress === 100;
       }
-      if (port && bootstrapped) {
+      if (!port || !bootstrapped || checking) return;
+      checking = true;
+      void readTorStatus(portFile, cookieFile).then(status => {
+        if (torProc !== child) return;
+        if (status.progress !== 100 || status.socksPort !== port) throw new Error('Unexpected Tor status');
         torPort = port;
         finish({ port, child });
-      }
+      }).catch(() => {
+        if (torProc !== child) return;
+        stopTor();
+        finish({ error: 'Could not verify the Nexio Tor client. Web requests are blocked.' });
+      });
     });
   });
 }
@@ -698,6 +719,10 @@ function refreshAdblock() {
   }));
 }
 
+function proxySessions() {
+  return [...PAGE_PARTITIONS.map(partition => session.fromPartition(partition)), session.defaultSession];
+}
+
 async function applyProxy(cfg) {
   let conf = { mode: 'direct' };
   let torChild;
@@ -721,7 +746,7 @@ async function applyProxy(cfg) {
       proxyBypassRules: torChild ? '<-loopback>' : '<-loopback>;' + (cfg.bypass || '')
     };
   } else stopTor();
-  for (const s of [...PAGE_PARTITIONS.map(p => session.fromPartition(p)), session.defaultSession]) {
+  for (const s of proxySessions()) {
     await s.setProxy(conf);
     await s.closeAllConnections();
   }
