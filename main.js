@@ -744,11 +744,38 @@ function gestureOwner(event) {
       isGoogleTab(wc) || isPdfUrl(wc.getURL())) return null;
   return shellWins().find(w => w.webContents === wc.hostWebContents) ?? null;
 }
-ipcMain.handle('guest-gesture:enabled', event => !!gestureOwner(event));
-ipcMain.on('guest-gesture', (event, stroke) => {
-  if (!GESTURE_STROKES.has(stroke)) return;
+const gesturePresses = new WeakMap();
+function clearGesturePress(wc) {
+  const press = gesturePresses.get(wc);
+  if (press) clearTimeout(press.timer);
+  gesturePresses.delete(wc);
+  return press;
+}
+
+ipcMain.on('guest-gesture:begin', event => {
   const owner = gestureOwner(event);
-  if (owner) sendTo(owner, 'guest-gesture', { id: event.sender.id, stroke });
+  event.returnValue = !!owner;
+  if (!owner) return;
+  const wc = event.sender;
+  clearGesturePress(wc);
+  const timer = setTimeout(() => clearGesturePress(wc), 15_000);
+  timer.unref();
+  gesturePresses.set(wc, { frame: event.senderFrame, timer });
+});
+
+ipcMain.on('guest-gesture:end', (event, stroke) => {
+  const wc = event.sender;
+  const press = gesturePresses.get(wc);
+  if (!press || press.frame !== event.senderFrame) return;
+  clearGesturePress(wc);
+  const owner = gestureOwner(event);
+  if (!owner) return;
+  if (GESTURE_STROKES.has(stroke)) sendTo(owner, 'guest-gesture', { id: wc.id, stroke });
+  else press.showMenu?.();
+});
+
+ipcMain.on('guest-gesture:cancel', event => {
+  if (gesturePresses.get(event.sender)?.frame === event.senderFrame) clearGesturePress(event.sender);
 });
 
 app.on('web-contents-created', (_e, wc) => {
@@ -770,12 +797,21 @@ app.on('web-contents-created', (_e, wc) => {
   });
   // themed right-click menu: hand the details to the shell, which draws it
   wc.on('context-menu', (_ev, p) => {
-    sendTo(ownerOf(wc), 'ctx', {
+    const menu = {
       wcId: wc.id, x: p.x, y: p.y, linkURL: p.linkURL, linkText: p.linkText, srcURL: p.srcURL, mediaType: p.mediaType,
       isEditable: p.isEditable, editFlags: p.editFlags, selectionText: p.selectionText, misspelledWord: p.misspelledWord,
       suggestions: (p.dictionarySuggestions || []).slice(0, 4), pageURL: wc.getURL(), incognito: incog(), google: isGoogleTab(wc),
       canBack: wc.navigationHistory.canGoBack(), canFwd: wc.navigationHistory.canGoForward()
-    });
+    };
+    const show = () => sendTo(ownerOf(wc), 'ctx', menu);
+    const press = gesturePresses.get(wc);
+    // Linux can request the menu on mouse-down, before the user draws a stroke.
+    if (press && p.menuSourceType === 'mouse') press.showMenu = show;
+    else show();
+  });
+  wc.on('blur', () => clearGesturePress(wc));
+  wc.on('did-start-navigation', details => {
+    if (details.isMainFrame) clearGesturePress(wc);
   });
   wc.on('dom-ready', () => injectIntoPage(wc));
   // Ctrl + mouse wheel zoom
