@@ -1531,7 +1531,12 @@ handle('ext:install-folder', async (e) => {
 handle('ext:remove', (_e, id) => extensions.remove(id));
 
 handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: process.platform, perf: PERF }));
-handle('app:check-update', async () => {
+const checkedUpdates = new WeakMap();
+const updateTargets = process.arch !== 'x64' ? [] : IS_WIN ? [['windows-nsis-x64', 'Windows installer']] :
+  IS_LINUX ? [['linux-appimage-x64', 'AppImage'], ['linux-tar-x64', 'Tar archive']] : [];
+let downloadingUpdate = false;
+handle('app:check-update', async e => {
+  checkedUpdates.delete(e.sender);
   if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
   if (!app.isPackaged || !fs.existsSync(path.join(__dirname, 'lib', 'update-public-key.json'))) {
     return { error: 'This build has no trusted update key.' };
@@ -1539,9 +1544,39 @@ handle('app:check-update', async () => {
   try {
     const trust = require('./lib/update-public-key.json');
     const { checkForUpdate } = require('./lib/update-check');
-    return await checkForUpdate(net, session.fromPartition(PART_MAIN), app.getVersion(), trust);
+    const update = await checkForUpdate(net, session.fromPartition(PART_MAIN), app.getVersion(), trust);
+    if (update.upToDate) return update;
+    checkedUpdates.set(e.sender, update);
+    const packages = updateTargets.map(([target, label]) => ({ target, label }));
+    return { version: update.version, packages, releaseUrl: update.releaseUrl };
   } catch {
     return { error: 'Could not verify the latest release.' };
+  }
+});
+handle('app:download-update', async (e, target) => {
+  const update = checkedUpdates.get(e.sender);
+  if (!update || !updateTargets.some(([id]) => id === target)) return { error: 'Check for updates again first.' };
+  if (downloadingUpdate) return { error: 'An update download is already in progress.' };
+  if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
+  downloadingUpdate = true;
+  try {
+    const owner = BrowserWindow.fromWebContents(e.sender);
+    const name = update.assets[target].name;
+    const result = await dialog.showSaveDialog(owner, {
+      title: 'Save verified Nexio update',
+      defaultPath: path.join(app.getPath('downloads'), name),
+      filters: [{ name: 'Nexio update package', extensions: [path.extname(name).slice(1)] }]
+    });
+    if (result.canceled || !result.filePath || !trusted(e)) return { canceled: true };
+    if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
+    const { downloadUpdate } = require('./lib/update-check');
+    await downloadUpdate(net, session.fromPartition(PART_MAIN), update, target, result.filePath);
+    return { saved: true };
+  } catch (error) {
+    if (error.code === 'EEXIST') return { error: 'That file already exists. Choose a different name.' };
+    return { error: 'Could not download and verify the update. Choose a local folder and try again.' };
+  } finally {
+    downloadingUpdate = false;
   }
 });
 

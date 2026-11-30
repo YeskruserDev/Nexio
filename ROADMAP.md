@@ -12,7 +12,7 @@ Store packages require verified signatures. Pending permission prompts expire wh
 
 ### Ship signed browser-engine updates
 
-The release workflow tracks Electron via Dependabot and requires Authenticode, signed checksums, and a signed manifest binding the release version to each package digest. Tagged builds embed the trusted public key and can check for newer signed manifests from About. The Windows installer and executable must match the configured signing certificate fingerprint. Configure upstream signing, verify an actual release, and finish in-app package verification and installation.
+The release workflow tracks Electron via Dependabot and requires Authenticode, signed checksums, and a signed manifest binding the release version to each package digest. Tagged builds embed the trusted public key. About checks the manifest and verifies the size and digest of a package before saving it. The Windows installer and executable must match the configured signing certificate fingerprint. Configure upstream signing, verify an actual release, and finish the installation flow.
 
 The release has no in-app updater, and the Windows installer is unsigned. A developer who skips a release can leave everyone on an older Chromium build. Track stable Electron and Chromium security releases, have dependency automation open a patch PR, and run clean-profile and upgraded-profile smoke tests before publishing. Sign Windows packages and update manifests, publish verifiable Linux checksums, and use a signed update channel wherever the package format supports it. Document manual verification and updates for other Linux packages. Give only the GitHub release job write access, pin CI actions to reviewed commits, and protect release tags and signing credentials.
 

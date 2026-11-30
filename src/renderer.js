@@ -1793,21 +1793,38 @@ function renderSettings(el) {
       </section>
       <section class="card" id="sec-about"><h2><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="About Nexio illustration">${icon('info')}</button>About</h2>
         <div class="about"><div class="lg">${logoSvg()}</div><div><b>Nexio</b><small>v${esc(info.version || '1.0.0')} · Chromium ${esc(info.chrome || '')} · Electron ${esc(info.electron || '')}</small></div></div>
-        <div class="opt"><div class="ol"><b>Updates</b><small id="update-status" aria-live="polite"></small></div><div class="oc"><button class="btn sm" id="update-check">Check for updates</button></div></div>
+        <div class="opt"><div class="ol"><b>Updates</b><small id="update-status" aria-live="polite"></small></div><div class="oc"><select id="update-package" class="inp sm" aria-label="Update package" hidden></select><button class="btn sm" id="update-check">Check for updates</button></div></div>
       </section>
     </div>
   </div></div>`;
   nxBindDevEgg($('#sec-about .dev-egg-icon', el), 'extensions-cutout.png', 'Cat illustration');
   const updateCheck = $('#update-check', el);
   const updateStatusText = $('#update-status', el);
+  const updatePackage = $('#update-package', el);
   updateCheck.onclick = async () => {
     updateCheck.disabled = true;
     updateStatusText.textContent = 'Checking…';
     const update = await api.checkUpdate().catch(() => ({ error: 'Could not verify the latest release.' }));
     if (update.releaseUrl) {
       updateStatusText.textContent = `Signed release v${update.version} is available.`;
-      updateCheck.textContent = 'View release';
-      updateCheck.onclick = () => createTab(update.releaseUrl);
+      if (update.packages.length) {
+        for (const { target, label } of update.packages) updatePackage.add(new Option(label, target));
+        updatePackage.hidden = update.packages.length === 1;
+        updateCheck.textContent = 'Download update';
+        updateCheck.onclick = async () => {
+          updateCheck.disabled = true;
+          updatePackage.disabled = true;
+          updateStatusText.textContent = 'Downloading and verifying…';
+          const result = await api.downloadUpdate(updatePackage.value).catch(() => ({ error: 'Could not download the update.' }));
+          updateStatusText.textContent = result.saved ? 'Verified package saved. Close Nexio before installing.' :
+            result.error || `Signed release v${update.version} is available.`;
+          updateCheck.disabled = false;
+          updatePackage.disabled = false;
+        };
+      } else {
+        updateCheck.textContent = 'View release';
+        updateCheck.onclick = () => createTab(update.releaseUrl);
+      }
     } else {
       updateStatusText.textContent = update.error || 'Nexio is up to date.';
     }
