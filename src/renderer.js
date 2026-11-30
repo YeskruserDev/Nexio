@@ -1464,9 +1464,9 @@ api.on('app-closing', () => {
   if (!S.settings || !S.settings.closeAnimation || +S.settings.animSpeed === 0) return api.win('close-now');
   document.body.classList.remove('idle');
   document.body.classList.add('bye-1');
-  if (typeof FX === 'object') setTimeout(() => FX.implode($('#bye'), +S.settings.animSpeed || 1), dur(950));
-  setTimeout(() => document.body.classList.add('bye-2'), dur(1550));
-  setTimeout(() => api.win('close-now'), dur(2050));
+  if (typeof FX === 'object') setTimeout(() => FX.implode($('#bye'), +S.settings.animSpeed || 1), dur(300));
+  setTimeout(() => document.body.classList.add('bye-2'), dur(600));
+  setTimeout(() => api.win('close-now'), dur(800));
 });
 
 /* ------------------------------------------------------------ pause ambient animations in background */
@@ -2116,7 +2116,7 @@ function navHistoryMenu(e, dir) {
   const name = $('.splash-name');
   name.innerHTML = 'Nexio'.split('').map((c, i) => `<span style="animation-delay:calc(var(--anim) * ${200 + i * 45}ms)">${c}</span>`).join('');
   // failsafe: the intro can never get stuck on screen, whatever happens below
-  setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('hide'); setTimeout(() => sp.remove(), 800); } if (!tabs.length) { try { createTab(); } catch { } } }, 7000);
+  setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('hide'); setTimeout(() => sp.remove(), 400); } if (!tabs.length) { try { createTab(); } catch { } } }, 3000);
   // wait until nexio.js / nexio2.js have loaded too, so their upgrades are in place before anything renders
   if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
   hydrateIcons();
@@ -2161,7 +2161,7 @@ function navHistoryMenu(e, dir) {
   const removeSplash = ms => setTimeout(() => { const sp = $('#splash'); if (sp) sp.remove(); }, ms);
   if (S.win.secondary || !S.settings.splash || +S.settings.animSpeed === 0 || S.settings.perfMode === 'extreme') { hide(); removeSplash(700); }
   else if (typeof nxCinematicIntro === 'function') nxCinematicIntro().catch(() => { hide(); removeSplash(700); });
-  else { setTimeout(hide, dur(1300)); removeSplash(dur(1300) + dur(600) + 200); }
+  else { setTimeout(hide, dur(500)); removeSplash(dur(500) + dur(300) + 100); }
 
   updateIdle();
   // first run: offer to bring data over from the old browser

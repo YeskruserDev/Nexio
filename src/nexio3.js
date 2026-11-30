@@ -49,20 +49,20 @@ async function nxCinematicIntro() {
   sp.classList.add('cine');
   const r = await FX.intro(sp, anim);
   sp.classList.add('fx-formed');
-  if (r !== 'skip') await nxWait(dur(900));
+  if (r !== 'skip') await nxWait(dur(200));
   // the logo flies into its spot in the title bar while Nexio rises in behind it
   const logo = $('.splash-logo', sp), brand = $('.brand-logo');
   const a = logo.getBoundingClientRect(), b = brand.getBoundingClientRect();
   document.body.classList.add('cine-flying', 'app-rise');
   sp.classList.add('fly');
   logo.animate([{ transform: 'none' }, { transform: `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(${b.width / a.width})` }],
-    { duration: dur(700) + 1, easing: 'cubic-bezier(.65,0,.2,1)', fill: 'forwards' });
-  await nxWait(dur(700));
+    { duration: dur(350) + 1, easing: 'cubic-bezier(.65,0,.2,1)', fill: 'forwards' });
+  await nxWait(dur(350));
   document.body.classList.remove('cine-flying');
-  brand.animate([{ transform: 'scale(1.5)', filter: 'drop-shadow(0 0 12px currentColor)' }, { transform: 'none', filter: 'none' }], { duration: dur(500) + 1, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+  brand.animate([{ transform: 'scale(1.3)', filter: 'drop-shadow(0 0 8px currentColor)' }, { transform: 'none', filter: 'none' }], { duration: dur(250) + 1, easing: 'cubic-bezier(.34,1.56,.64,1)' });
   sp.classList.add('hide');
-  setTimeout(() => sp.remove(), dur(500) + 100);
-  setTimeout(() => document.body.classList.remove('app-rise'), dur(900));
+  setTimeout(() => sp.remove(), dur(250) + 50);
+  setTimeout(() => document.body.classList.remove('app-rise'), dur(400));
 }
 
 /* ------------------------------------------------------------ first-run setup wizard */

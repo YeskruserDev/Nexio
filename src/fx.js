@@ -206,11 +206,11 @@ const FX = (() => {
       const logo = splash.querySelector('.splash-logo');
       const lr = logo.getBoundingClientRect();
       const cx = lr.left + lr.width / 2, cy = lr.top + lr.height / 2;
-      const N = 420;
+      const N = 260;
       const targets = logoPoints(cx, cy, lr.width, N);
       const P = targets.map(([tx, ty]) => { const a = rnd(0, 7), d = rnd(Math.max(w, h) * .5, Math.max(w, h) * .9); return { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, tx, ty, sw: rnd(-1.5, 1.5), hue: Math.random() }; });
       const c1 = rgb();
-      const T = 1100 * anim, t0 = performance.now();
+      const T = 500 * anim, t0 = performance.now();
       let raf;
       const frame = now => {
         const k = Math.min(1, (now - t0) / T), e = 1 - Math.pow(1 - k, 3);
@@ -229,7 +229,7 @@ const FX = (() => {
         else {
           splash.classList.add('fx-formed'); // real logo takes over + shockwave
           let a = 1;
-          const fade = () => { a -= .06; g.clearRect(0, 0, w, h); if (a > 0) { g.globalAlpha = a; g.globalCompositeOperation = 'lighter'; for (const p of P) { g.fillStyle = `rgba(255,255,255,${a * .5})`; g.fillRect(p.tx - 1, p.ty - 1, 2, 2); } g.globalAlpha = 1; requestAnimationFrame(fade); } else { c.remove(); resolve(); } };
+          const fade = () => { a -= .15; g.clearRect(0, 0, w, h); if (a > 0) { g.globalAlpha = a; g.globalCompositeOperation = 'lighter'; for (const p of P) { g.fillStyle = `rgba(255,255,255,${a * .5})`; g.fillRect(p.tx - 1, p.ty - 1, 2, 2); } g.globalAlpha = 1; requestAnimationFrame(fade); } else { c.remove(); resolve(); } };
           fade();
         }
       };
@@ -247,7 +247,7 @@ const FX = (() => {
     const cx = w / 2, cy = h / 2 - 10;
     const c1 = rgb();
     const P = Array.from({ length: 520 }, () => { const a = rnd(0, 7), d = rnd(80, Math.max(w, h) * .7); return { a, d, s: rnd(.6, 1.4), sw: rnd(1.5, 3.5) }; });
-    const T = 650 * anim, t0 = performance.now();
+    const T = 350 * anim, t0 = performance.now();
     const frame = now => {
       const k = Math.min(1, (now - t0) / T), e = k * k * k;
       g.clearRect(0, 0, w, h);
