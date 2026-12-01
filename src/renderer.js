@@ -253,7 +253,7 @@ function nxToastSlot(el, key) {
   if (key) $$('.toast', box).forEach(o => { if (o.dataset.key === key) o.remove(); });
   el.dataset.key = key || '';
   box.appendChild(el);
-  const live = $$('.toast:not(.out)', box);
+  const live = $$('.toast:not(.out):not(.update-notice)', box);
   live.slice(0, Math.max(0, live.length - 4)).forEach(o => o.remove());
 }
 function toast(msg, kind = '', ms = 2600, key) {
@@ -264,6 +264,43 @@ function toast(msg, kind = '', ms = 2600, key) {
   nxToastSlot(el, key);
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), dur(260) + 20); }, ms);
 }
+
+function updateMessage(update) {
+  return update.packages.length ? `Nexio ${update.version} is available.` :
+    `Nexio ${update.version} is available on GitHub.`;
+}
+
+async function saveNexioUpdate(target, status, update) {
+  status.textContent = 'Downloading and verifying…';
+  const result = await api.downloadUpdate(target).catch(() => ({ error: 'Could not download the update.' }));
+  status.textContent = result.saved ? 'Update saved. Close Nexio before installing.' :
+    result.error || updateMessage(update);
+  return result.saved;
+}
+
+api.on('app:update-available', update => {
+  const el = document.createElement('div');
+  el.className = 'toast has-actions update-notice';
+  el.innerHTML = `${icon('download')}<span role="status"></span><button type="button" class="btn sm primary"></button>
+    <button type="button" class="btn sm">Dismiss</button>`;
+  const status = $('[role="status"]', el);
+  const [action, dismiss] = $$('button', el);
+  const target = update.packages[0]?.target;
+  action.textContent = target ? 'Download update' : 'View release';
+  dismiss.onclick = () => el.remove();
+  action.onclick = async () => {
+    if (!target) {
+      createTab(update.releaseUrl);
+      el.remove();
+      return;
+    }
+    action.disabled = true;
+    action.hidden = !!(await saveNexioUpdate(target, status, update));
+    action.disabled = false;
+  };
+  nxToastSlot(el, 'startup-update');
+  status.textContent = updateMessage(update);
+});
 
 let openPop = null;
 function closePop() {
@@ -1946,7 +1983,7 @@ function renderSettings(el) {
     updateStatusText.textContent = 'Checking…';
     const update = await api.checkUpdate().catch(() => ({ error: 'Could not verify the latest release.' }));
     if (update.releaseUrl) {
-      updateStatusText.textContent = `Signed release v${update.version} is available.`;
+      updateStatusText.textContent = updateMessage(update);
       if (update.packages.length) {
         for (const { target, label } of update.packages) updatePackage.add(new Option(label, target));
         updatePackage.hidden = update.packages.length === 1;
@@ -1954,10 +1991,7 @@ function renderSettings(el) {
         updateCheck.onclick = async () => {
           updateCheck.disabled = true;
           updatePackage.disabled = true;
-          updateStatusText.textContent = 'Downloading and verifying…';
-          const result = await api.downloadUpdate(updatePackage.value).catch(() => ({ error: 'Could not download the update.' }));
-          updateStatusText.textContent = result.saved ? 'Verified package saved. Close Nexio before installing.' :
-            result.error || `Signed release v${update.version} is available.`;
+          await saveNexioUpdate(updatePackage.value, updateStatusText, update);
           updateCheck.disabled = false;
           updatePackage.disabled = false;
         };

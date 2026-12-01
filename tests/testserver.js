@@ -34,6 +34,10 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="private-fixture.txt"' });
     return res.end('Nexio private download test');
   }
+  if (req.url === '/active-download') {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="active-fixture.exe"' });
+    return res.end('Inert fixture for the download confirmation');
+  }
   if (req.url.startsWith('/api/json')) {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     return res.end(JSON.stringify({ name: 'nexio', version: '2.9.0', pet: { name: 'slop', species: 'cat', likes: ['cookies', 'blocked ads'] }, links: { repo: 'https://github.com/kaffeindecaf/Nexio' }, items: Array.from({ length: 450 }, (_, i) => ({ id: i, ok: i % 3 !== 0, score: i / 7 })), nothing: null }));

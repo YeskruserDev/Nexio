@@ -1513,6 +1513,9 @@ body.acrylic-heavy .site-graph { background: var(--heavy-surface); }
 
 /* ---------------- toasts with buttons */
 .toast.has-actions { pointer-events: auto; max-width: 460px; }
+.toast.update-notice { order: 1; }
+.update-notice button[hidden],
+body.html-fs .update-notice { display: none; }
 .toast .btn.sm { height: 26px; padding: 0 10px; flex: none; }
 .toast > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 

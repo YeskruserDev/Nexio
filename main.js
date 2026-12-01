@@ -790,7 +790,7 @@ function rememberDownloadPath(file) {
     log('could not record completed download:', err.code || err.name);
   }
 }
-const RISKY = /\.(exe|msi|bat|cmd|com|scr|ps1|vbs|vbe|js|jse|wsf|jar|hta|lnk|reg|dll|appimage|sh|run|deb|rpm)$/i;
+const RISKY = /\.(exe|msi|msp|bat|cmd|com|scr|ps1|vbs|vbe|js|jse|wsf|wsh|jar|hta|lnk|url|reg|dll|cpl|appimage|desktop|sh|run|deb|rpm)$/i;
 function uniquePath(p) {
   if (!fs.existsSync(p)) return p;
   const ext = path.extname(p), base = p.slice(0, p.length - ext.length);
@@ -1573,7 +1573,7 @@ handle('data:clear', async (_e, what) => {
   return true;
 });
 
-handle('dl', (e, action, id, started, retryTab) => {
+handle('dl', async (e, action, id, started, retryTab) => {
   if (action === 'folder') return shell.openPath(app.getPath('downloads'));
   if (action === 'clear') {
     store.downloads = (Array.isArray(store.downloads) ? store.downloads : []).filter(d => d && downloads.get(d.id)?.item);
@@ -1604,8 +1604,26 @@ handle('dl', (e, action, id, started, retryTab) => {
   if (action === 'open' || action === 'show') {
     if (!record?.owner && !completedDownloadPaths.has(data.path)) return false;
     if (data.state !== 'completed' || typeof data.path !== 'string' || !path.isAbsolute(data.path)) return false;
-    try { if (!fs.lstatSync(data.path).isFile()) return false; } catch { return false; }
-    return action === 'open' ? shell.openPath(data.path) : shell.showItemInFolder(data.path);
+    try {
+      const file = data.path;
+      const before = fs.lstatSync(file);
+      if (!before.isFile()) return false;
+      if (action === 'show') return shell.showItemInFolder(file);
+      if (RISKY.test(path.basename(file).replace(/[. ]+$/, '')) || (IS_LINUX && (before.mode & 0o111))) {
+        const owner = BrowserWindow.fromWebContents(e.sender);
+        if (!owner || owner.isDestroyed()) return false;
+        const choice = await dialog.showMessageBox(owner, {
+          type: 'warning', message: 'Open this downloaded file?',
+          detail: `${path.basename(file)} can run code. Open it only if you trust its source.`,
+          buttons: ['Cancel', 'Open'], defaultId: 0, cancelId: 0
+        });
+        if (choice.response !== 1 || owner.isDestroyed() || !trusted(e) ||
+            (record ? downloads.get(id) !== record : !store.downloads?.includes(data))) return false;
+        const after = fs.lstatSync(file);
+        if (!after.isFile() || ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'mode'].some(key => before[key] !== after[key])) return false;
+      }
+      return shell.openPath(file);
+    } catch { return false; }
   }
   const item = record?.item;
   if (!item) return;
@@ -1977,30 +1995,49 @@ handle('ext:install-folder', async (e) => {
 handle('ext:remove', (_e, id) => extensions.remove(id));
 
 handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: process.platform, perf: PERF }));
-const checkedUpdates = new WeakMap();
+const linuxUpdateTargets = [['linux-appimage-x64', 'AppImage'], ['linux-tar-x64', 'Tar archive']];
 const updateTargets = process.arch !== 'x64' ? [] : IS_WIN ? [['windows-nsis-x64', 'Windows installer']] :
-  IS_LINUX ? [['linux-appimage-x64', 'AppImage'], ['linux-tar-x64', 'Tar archive']] : [];
+  IS_LINUX ? (process.env.APPIMAGE ? linuxUpdateTargets : linuxUpdateTargets.slice().reverse()) : [];
+let availableUpdate;
+let updateCheckInFlight;
 let downloadingUpdate = false;
-handle('app:check-update', async e => {
-  checkedUpdates.delete(e.sender);
+
+async function checkLatestUpdate() {
   if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
-  if (!app.isPackaged || !fs.existsSync(path.join(__dirname, 'lib', 'update-public-key.json'))) {
-    return { error: 'This build has no trusted update key.' };
-  }
   try {
-    const trust = require('./lib/update-public-key.json');
+    const keyFile = path.join(__dirname, 'lib', 'update-public-key.json');
+    const trust = app.isPackaged && fs.existsSync(keyFile) ? require(keyFile) : null;
     const { checkForUpdate } = require('./lib/update-check');
     const update = await checkForUpdate(net, session.fromPartition(PART_MAIN), app.getVersion(), trust);
+    availableUpdate = update.assets ? update : null;
     if (update.upToDate) return update;
-    checkedUpdates.set(e.sender, update);
-    const packages = updateTargets.map(([target, label]) => ({ target, label }));
+    const packages = update.assets ? updateTargets.map(([target, label]) => ({ target, label })) : [];
     return { version: update.version, packages, releaseUrl: update.releaseUrl };
   } catch {
+    availableUpdate = null;
     return { error: 'Could not verify the latest release.' };
   }
-});
+}
+
+function requestUpdateCheck() {
+  if (!updateCheckInFlight) {
+    updateCheckInFlight = checkLatestUpdate().finally(() => { updateCheckInFlight = null; });
+  }
+  return updateCheckInFlight;
+}
+
+async function notifyStartupUpdate() {
+  // Use the browsing session only after its startup proxy policy has settled.
+  const pendingProxy = proxyQueue;
+  await pendingProxy;
+  if (pendingProxy !== proxyQueue || !alive() || proxyBlocked) return;
+  const update = await requestUpdateCheck();
+  if (update.releaseUrl && !proxyBlocked) sendTo(win, 'app:update-available', update);
+}
+
+handle('app:check-update', requestUpdateCheck);
 handle('app:download-update', async (e, target) => {
-  const update = checkedUpdates.get(e.sender);
+  const update = availableUpdate;
   if (!update || !updateTargets.some(([id]) => id === target)) return { error: 'Check for updates again first.' };
   if (downloadingUpdate) return { error: 'An update download is already in progress.' };
   if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
@@ -2013,7 +2050,7 @@ handle('app:download-update', async (e, target) => {
       defaultPath: path.join(app.getPath('downloads'), name),
       filters: [{ name: 'Nexio update package', extensions: [path.extname(name).slice(1)] }]
     });
-    if (result.canceled || !result.filePath || !trusted(e)) return { canceled: true };
+    if (result.canceled || !result.filePath || !trusted(e) || availableUpdate !== update) return { canceled: true };
     if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
     const { downloadUpdate } = require('./lib/update-check');
     await downloadUpdate(net, session.fromPartition(PART_MAIN), update, target, result.filePath);
@@ -2197,6 +2234,11 @@ if (!gotLock) {
     setupSession(session.fromPartition(PART_GOOGLE), { privateSession: true, google: true });
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (_details, cb) => cb({ cancel: proxyBlocked }));
     createWindow();
+    if (!DEV_PROFILE) {
+      win.webContents.once('did-finish-load', () => {
+        setTimeout(() => { void notifyStartupUpdate(); }, 2500).unref();
+      });
+    }
     // after the window: the cache loads asynchronously and a list refresh parses on a worker thread
     initProtection();
     if (proxyEnabled) configureProxy(settings().vpn);

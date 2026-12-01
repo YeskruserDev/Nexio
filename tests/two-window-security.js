@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog, shell } = require('electron');
 const { setTimeout: wait } = require('node:timers/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -75,6 +75,32 @@ app.whenReady().then(async () => {
   await inShell(second, url => { active.view.downloadURL(url); }, origin + '/private-download');
   await eventually(() => inShell(second, () => api.storeGet().then(snapshot =>
     snapshot.downloads?.some(d => d.state === 'completed' && !d.privateSession))));
+
+  await inShell(second, url => { active.view.downloadURL(url); }, origin + '/active-download');
+  const activeFile = await eventually(() => inShell(second, () => S.downloads.find(d => d.risky && d.state === 'completed')));
+  const openAction = () => inShell(second, (key, time) => api.dl('open', key, time), activeFile.id, activeFile.started);
+  const showMessageBox = dialog.showMessageBox, openPath = shell.openPath;
+  let response = 0, confirms = 0, opens = 0;
+  try {
+    dialog.showMessageBox = async (window, options) => {
+      assert.equal(window, second);
+      assert.equal(options.defaultId, 0);
+      assert.equal(options.cancelId, 0);
+      confirms++;
+      return { response };
+    };
+    shell.openPath = async file => { assert.equal(file, activeFile.path); opens++; return ''; };
+    assert.equal(await openAction(), false);
+    assert.equal(opens, 0);
+    response = 1;
+    assert.equal(await openAction(), '');
+    assert.equal(confirms, 2);
+    assert.equal(opens, 1);
+  } finally {
+    dialog.showMessageBox = showMessageBox;
+    shell.openPath = openPath;
+  }
+
   await inShell(second, () => api.dl('clear'));
   assert.equal(await inShell(first, () => S.downloads.some(d => d.googleSession)), true);
   assert.equal(await inShell(second, () => api.storeGet().then(snapshot => snapshot.downloads.length)), 0);

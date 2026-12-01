@@ -180,7 +180,7 @@ const SLOP_CHATTER = [
   ['blep', 'i was told there would be snacks.']
 ];
 const SLOP_FREQUENT_POSES = ['blink', 'dizzy', 'huh', 'no', 'squint', 'meow'];
-const SLOP_OCCASIONAL_POSES = ['happy', 'shy', 'wag', 'blep', 'cheeky', 'yes', 'goggles'];
+const SLOP_OCCASIONAL_POSES = ['happy', 'shy', 'wag', 'blep', 'cheeky', 'yes', 'goggles', 'smoke'];
 // said once, the first time you open the browser with slop turned on
 const SLOP_INTRO = [
   ['hi — i’m slop, nexio’s mascot', 'happy'],

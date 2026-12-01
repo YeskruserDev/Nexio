@@ -321,12 +321,14 @@ function nxRLEdit(item, readingList, onSave) {
     <label>Topic<input class="inp" name="topic" list="rl-known-topics" maxlength="60" autofocus></label>
     <datalist id="rl-known-topics">${nxRLTopics(nxRL()).map(topic => `<option value="${esc(topic)}"></option>`).join('')}</datalist>
     <label>Study note<textarea class="inp" name="note" rows="5" maxlength="2000"></textarea></label>
+    <label>Review date<input class="inp" type="date" name="review" min="0001-01-01" max="9999-12-31"></label>
     <div class="row"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn primary" value="save">Save</button></div>
   </form>`;
   const form = $('form', dialog);
-  const originalTopic = item.topic || '', originalNote = item.note || '';
+  const originalTopic = item.topic || '', originalNote = item.note || '', originalReview = nxRLReviewDate(item.reviewOn);
   form.elements.topic.value = originalTopic;
   form.elements.note.value = originalNote;
+  form.elements.review.value = originalReview;
   $('[data-cancel]', form).onclick = () => dialog.close();
   dialog.addEventListener('keydown', e => e.stopPropagation());
   dialog.addEventListener('close', () => {
@@ -334,12 +336,15 @@ function nxRLEdit(item, readingList, onSave) {
     if (dialog.returnValue !== 'save') return;
     const list = nxRL(), saved = list.find(x => x.url === item.url);
     if (!saved) return toast('This page was removed from the reading list');
-    if ((saved.topic || '') !== originalTopic || (saved.note || '') !== originalNote) {
+    if ((saved.topic || '') !== originalTopic || (saved.note || '') !== originalNote || nxRLReviewDate(saved.reviewOn) !== originalReview) {
       return toast('Study details changed in another window. Reopen them to edit.');
     }
     const topic = form.elements.topic.value.trim();
     saved.topic = nxRLTopics(list).find(label => label.toLowerCase() === topic.toLowerCase()) || topic;
     saved.note = form.elements.note.value.trim();
+    const review = nxRLReviewDate(form.elements.review.value);
+    if (review) saved.reviewOn = review;
+    else delete saved.reviewOn;
     saveSettings();
     onSave();
   }, { once: true });
@@ -349,12 +354,17 @@ function nxRLEdit(item, readingList, onSave) {
 function nxRLTopics(list) {
   return [...new Set(list.map(x => x.topic).filter(topic => typeof topic === 'string' && topic))].sort((a, b) => a.localeCompare(b));
 }
+function nxRLReviewDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return '';
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : '';
+}
 function nxRLPopover(anchor) {
   let tab = 'unread';
   anchor = anchor || $('#btn-menu');
   const el = popover(anchor, `<div class="rl">
     <div class="rl-head"><h4>${icon('glasses')}Reading list</h4>
-      <div class="rl-tabs"><button data-t="unread"></button><button data-t="all"></button></div></div>
+      <div class="rl-tabs"><button data-t="unread"></button><button data-t="all"></button><button data-t="review"></button></div></div>
     <div class="rl-filters">
       <input class="inp" type="search" id="rl-search" aria-label="Search reading list" placeholder="Search pages and notes">
       <select class="inp" id="rl-topic" aria-label="Filter by topic"><option value="">All topics</option></select>
@@ -363,28 +373,36 @@ function nxRLPopover(anchor) {
     <button class="btn primary wide" id="rl-add">${icon('plus')}Save this page</button>
   </div>`, { cls: 'rlpop' });
   const search = $('#rl-search', el), topics = $('#rl-topic', el), results = $('.rl-list', el), add = $('#rl-add', el);
+  const formatReview = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
   const draw = () => {
     const l = nxRL(), topic = topics.value, query = search.value.trim().toLowerCase();
+    const now = new Date();
+    const today = [String(now.getFullYear()).padStart(4, '0'), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    const dates = new Map(l.map(item => [item, nxRLReviewDate(item.reviewOn)]));
+    const due = item => dates.get(item) && dates.get(item) <= today;
     const labels = nxRLTopics(l);
     topics.replaceChildren(new Option('All topics', ''), ...labels.map(label => new Option(label, label)));
     topics.value = labels.includes(topic) ? topic : '';
-    const list = l.filter(x => (tab === 'all' || !x.read) && (!topics.value || x.topic === topics.value)
+    const list = l.filter(x => (tab === 'all' || (tab === 'review' ? due(x) : !x.read)) && (!topics.value || x.topic === topics.value)
       && (!query || [x.title, x.url, x.topic, x.note].some(value => typeof value === 'string' && value.toLowerCase().includes(query))));
+    if (tab === 'review') list.sort((a, b) => dates.get(a).localeCompare(dates.get(b)));
+    const tabLabels = { unread: `Unread ${l.filter(x => !x.read).length}`, all: `All ${l.length}`, review: `Review ${l.filter(due).length}` };
     $$('[data-t]', el).forEach(b => {
-      const unread = b.dataset.t === 'unread';
-      b.textContent = unread ? `Unread ${l.filter(x => !x.read).length}` : `All ${l.length}`;
+      b.textContent = tabLabels[b.dataset.t];
       b.classList.toggle('on', tab === b.dataset.t);
       b.setAttribute('aria-pressed', String(tab === b.dataset.t));
     });
     const empty = query || topics.value ? 'No saved pages match your filters.'
-      : tab === 'unread' ? 'You’re all caught up.' : 'Nothing saved yet.';
+      : tab === 'review' ? 'No reviews are due.' : tab === 'unread' ? 'You’re all caught up.' : 'Nothing saved yet.';
     results.innerHTML = list.length ? list.map(x => `<div class="rl-row ${x.read ? 'read' : ''}" data-u="${esc(x.url)}">
       <button class="rl-open" data-a="open" title="${esc(x.title || x.url)}">
         <span class="rl-ic">${favImg(x.fav, x.url)}</span>
         <span class="rl-t"><b>${esc(x.title || x.url)}</b><small>${esc(hostOf(x.url))} · ${nxAgo(x.added)}${x.topic ? ' · ' + esc(x.topic) : ''}</small>
-          ${x.note ? `<span class="rl-note">${esc(x.note)}</span>` : ''}</span>
+          ${x.note ? `<span class="rl-note">${esc(x.note)}</span>` : ''}
+          ${dates.get(x) ? `<small>Review ${esc(formatReview.format(new Date(dates.get(x))))}</small>` : ''}</span>
       </button>
-      <button class="icon-btn" data-a="edit" title="Edit topic and study note" aria-label="Edit topic and study note">${icon('edit')}</button>
+      <button class="icon-btn" data-a="edit" title="Edit study details or reschedule" aria-label="Edit study details or reschedule">${icon('edit')}</button>
+      ${tab === 'review' ? `<button class="icon-btn" data-a="reviewed" title="Complete review" aria-label="Complete review">${icon('check')}</button>` : ''}
       <button class="icon-btn" data-a="read" title="${x.read ? 'Mark unread' : 'Mark read'}" aria-label="${x.read ? 'Mark unread' : 'Mark read'}">${icon(x.read ? 'eyeoff' : 'check')}</button>
       <button class="icon-btn" data-a="del" title="Remove" aria-label="Remove">${icon('trash')}</button>
     </div>`).join('') : `<div class="rl-none">${empty}</div>`;
@@ -418,6 +436,7 @@ function nxRLPopover(anchor) {
         else createTab(item.url, { afterActive: true });
         return;
       case 'read': item.read = !item.read; break;
+      case 'reviewed': delete item.reviewOn; break;
       case 'del': list.splice(index, 1); nxRLButton(); break;
     }
     saveSettings();

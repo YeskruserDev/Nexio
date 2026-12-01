@@ -10,11 +10,15 @@ Use the gitignored `securityreport.md` as the remediation checklist. Work throug
 
 **Done when** each high-priority item has an owner, a fix or an explicit release decision, and a recorded verification result. Keep detailed findings in `securityreport.md` and track implementation progress here.
 
+Downloaded executables now require confirmation in the owning window before Nexio opens them. The Windows two-window fixture covers cancel and confirm with an inert download.
+
 **Progress · 2026-12-01.** The code for NX-01 (gestures now go through an isolated preload and IPC, not console output), NX-03 (CRX3 verification), and NX-06 (private-session teardown) is in place. The remaining high-priority work is runtime and release verification. NX-09 is fixed: source view now streams with an 8 MB cap and a 30-second deadline. NX-08 is partly fixed: settings import is size- and shape-bounded and its merge can no longer reach `Object.prototype`. Both have unit tests in CI, and versioned settings schemas remain open.
 
 ### Ship signed browser-engine updates
 
 The release workflow now defines Windows installer signature checks, signed release checksums, pinned actions, and a write token scoped to publishing. Verify those controls on a tagged build and document the trusted signing key and manual verification steps. Extend the existing dependency automation with Chromium patch triage and clean-profile and upgraded-profile smoke tests. Protect release tags and signing environments, and add a signed update channel wherever the package format supports it.
+
+Nexio checks `kaffeindecaf/Nexio` for newer stable releases after startup. It verifies signed manifests and package bytes before offering an in-app download. Unsigned releases and builds without a trusted key link to GitHub. Verify the signed notification and upgrade path with a published release and an existing profile on Windows and Linux.
 
 **Done when** a patched release can reach installed users through a verified update path and the release pipeline rejects tampered artifacts. A known exploited browser-engine issue should have a same-day triage owner.
 
@@ -110,9 +114,9 @@ Saved pages can carry a topic and a multiline study note. Search matches titles,
 
 **Done when** an existing saved page can be labeled, annotated, and found by its note, and the details are still available after restarting Nexio.
 
-### Build a review queue for study sources
+### Build a review queue for study sources (implemented)
 
-Let users set a review date from a saved item and see due sources in a Review view. Let them mark a review complete or reschedule it independently of unread status. Show a due count in the reading list and keep the schedule in the local profile.
+Saved items support a review date in the study details editor. The reading list shows a count and an oldest-first queue of due pages. Completing a review or rescheduling it preserves the page’s read status. Dates persist with the local reading list.
 
 **Done when** someone can schedule two sources, find the one due today, and reschedule it without changing either source’s reading status.
 

@@ -2,7 +2,7 @@
 
 Do this before you install an update.
 
-In a signed build, **Settings → About → Check for updates** verifies the latest release manifest with the public key packaged in Nexio. **Download update** verifies the package size and digest before saving it. Use a local downloads folder and a new file name. For packages downloaded from the release page, use the steps below.
+Nexio checks `kaffeindecaf/Nexio` for a newer stable release in the background after startup. It uses the browser's proxy configuration and sends neither browsing cookies nor credentials with the check. You can also use **Settings → About → Check for updates**. When Nexio can verify the release manifest with its packaged public key, **Download update** verifies the package size and digest before saving it. Use a local downloads folder and a new file name. An unsigned release or a build without a trusted key offers **View release**. For packages downloaded from the release page, use the steps below.
 
 1. From the release page, download the asset you want plus `SHA256SUMS` and `SHA256SUMS.asc`.
 2. Get the release public key and confirm its fingerprint through a channel the maintainers control before you import it.
@@ -27,4 +27,4 @@ if ($signature.Status -eq 'Valid') {
 }
 ```
 
-Close Nexio before running the new installer or replacing the extracted Linux files. If the executable path changed, run the [desktop integration script](linux.md) again.
+Close Nexio before running the new installer with the same installation scope on Windows, or replacing the AppImage or extracted program files on Linux. An in-place upgrade under the same OS account and profile keeps browser settings, browsing data, persistent cookies, and the OS-encrypted password vault in the existing profile directory. If the executable path changed on Linux, run the [desktop integration script](linux.md) again.
