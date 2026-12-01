@@ -130,13 +130,13 @@ THEMES.sakura.panel2 = '#261720';
 
 const DEFAULT_SETTINGS = {
   theme: 'xeno', colors: { ...THEMES.xeno },
-  radius: 8, font: 'Segoe UI', monoUrl: true, uiScale: 100,
-  animSpeed: 1, splash: true, glow: true, blur: 'light', ntBlobs: true, ntGrid: false, ripple: false,
-  toolbarLabels: true, showBookmarksBar: true, showStatusBar: true, tabWidth: 190, compact: false,
+  radius: 8, font: 'Segoe UI', monoUrl: false, uiScale: 100,
+  animSpeed: 1, splash: true, glow: false, blur: 'light', ntBlobs: false, ntGrid: false, ripple: false,
+  toolbarLabels: false, showBookmarksBar: true, showStatusBar: true, tabWidth: 190, compact: false,
   searchEngine: 'google', homepage: 'emi://newtab', startup: 'newtab',
   adblock: true, dnt: true, slop: false, slopSound: false, slopFacts: true, askDownload: false, closeWindowOnLastTab: false,
   sleepMinutes: 15, lazyRestore: true, pauseWhenUnfocused: true, tabPreviews: true, closeAnimation: true, incognitoTheme: true,
-  greeting: 'Welcome back', showClock: true, clock24: true, ntBg: '',
+  greeting: '', showClock: false, clock24: true, ntBg: '',
   speedDial: [
     { t: 'YouTube', u: 'https://www.youtube.com' },
     { t: 'Google', u: 'https://www.google.com' },
@@ -185,7 +185,16 @@ function flushSaves() {
 const saveSettings = () => debounce('settings', () => api.storeSet('settings', S.settings));
 const saveBookmarks = () => api.storeSet('bookmarks', { entries: S.bookmarks, folders: S.bookmarkFolders });
 const saveHistory = () => debounce('history', () => api.storeSet('history', S.history.slice(0, 5000)), 800);
-const saveSession = () => debounce('session', () => api.storeSet('session', tabs.filter(t => !t.incognito && !t.google).map(t => t.url).filter(Boolean)), 500);
+function clearBrowsingHistory() {
+  S.history = [];
+  clearTabTimeline();
+  api.storeSet('history', S.history);
+  return api.siteGraph.edit('', 'clear', {});
+}
+const saveSession = () => {
+  scheduleTabTimeline();
+  debounce('session', () => api.storeSet('session', tabs.filter(t => !t.incognito && !t.google).map(t => t.url).filter(Boolean)), 500);
+};
 let hadPrivateTabs = false;
 function reportPrivateTabs() {
   const open = !!S.win?.incognito || tabs.some(t => t.incognito);
@@ -736,7 +745,7 @@ function createView(t, url) {
   });
   v.addEventListener('did-navigate', e => { t.url = e.url; onNav(t); });
   v.addEventListener('did-navigate-in-page', e => { if (e.isMainFrame) { t.url = e.url; onNav(t); } });
-  v.addEventListener('page-title-updated', e => { t.title = e.title; updateTab(t); addHistory(t); });
+  v.addEventListener('page-title-updated', e => { t.title = e.title; updateTab(t); addHistory(t); scheduleTabTimeline(); });
   v.addEventListener('page-favicon-updated', e => {
     if (t.google || t.incognito) return;
     t.favicon = e.favicons?.[0] || null;
@@ -882,12 +891,12 @@ function updateOmni() {
   if (!t) return;
   const ic = $('#omni-icon');
   let html, cls = '';
-  if (t.internal) html = `<span class="badge">EMI</span>`;
+  if (t.internal) html = icon(t.internal === 'newtab' ? 'search' : PAGES[t.internal].icon);
   else if (/^https:/i.test(t.url)) { html = icon('lock'); cls = 'secure'; }
   else if (/^http:/i.test(t.url)) { html = icon('unlock'); cls = 'insecure'; }
   else html = icon('globe');
   if (ic.dataset.h !== html + cls) { ic.dataset.h = html + cls; ic.innerHTML = html; ic.className = cls; }
-  ic.title = t.google ? 'Google session' : 'Site information';
+  ic.title = t.internal ? '' : t.google ? 'Google session' : 'Site information';
   if (document.activeElement !== urlInput) urlInput.value = t.internal === 'newtab' ? '' : t.url;
   urlInput.placeholder = t.incognito ? 'Search privately or enter address' : `Search ${(ENGINES[S.settings.searchEngine] || ENGINES.google).name} or enter address`;
 }
@@ -993,13 +1002,15 @@ function updateStatus() {
   const loading = t && t.loading && !t.internal;
   st.classList.toggle('loading', !!loading);
   st.classList.toggle('error', !!(t && t.error && !loading));
-  $('span', st).textContent = loading ? 'Loading…' : t && t.error ? 'Error' : t && t.incognito ? 'Incognito' : 'Ready';
+  st.hidden = !loading && !t?.error && !t?.incognito;
+  $('span', st).textContent = loading ? 'Loading…' : t && t.error ? 'Error' : t && t.incognito ? 'Incognito' : '';
   $('#sb-zoom').textContent = Math.round((t ? t.zoom : 1) * 100) + '%';
   $('#sb-ads span').textContent = S.blocked.toLocaleString();
   $('#sb-tabs span').textContent = tabs.length;
   const v = S.settings.vpn;
   const sb = $('#sb-vpn');
   sb.classList.toggle('on', !!v.enabled);
+  sb.hidden = !v.enabled && !S.vpnBusy && !S.vpnError;
   $('span', sb).textContent = S.vpnBusy ? (S.torProgress ? `${S.torProgress.route} · ${S.torProgress.progress}%` : 'Proxy connecting…')
     : S.vpnError ? 'Proxy unavailable · web blocked'
     : v.enabled ? `Proxy on · ${v.mode === 'tor' ? (S.torRoute || 'Tor') : 'Proxy'}${S.ip && S.ip.country ? ' · ' + S.ip.country : ''}` : 'Proxy off';
@@ -1304,7 +1315,6 @@ function bindVpnForm(root, rerender) {
   }));
   $('#vpn-toggle', root).addEventListener('change', async e => { await setVpn(e.target.checked); rerender(); });
   $('#vpn-retry', root)?.addEventListener('click', () => setVpn(true));
-  $('#vpn-external', root).addEventListener('click', () => createTab('https://protonvpn.com/free-vpn', { afterActive: true }));
   $('#vpn-check', root).addEventListener('click', async () => { $('#vpn-ip', root).textContent = 'Checking…'; await checkIp(); const el = $('#vpn-ip', root); if (el) el.innerHTML = ipText(); });
 }
 function vpnPopover() {
@@ -1557,6 +1567,7 @@ function paletteCommands() {
     c('Downloads', 'download', 'Ctrl+J', () => openPage('downloads')),
     c('Bookmarks', 'bookmark', 'Ctrl+Shift+O', openBookmarkLibrary),
     c('Site graph', 'network', 'Ctrl+Alt+G', nxToggleSiteGraph),
+    c('Tab Time Machine', 'history', '', openTabTimeMachine),
     c('Settings', 'settings', 'Ctrl+,', () => openPage('settings')),
     c('Print', 'print', 'Ctrl+P', () => active && active.ready && !active.internal && active.view.print()),
     c('Full screen', 'expand', 'F11', () => api.win('fullscreen')),
@@ -1651,36 +1662,53 @@ document.addEventListener('visibilitychange', updateIdle);
 /* ------------------------------------------------------------ main menu */
 function mainMenu() {
   const t = active;
-  const zoomRow = `<div class="mrow"><span class="lbl">${icon('zoomin')}Zoom</span><button class="icon-btn" id="mz-out">${icon('min')}</button><span class="val" id="mz-val">${Math.round((t ? t.zoom : 1) * 100)}%</span><button class="icon-btn" id="mz-in">${icon('plus')}</button><button class="icon-btn" id="mz-fs" title="Full screen (F11)">${icon('expand')}</button></div>`;
-  const el = showMenu($('#btn-menu'), [
+  const anchor = $('#btn-menu');
+  const zoomRow = `<div class="mrow"><span class="lbl">${icon('zoomin')}Zoom</span><button class="icon-btn" id="mz-out" aria-label="Zoom out">${icon('min')}</button><span class="val" id="mz-val">${Math.round((t ? t.zoom : 1) * 100)}%</span><button class="icon-btn" id="mz-in" aria-label="Zoom in">${icon('plus')}</button><button class="icon-btn" id="mz-fs" title="Full screen (F11)">${icon('expand')}</button></div>`;
+  const heading = label => ({ html: `<div class="mhead">${label}</div>` });
+  const el = showMenu(anchor, [
     { icon: 'newtab', label: 'New tab', k: 'Ctrl+T', run: () => createTab() },
     { icon: 'file', label: 'Open PDFs…', k: 'Ctrl+O', run: openPdfFiles },
     { icon: 'incog', label: 'New incognito tab', k: 'Ctrl+Shift+N', run: () => createTab('emi://newtab', { incognito: true }) },
+    { icon: 'settings', label: 'Settings', k: 'Ctrl+,', run: () => openPage('settings') },
     '-',
+    { html: zoomRow },
+    heading('Library'),
     { icon: 'history', label: 'History', k: 'Ctrl+H', run: () => openPage('history') },
     { icon: 'download', label: 'Downloads', k: 'Ctrl+J', run: () => openPage('downloads') },
     { icon: 'bookmark', label: 'Bookmarks', k: 'Ctrl+Shift+O', run: openBookmarkLibrary },
+    '-',
+    { icon: 'search', label: 'Find in page', k: 'Ctrl+F', run: openFind },
+    { icon: 'command', label: 'Command palette', k: 'Ctrl+Shift+P', run: openPalette },
+    { html: '<details class="menu-tools"><summary>More tools</summary></details>' },
     { icon: 'network', label: 'Site graph', k: 'Ctrl+Alt+G', run: nxToggleSiteGraph },
+    { icon: 'history', label: 'Tab Time Machine', run: () => openTabTimeMachine() },
+    { icon: 'shield', label: 'Browser proxy', run: () => openPage('settings', 'vpn') },
     { icon: 'import', label: 'Import from another browser…', run: () => importDialog(false) },
     { icon: 'google', label: 'Google session', run: () => profilePopover() },
-    '-',
-    { html: zoomRow },
-    { icon: 'command', label: 'Command palette', k: 'Ctrl+Shift+P', run: openPalette },
-    { icon: 'search', label: 'Find in page', k: 'Ctrl+F', run: openFind },
+    heading('Page actions'),
     { icon: 'camera', label: 'Screenshot', k: 'Ctrl+Shift+S', run: takeScreenshot },
     { icon: 'pip', label: 'Picture-in-picture video', k: 'Ctrl+Shift+X', run: pictureInPicture },
     { icon: 'expand', label: 'Zen mode', k: 'F9', run: () => toggleZen() },
     { icon: 'print', label: 'Print…', k: 'Ctrl+P', run: () => active && active.ready && !active.internal && active.view.print() },
+    heading('Developer'),
     { icon: 'code', label: 'Developer tools', k: 'F12', run: devtools },
     { icon: 'layout', label: 'Responsive viewport', k: 'Ctrl+Shift+M', run: toggleViewportPreview },
     { icon: 'file', label: 'View page source', k: 'Ctrl+U', run: viewSource },
-    '-',
+    heading('Nexio'),
     { icon: 'palette', label: 'Customize look', run: () => openPage('settings', 'appearance') },
-    { icon: 'settings', label: 'Settings', k: 'Ctrl+,', run: () => openPage('settings') },
     { icon: 'info', label: 'About Nexio', run: () => openPage('settings', 'about') },
-    '-',
     { icon: 'x', label: 'Exit', danger: true, run: () => api.win('close') }
-  ]);
+  ], { cls: 'main-menu', onClose: () => {
+    anchor.setAttribute('aria-expanded', 'false');
+    if (el.contains(document.activeElement)) anchor.focus();
+  } });
+  anchor.setAttribute('aria-expanded', 'true');
+  const tools = $('.menu-tools', el);
+  while (tools.nextElementSibling) tools.appendChild(tools.nextElementSibling);
+  const scale = S.settings.uiScale / 100;
+  const top = anchor.getBoundingClientRect().bottom / scale + 6;
+  el.style.top = top + 'px';
+  el.style.maxHeight = (innerHeight / scale - top - 8) + 'px';
   $('#mz-in', el).onclick = zoomIn;
   $('#mz-out', el).onclick = zoomOut;
   $('#mz-fs', el).onclick = () => { closePop(); api.win('fullscreen'); };
@@ -1716,7 +1744,7 @@ function clockHtml() {
   const m = String(d.getMinutes()).padStart(2, '0');
   let suf = '';
   if (!S.settings.clock24) { suf = h >= 12 ? ' PM' : ' AM'; h = h % 12 || 12; }
-  return `${String(h).padStart(2, '0')}<span class="colon">:</span>${m}<small style="font-size:20px;color:var(--muted)">${suf}</small>`;
+  return `${String(h).padStart(2, '0')}<span class="colon">:</span>${m}<small>${suf}</small>`;
 }
 function tileIcon(u, t) {
   let origin = '';
@@ -1724,25 +1752,34 @@ function tileIcon(u, t) {
   const letter = esc((t || hostOf(u) || '?')[0].toUpperCase());
   if (!origin) return letter;
   const chain = iconChain(u);
-  return `<img src="${esc(chain[0])}" alt="" data-letter="${letter}" data-chain="${esc(chain.slice(1).join(' '))}">`;
+  return `<span class="ti-fallback" aria-hidden="true">${letter}</span><img src="${esc(chain[0])}" alt="" data-letter="${letter}" data-chain="${esc(chain.slice(1).join(' '))}">`;
 }
 function renderNewTab(el) {
   const s = S.settings;
-  const t = active;
+  const tab = active;
+  const incognito = tab?.incognito;
   const d = new Date();
   el.innerHTML = `<div class="nt">
     ${ntBackgroundHtml()}
     ${s.ntGrid ? '<div class="nt-grid"></div>' : ''}
     ${s.ntBlobs ? '<div class="nt-blobs"><i></i><i></i><i></i></div>' : ''}
-    <div class="nt-center stagger">
-      ${t && t.incognito ? '' : `<div class="nt-logo">${logoSvg()}</div>`}
-      ${s.showClock ? `<div class="nt-clock" id="nt-clock">${clockHtml()}</div><div class="nt-date">${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div>` : ''}
-      ${t && t.incognito ? incogHero() : (s.greeting ? `<div class="nt-greet">${esc(s.greeting)}</div>` : '<div style="height:24px"></div>')}
-      <form class="nt-search" id="nt-form">${icon('search')}<input id="nt-q" placeholder="Search ${esc((ENGINES[s.searchEngine] || ENGINES.google).name)} or type a URL" spellcheck="false" autocomplete="off"><kbd>Enter</kbd></form>
-      <div class="nt-dial stagger" id="nt-dial">
-        ${s.speedDial.map((x, i) => `<div class="tile" data-i="${i}" title="${esc(x.u)}"><button class="tx" data-del="${i}" title="Remove">${icon('x')}</button><div class="ti">${tileIcon(x.u, x.t)}</div><div class="tn">${esc(x.t)}</div></div>`).join('')}
-        <button class="tile add" id="nt-add" type="button" aria-label="Add shortcut" title="Add shortcut"><span class="ti">${icon('plus')}</span><span class="tn">Add</span></button>
-      </div>
+    <div class="nt-center">
+      ${incognito ? incogHero() : `<h1 class="nt-brand"><span class="nt-logo" aria-hidden="true">${logoSvg()}</span>Nexio</h1>`}
+      ${s.showClock ? `<div class="nt-meta"><span class="nt-clock" id="nt-clock">${clockHtml()}</span><span class="nt-date">${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span></div>` : ''}
+      ${!incognito && (s.greeting || s.userName) ? `<div class="nt-greet">${esc(s.greeting)}</div>` : ''}
+      <form class="nt-search" id="nt-form">${icon('search')}<input id="nt-q" aria-label="Search or enter an address" placeholder="Search ${esc((ENGINES[s.searchEngine] || ENGINES.google).name)} or enter an address" spellcheck="false" autocomplete="off"></form>
+      <section class="nt-shortcuts" aria-labelledby="nt-shortcuts-label">
+        <div class="nt-section-head">
+          <h2 id="nt-shortcuts-label">Shortcuts</h2>
+          <button class="nt-add" id="nt-add" type="button">${icon('plus')}Add shortcut</button>
+        </div>
+        <div class="nt-dial" id="nt-dial">
+          ${s.speedDial.map((x, i) => `<div class="tile" data-i="${i}">
+            <button type="button" class="tile-open" title="${esc(x.u)}"><span class="ti">${tileIcon(x.u, x.t)}</span><span class="tn">${esc(x.t)}</span></button>
+            <button type="button" class="tx" aria-label="Options for ${esc(x.t)}" aria-expanded="false" title="Shortcut options">${icon('menu')}</button>
+          </div>`).join('')}
+        </div>
+      </section>
     </div>
     <button class="btn sm nt-custom" id="nt-custom">${icon('palette')}Customize</button>
   </div>`;
@@ -1762,32 +1799,60 @@ function renderNewTab(el) {
     navigate(active, q);
   });
   $$('.tile[data-i]', el).forEach(tile => {
-    tile.addEventListener('click', e => {
-      if (e.target.closest('[data-del]')) return;
-      const x = s.speedDial[+tile.dataset.i];
+    const x = s.speedDial[+tile.dataset.i];
+    const open = $('.tile-open', tile);
+    const options = $('.tx', tile);
+    open.addEventListener('click', e => {
       if (e.ctrlKey) createTab(x.u, { background: true }); else navigate(active, x.u);
     });
-    tile.addEventListener('auxclick', e => { if (e.button === 1) createTab(s.speedDial[+tile.dataset.i].u, { background: true }); });
+    open.addEventListener('auxclick', e => { if (e.button === 1) createTab(x.u, { background: true }); });
+    const showOptions = at => {
+      if (openPop?.anchor === options) return closePop();
+      const menu = showMenu(options, [
+        { icon: 'newtab', label: 'Open in new tab', run: () => createTab(x.u) },
+        { icon: 'edit', label: 'Edit…', run: async () => {
+          const r = await modal('Edit shortcut', [{ label: 'Name', value: x.t }, { label: 'Address', value: x.u }]);
+          if (!r) { if (options.isConnected) options.focus(); return; }
+          x.t = r[0] || x.t;
+          x.u = resolveInput(r[1] || x.u);
+          saveSettings();
+          if (active !== tab || tab.internal !== 'newtab') return;
+          renderInternal('newtab');
+          const edited = s.speedDial.indexOf(x);
+          $(`.tile[data-i="${edited}"] .tx`, el)?.focus();
+        } },
+        { icon: 'trash', label: 'Remove shortcut', danger: true, run: () => {
+          const index = s.speedDial.indexOf(x);
+          if (index < 0) return;
+          s.speedDial.splice(index, 1);
+          saveSettings();
+          renderInternal('newtab');
+          const next = Math.min(index, s.speedDial.length - 1);
+          ($(`.tile[data-i="${next}"] .tile-open`, el) || $('#nt-add', el))?.focus();
+        } }
+      ], { at, onClose: () => {
+        options.setAttribute('aria-expanded', 'false');
+        if (menu.contains(document.activeElement)) options.focus();
+      } });
+      options.setAttribute('aria-expanded', 'true');
+      $('.mi', menu)?.focus();
+    };
+    options.addEventListener('click', () => showOptions());
     tile.addEventListener('contextmenu', e => {
       e.preventDefault();
-      const i = +tile.dataset.i, x = s.speedDial[i];
-      showMenu(null, [
-        { icon: 'newtab', label: 'Open in new tab', run: () => createTab(x.u) },
-        { icon: 'edit', label: 'Edit…', run: async () => { const r = await modal('Edit shortcut', [{ label: 'Name', value: x.t }, { label: 'Address', value: x.u }]); if (r) { x.t = r[0] || x.t; x.u = resolveInput(r[1] || x.u); saveSettings(); renderInternal('newtab'); } } },
-        { icon: 'trash', label: 'Remove', danger: true, run: () => { s.speedDial.splice(i, 1); saveSettings(); renderInternal('newtab'); } }
-      ], { at: { x: e.clientX, y: e.clientY } });
+      showOptions(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null);
     });
   });
-  $$('[data-del]', el).forEach(b => b.addEventListener('click', e => {
-    e.stopPropagation();
-    const tile = b.closest('.tile');
-    tile.style.transition = `transform ${dur(200)}ms, opacity ${dur(200)}ms`;
-    tile.style.transform = 'scale(.6)'; tile.style.opacity = '0';
-    setTimeout(() => { s.speedDial.splice(+b.dataset.del, 1); saveSettings(); renderInternal('newtab'); }, dur(200));
-  }));
   $('#nt-add', el).addEventListener('click', async () => {
+    const add = $('#nt-add', el);
     const r = await modal('Add shortcut', [{ label: 'Name', placeholder: 'My site' }, { label: 'Address', placeholder: 'example.com' }], 'Add');
-    if (r && r[1]) { s.speedDial.push({ t: r[0] || hostOf(resolveInput(r[1])), u: resolveInput(r[1]) }); saveSettings(); renderInternal('newtab'); }
+    if (!r?.[1]) { if (add.isConnected) add.focus(); return; }
+    const url = resolveInput(r[1]);
+    s.speedDial.push({ t: r[0] || hostOf(url) || url, u: url });
+    saveSettings();
+    if (active !== tab || tab.internal !== 'newtab') return;
+    renderInternal('newtab');
+    $(`.tile[data-i="${s.speedDial.length - 1}"] .tile-open`, el)?.focus();
   });
   $('#nt-custom', el).addEventListener('click', () => openPage('settings', 'newtab'));
   const igv = $('#ig-vpn', el); if (igv) igv.onclick = () => vpnPopover();
@@ -1826,7 +1891,7 @@ function bindHistory() {
     clr.onclick = async () => {
       const r = await modal('Clear all browsing history?', [], 'Clear history');
       if (!r) return;
-      S.history = []; saveHistory(); await api.siteGraph.edit('', 'clear', {}); renderInternal('history'); toast('History cleared', 'ok');
+      await clearBrowsingHistory(); renderInternal('history'); toast('History cleared', 'ok');
     };
   }
   $$('.row[data-h]', root).forEach(row => {
@@ -2087,7 +2152,7 @@ function bindSettings(el) {
     const label = { history: 'browsing history', cookies: 'all cookies (you will be signed out of sites)', cache: 'the cache', perms: 'all saved site permissions', all: 'EVERYTHING: history, cookies, cache, site data' }[what];
     const r = await modal(`Clear ${label}?`, [], 'Clear');
     if (!r) return;
-    if (what === 'history' || what === 'all') { S.history = []; saveHistory(); await api.siteGraph.edit('', 'clear', {}); }
+    if (what === 'history' || what === 'all') await clearBrowsingHistory();
     if (what !== 'history') await api.clearData(what);
     toast('Cleared ' + (what === 'all' ? 'everything' : what), 'ok');
   }));
@@ -2187,7 +2252,11 @@ function wireChrome() {
   $('#btn-home').onclick = goHome;
   $('#btn-star').onclick = toggleBookmark;
   $('#btn-star').oncontextmenu = e => { e.preventDefault(); bookmarkTabToFolder(active); };
-  $('#btn-menu').onclick = () => openPop && openPop.anchor === $('#btn-menu') ? closePop() : mainMenu();
+  $('#btn-menu').onclick = e => {
+    if (openPop?.anchor === e.currentTarget) return closePop();
+    mainMenu();
+    if (e.detail === 0 && openPop) $('.mi', openPop.el)?.focus();
+  };
   $('#btn-vpn').onclick = () => openPop && openPop.anchor === $('#btn-vpn') ? closePop() : vpnPopover();
   $('#btn-downloads').onclick = () => openPop && openPop.anchor === $('#btn-downloads') ? closePop() : downloadsPopover();
   $('#sb-vpn').onclick = () => vpnPopover();

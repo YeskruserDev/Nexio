@@ -291,7 +291,7 @@ function nxShowPerm() {
   if (p.permission === 'media' && p.media.length) what = p.media.includes('video') && p.media.includes('audio') ? 'use your camera and microphone' : p.media.includes('video') ? 'use your camera' : 'use your microphone';
   const ic = { media: 'camera', geolocation: 'compass', notifications: 'info', openExternal: 'fwd', 'display-capture': 'pip' }[p.permission] || 'shield';
   bar.innerHTML = `<div class="perm-card"><span class="perm-ic">${icon(ic)}</span><div class="perm-txt"><b>${esc(host)}</b> wants to ${esc(what)}${p.external ? `<small>${esc(p.external)}</small>` : ''}</div>
-    ${p.privateSession ? '' : '<label class="perm-rem"><input type="checkbox"> Remember</label>'}<button class="btn sm" data-a="0">Block</button><button class="btn sm primary" data-a="1">Allow</button></div>`;
+    ${p.canRemember ? '<label class="perm-rem"><input type="checkbox"> Remember</label>' : ''}<button class="btn sm" data-a="0">Block</button><button class="btn sm primary" data-a="1">Allow</button></div>`;
   void bar.offsetWidth;
   bar.classList.add('show');
   $$('[data-a]', bar).forEach(b => b.onclick = () => {
@@ -574,7 +574,13 @@ function nxExtendSettings(el) {
     optToggle('httpsOnly', 'HTTPS-only mode', 'Upgrades pages and embedded frames to HTTPS. An insecure page exception lasts five minutes in that tab.') +
     `<h3 class="sub-h">Site permissions</h3><p class="d">What sites may do without asking. “Ask” shows a small Nexio prompt.</p>` +
     [['media', 'Camera & microphone'], ['geolocation', 'Location'], ['notifications', 'Notifications'], ['display-capture', 'Screen sharing'], ['clipboard-read', 'Read clipboard'], ['openExternal', 'Open apps on your PC'], ['storage-access', 'Cross-site cookie requests']]
-      .map(([k, l]) => nxOpt(l, '', `<select class="inp" data-key="permissions.${k}">${['ask', 'allow', 'block'].map(v => `<option value="${v}" ${(getPath(s, 'permissions.' + k) || { media: 'ask', geolocation: 'block', notifications: 'block', 'display-capture': 'ask', 'clipboard-read': 'ask', openExternal: 'ask', 'storage-access': 'block' }[k]) === v ? 'selected' : ''}>${{ ask: 'Ask', allow: 'Allow', block: 'Block' }[v]}</option>`).join('')}</select>`)).join('') +
+      .map(([k, l]) => {
+        const oneTime = k === 'openExternal' || k === 'display-capture';
+        const choices = oneTime ? ['ask', 'block'] : ['ask', 'allow', 'block'];
+        const saved = getPath(s, 'permissions.' + k);
+        const selected = choices.includes(saved) ? saved : ['geolocation', 'notifications', 'storage-access'].includes(k) ? 'block' : 'ask';
+        return nxOpt(l, '', `<select class="inp" data-key="permissions.${k}">${choices.map(v => `<option value="${v}" ${selected === v ? 'selected' : ''}>${{ ask: 'Ask', allow: 'Allow', block: 'Block' }[v]}</option>`).join('')}</select>`);
+      }).join('') +
     `<div id="perm-saved" class="perm-saved"></div>` +
     `<h3 class="sub-h">Profile backups</h3><p class="d">Backups include bookmarks, history, downloads and settings. Nexio keeps up to 10 encrypted backups using your operating-system keyring. Older JSON copies are labelled Legacy.</p>
      <div class="btns"><button class="btn" id="bk-now">${icon('download')}Back up now</button><button class="btn" id="bk-folder">${icon('folder')}Open backups folder</button><button class="btn" id="bk-purge">Delete backups</button></div><div class="bk-list" id="bk-list"></div>`));

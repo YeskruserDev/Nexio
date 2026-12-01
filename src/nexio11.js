@@ -40,7 +40,12 @@ function nxShowSetGroup(gid, resetScroll) {
   $$('.set-body > section.card[data-set-group]', root).forEach(sec => {
     sec.classList.toggle('nx-set-hidden', sec.dataset.setGroup !== gid);
   });
-  $$('.set-nav button[data-group]', root).forEach(b => b.classList.toggle('on', b.dataset.group === gid));
+  $$('.set-nav button[data-group]', root).forEach(b => {
+    const current = b.dataset.group === gid;
+    b.classList.toggle('on', current);
+    if (current) b.setAttribute('aria-current', 'true');
+    else b.removeAttribute('aria-current');
+  });
   if (resetScroll) root.scrollTop = 0;
 }
 

@@ -33,3 +33,15 @@ test('legacy media blocks carry forward while ambiguous allows expire', () => {
     'https://old-block.example|notifications': false
   });
 });
+
+test('external launches and screen sharing need approval for each request', () => {
+  const prefix = 'https://call.example|';
+  for (const name of ['openExternal', 'display-capture']) {
+    const rules = { [prefix + name]: true };
+    assert.equal(savedPermissionDecision(rules, prefix, [name], 'ask'), null);
+    assert.equal(savedPermissionDecision(rules, prefix, [name], 'allow'), null);
+    assert.equal(savedPermissionDecision(rules, prefix, [name], 'block'), false);
+    rules[prefix + name] = false;
+    assert.equal(savedPermissionDecision(rules, prefix, [name], 'allow'), false);
+  }
+});

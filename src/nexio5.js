@@ -238,7 +238,7 @@ async function nxSiteInfo() {
   const boosted = !!(s.boosts || {})[host];
   const el = popover($('#omni-icon'), `<div class="si">
     <div class="si-head ${secure ? 'ok' : 'warn'}"><span class="si-ic">${icon(secure ? 'lock' : 'unlock')}</span><div><b>${esc(host)}</b><small>${secure ? 'Connection is secure' : 'Connection is not secure: don’t enter passwords here'}</small></div></div>
-    <div class="si-sec"><h5>Permissions</h5>${mine.length ? mine.map(p => `<div class="si-row" data-p="${esc(p.permission)}"><span>${esc(NX_PERM_NAMES[p.permission] || p.permission)}</span><select class="inp sm"><option value="1" ${p.allow ? 'selected' : ''}>Allow</option><option value="0" ${!p.allow ? 'selected' : ''}>Block</option><option value="ask">Ask</option></select></div>`).join('') : '<div class="si-none">This site hasn’t asked for anything.</div>'}</div>
+    <div class="si-sec"><h5>Permissions</h5>${mine.length ? mine.map(p => `<div class="si-row" data-p="${esc(p.permission)}"><span>${esc(NX_PERM_NAMES[p.permission] || p.permission)}</span><select class="inp sm">${p.canAllow ? `<option value="1" ${p.allow ? 'selected' : ''}>Allow</option>` : ''}<option value="0" ${!p.allow ? 'selected' : ''}>Block</option><option value="ask">Ask</option></select></div>`).join('') : '<div class="si-none">This site hasn’t asked for anything.</div>'}</div>
     <div class="si-sec">
       <label class="si-row"><span>${icon('shield')}Ad blocker on this site</span><label class="switch"><input type="checkbox" id="si-ab" ${!paused ? 'checked' : ''}><b></b></label></label>
       <div class="si-row"><span>${icon('zoomin')}Zoom ${Math.round((t.zoom || 1) * 100)}%</span>${Math.abs((t.zoom || 1) - 1) > .01 ? '<button class="btn sm" id="si-zoom">Reset</button>' : ''}</div>

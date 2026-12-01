@@ -549,16 +549,27 @@ renderNewTab = function (el) {
   nxRenderNewTab8(el);
   const t = active;
   if (!t || t.incognito || S.settings.jumpBackIn === false) return;
-  const open = new Set(tabs.map(x => x.url));
-  const seen = new Set(), list = [];
-  for (const h of S.history) { const host = hostOf(h.url); if (!host || seen.has(host) || open.has(h.url) || /google\.|bing\.|duckduckgo\./.test(host)) continue; seen.add(host); list.push(h); if (list.length >= 5) break; }
-  const unread = nxRL().filter(x => !x.read).slice(0, 2);
-  if (!list.length && !unread.length) return;
   const center = $('.nt-center', el);
   if (!center) return;
-  center.insertAdjacentHTML('beforeend', `<div class="nt-jump"><small>${icon('history')}Jump back in</small><div class="nt-jump-row">${unread.map(x => `<a class="nt-jb rl" data-u="${esc(x.url)}" title="From your reading list">${icon('glasses')}<span>${esc(x.title)}</span></a>`).join('')}${list.map(h => `<a class="nt-jb" data-u="${esc(h.url)}" title="${esc(h.url)}">${favImg(h.fav, h.url)}<span>${esc(h.title || hostOf(h.url))}</span></a>`).join('')}</div></div>`);
-  hydrateIcons(center); fixImgFallbacks(center);
-  $$('.nt-jb', center).forEach(a => a.onclick = () => { const x = nxRL().find(y => y.url === a.dataset.u); if (x) { x.read = true; saveSettings(); } navigate(active, a.dataset.u); });
+  const unread = nxRL().filter(x => !x.read).slice(0, 2);
+  const used = new Set([...tabs.map(t => t.url), ...unread.map(x => x.url)]);
+  const seen = new Set(), recent = [];
+  for (const h of S.history) {
+    if (recent.length + unread.length === 3) break;
+    const host = hostOf(h.url);
+    if (!host || seen.has(host) || used.has(h.url) || /google\.|bing\.|duckduckgo\./.test(host)) continue;
+    seen.add(host);
+    recent.push(h);
+  }
+  if (!recent.length && !unread.length) return;
+  center.insertAdjacentHTML('beforeend', `<section class="nt-jump" aria-labelledby="nt-recent-label"><h2 id="nt-recent-label">Continue browsing</h2><div class="nt-jump-row">${unread.map(x => `<button type="button" class="nt-jb rl" data-u="${esc(x.url)}" title="From your reading list">${icon('glasses')}<span>${esc(x.title)}</span></button>`).join('')}${recent.map(h => `<button type="button" class="nt-jb" data-u="${esc(h.url)}" title="${esc(h.title || h.url)}">${favImg(h.fav, h.url)}<span>${esc(h.title || hostOf(h.url))}</span></button>`).join('')}</div></section>`);
+  const section = $('.nt-jump', center);
+  hydrateIcons(section); fixImgFallbacks(section);
+  $$('.nt-jb', section).forEach(button => button.onclick = () => {
+    const x = nxRL().find(y => y.url === button.dataset.u);
+    if (x) { x.read = true; saveSettings(); }
+    navigate(active, button.dataset.u);
+  });
 };
 
 /* ------------------------------------------------------------ shortcuts, palette, menu, settings */

@@ -1,8 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { test } = require('node:test');
 const { FiltersEngine, Request } = require('@ghostery/adblocker');
+const { createAdblock } = require('../lib/adblock');
 const { parseHere, parseLists } = require('../lib/adblock-parse');
 
 const small = ['||ads.example.com^', '||tracker.example.net^$third-party', 'example.org##.banner'];
@@ -47,6 +51,7 @@ test('falls back to parsing in place when a worker cannot start', async () => {
   const { bytes, where } = await parseLists(small, undefined, { Worker: Broken });
   assert.equal(where, 'main');
   assert.equal(blocks(bytes, 'https://ads.example.com/a.js'), true);
+  await assert.rejects(parseLists(small, undefined, { Worker: Broken, fallbackToMain: false }), /worker failed/);
 });
 
 test('falls back when the worker dies', async () => {
@@ -58,4 +63,40 @@ test('falls back when the worker dies', async () => {
 
 test('can be told not to use a worker', async () => {
   assert.equal((await parseLists(small, undefined, { worker: false })).where, 'main');
+});
+
+test('filter refresh streams bounded inputs and keeps the previous cache on failure', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexio-adblock-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const cacheFile = path.join(dir, 'filters.bin');
+  const previous = Buffer.from(parseHere(small, undefined));
+  await fs.writeFile(cacheFile, previous);
+  await fs.utimes(cacheFile, new Date(0), new Date(0));
+  const adblock = createAdblock({ cacheFile });
+  const big = Buffer.alloc(8 * 1024 * 1024 + 1, 32);
+  const seen = new Set();
+  await adblock.init(async (url, options) => {
+    seen.add(options.redirect);
+    if (url.endsWith('/easylist.txt')) return new Response(big);
+    return new Response(url.endsWith('/resources.json') ? '{"redirects":[],"scriptlets":[]}' : '||new.example^');
+  });
+  assert.deepEqual([...seen], ['error']);
+  assert.deepEqual(await fs.readFile(cacheFile), previous);
+  assert.deepEqual(adblock.check({ url: 'https://ads.example.com/a.js', resourceType: 'script' }), { cancel: true });
+  assert.equal(adblock.check({ url: 'https://new.example/a.js', resourceType: 'script' }), null);
+});
+
+test('an oversized disk cache is ignored and can be replaced by a valid refresh', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexio-adblock-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const cacheFile = path.join(dir, 'filters.bin');
+  await fs.writeFile(cacheFile, '');
+  await fs.truncate(cacheFile, 32 * 1024 * 1024 + 1);
+  const adblock = createAdblock({ cacheFile });
+  await adblock.init();
+  assert.equal(adblock.ready, false);
+  assert.deepEqual(adblock.check({ url: 'https://doubleclick.net/a.js', resourceType: 'script' }), { cancel: true });
+  await adblock.init(async url => new Response(url.endsWith('/resources.json') ? '{"redirects":[],"scriptlets":[]}' : '||new.example^'));
+  assert.equal(adblock.ready, true);
+  assert.equal(blocks(await fs.readFile(cacheFile), 'https://new.example/a.js'), true);
 });

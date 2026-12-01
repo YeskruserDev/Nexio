@@ -114,7 +114,7 @@ body.mat-window {
 body.mat-window #internal { background: transparent; }
 body.mat-window.mat-header .nt { background: linear-gradient(color-mix(in srgb, var(--field-top) 50%, transparent), transparent); }
 body.mat-window #omnibox { background-color: color-mix(in srgb, var(--bg) 55%, transparent); }
-body.mat-window :is(.tab, .tb-btn) { background-color: color-mix(in srgb, var(--panel) 70%, transparent); }
+body.mat-window .tab { background-color: color-mix(in srgb, var(--panel) 70%, transparent); }
 body.mat-window :is(.tab.active, .tab:hover, .tb-btn:hover) { background-color: color-mix(in srgb, var(--panel2) 80%, transparent); }
 body.mat-window .card { background-color: color-mix(in srgb, var(--panel) 85%, transparent); }
 /* The content frame was a solid panel, so the new tab, settings and every other internal page

@@ -25,7 +25,7 @@ const { memoryStatus } = require('./lib/system-memory');
 const { windowOptions, applyMaterial, resolveMaterial, materialSupported } = require('./lib/window-material');
 const { createExtensions } = require('./lib/extensions');
 const { downloadStorePackage } = require('./lib/store-download');
-const { mediaPermissionNames, savedPermissionDecision, migrateMediaPermissions } = require('./lib/site-permissions');
+const { mediaPermissionNames, isOneTimePermission, savedPermissionDecision, migrateMediaPermissions } = require('./lib/site-permissions');
 const { proxyEndpoint, setFixedProxy } = require('./lib/proxy-settings');
 const { privateSessionLifetime } = require('./lib/private-session');
 
@@ -756,7 +756,8 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
     pendingPerms.set(id, { ...document, callback: cb, names, permission, privateSession, timer });
     sendTo(document.owner, 'perm-request', {
       id, origin: document.origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
-      media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id, privateSession
+      media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id,
+      canRemember: !privateSession && !isOneTimePermission(permission)
     });
   });
   ses.setPermissionCheckHandler((wc, permission, origin, details) => {
@@ -1039,8 +1040,8 @@ function configureProxy(cfg) {
 
 function initProtection(previous) {
   const current = settings();
-  const fetchList = timeout => proxyBlocked ? undefined : url => session.fromPartition(PART_MAIN).fetch(url, {
-    credentials: 'omit', signal: AbortSignal.timeout(timeout)
+  const fetchList = timeout => proxyBlocked ? undefined : (url, init = {}) => session.fromPartition(PART_MAIN).fetch(url, {
+    ...init, credentials: 'omit', signal: init.signal || AbortSignal.timeout(timeout)
   });
   if (current.malwareBlock !== false && (!previous || previous.malwareBlock === false)) {
     void malware.init(fetchList(15000));
@@ -1807,12 +1808,14 @@ on('perm:answer', (e, id, allow, remember) => {
   const request = pendingPerms.get(id);
   if (!request || request.owner.isDestroyed() || request.owner.webContents !== e.sender) return;
   const { wc, frame, url, origin, permission, privateSession, names } = request;
+  const oneTime = isOneTimePermission(permission);
   if (typeof allow !== 'boolean' || wc.isDestroyed() || wc.isLoadingMainFrame() ||
       wc.hostWebContents !== e.sender || wc.mainFrame !== frame || frame.url !== url || frame.origin !== origin ||
+      (allow && oneTime && savedPermissionDecision(privateSession ? undefined : store.perms, origin + '|', names, permPolicy(permission)) === false) ||
       (permission === 'openExternal' && (proxyEnabled || proxyBlocked))) {
     return finishPermission(id, false, true);
   }
-  if (remember === true && !privateSession) {
+  if (remember === true && !privateSession && !oneTime) {
     store.perms = store.perms || {};
     for (const name of names) store.perms[origin + '|' + name] = allow;
     saveStore();
@@ -1824,14 +1827,15 @@ handle('perm:list', () => Object.entries(store.perms || {}).flatMap(([key, allow
   const delimiter = key.lastIndexOf('|');
   const origin = key.slice(0, delimiter);
   const permission = key.slice(delimiter + 1);
-  if (origin !== siteOrigin(origin) || typeof allow !== 'boolean' || DEVICE_PERMS.has(permission)) return [];
-  return [{ origin, permission, allow }];
+  if (origin !== siteOrigin(origin) || typeof allow !== 'boolean' || DEVICE_PERMS.has(permission) ||
+      (allow && isOneTimePermission(permission))) return [];
+  return [{ origin, permission, allow, canAllow: !isOneTimePermission(permission) }];
 }));
 handle('perm:forget', (_e, origin, permission) => { if (store.perms) { delete store.perms[origin + '|' + permission]; saveStore(); } return true; });
 handle('perm:set', (_e, origin, permission, allow) => {
   if (typeof origin !== 'string' || origin !== siteOrigin(origin) || typeof permission !== 'string' ||
       !/^[\w-]{1,80}$/.test(permission) || permission === 'media' || DEVICE_PERMS.has(permission) ||
-      typeof allow !== 'boolean') return false;
+      typeof allow !== 'boolean' || (allow && isOneTimePermission(permission))) return false;
   store.perms = store.perms || {};
   store.perms[origin + '|' + permission] = allow; saveStore();
   return true;

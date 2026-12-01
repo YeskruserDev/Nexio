@@ -6,6 +6,8 @@
   <title>Nexio</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="iced.css">
+  <link rel="stylesheet" href="tab-time-machine.css">
+  <link rel="stylesheet" href="json-compare.css">
   <style id="font-css"></style>
   <style id="theme-css"></style>
   <style id="cursor-css"></style>
@@ -41,7 +43,7 @@
     </header>
 
     <!-- Toolbar -->
-    <nav id="toolbar" class="chrome">
+    <nav id="toolbar" class="chrome" aria-label="Browser toolbar">
       <button class="tb-btn" id="btn-back" title="Back (Alt+Left)"><i data-ic="back"></i><span>Back</span></button>
       <button class="tb-btn" id="btn-fwd" title="Forward (Alt+Right)"><i data-ic="fwd"></i><span>Forward</span></button>
       <button class="tb-btn" id="btn-reload" title="Reload (Ctrl+R)"><i data-ic="reload" class="ic-reload"></i><i data-ic="x" class="ic-stop"></i><span>Reload</span></button>
@@ -49,7 +51,7 @@
 
       <div id="omnibox">
         <span id="omni-icon"></span>
-        <input id="url" spellcheck="false" autocomplete="off" placeholder="Search or enter address">
+        <input id="url" aria-label="Search or enter an address" spellcheck="false" autocomplete="off" placeholder="Search or enter address">
         <button id="btn-star" class="omni-btn" title="Bookmark this page (Ctrl+D)"><i data-ic="star"></i></button>
         <div id="suggest"></div>
       </div>
@@ -58,7 +60,7 @@
       <button class="tb-btn" id="btn-downloads" title="Downloads (Ctrl+J)"><i data-ic="download"></i><span>Downloads</span><b class="dl-ring"></b></button>
       <button class="tb-btn icon-only" id="btn-plugins" title="Plugins &amp; extensions"><i data-ic="puzzle"></i></button>
       <button class="tb-btn icon-only" id="btn-profile" title="Google account"><span class="avatar"><i data-ic="user"></i></span></button>
-      <button class="tb-btn icon-only" id="btn-menu" title="Menu"><i data-ic="menu"></i></button>
+      <button class="tb-btn icon-only" id="btn-menu" title="Browser menu" aria-expanded="false"><i data-ic="menu"></i></button>
     </nav>
 
     <div id="bookmarks-bar" class="chrome"></div>
@@ -96,7 +98,6 @@
       <button class="sb-item" id="sb-ads" title="Ad blocker"><i data-ic="shieldcheck"></i><span>0</span></button>
       <button class="sb-item" id="sb-vpn" title="Browser proxy status"><i data-ic="globe"></i><span>Proxy off</span></button>
       <span class="sb-item" id="sb-tabs"><i data-ic="tabs"></i><span>1</span></span>
-      <span class="sb-item sb-brand">Nexio</span>
     </footer>
   </div>
 
@@ -124,5 +125,9 @@
   <script src="slop-sites.js"></script>
   <script src="slop.js"></script>
   <script src="iced.js"></script>
+  <script src="tab-time-machine.js"></script>
+  <script src="json-compare-diff.js"></script>
+  <script src="json-compare-view.js"></script>
+  <script src="json-compare.js"></script>
 </body>
 </html>

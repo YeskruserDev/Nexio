@@ -154,8 +154,10 @@ async function nxDevKit(anchor) {
   if (!web) {
     const el = popover(anchor, `<div class="dk-head">${nxFace(null, 'nothing to sniff here')}<div class="dk-title"><b>Dev kit</b><small>Open a web page to inspect it.</small></div></div>
       <div class="dk-foot"><button class="btn sm" data-dk="json">${icon('braces')}JSON scratchpad</button>
+      <button class="btn sm" data-dk="compare">${icon('braces')}Compare JSON</button>
       <button class="btn sm" data-dk="settings">${icon('settings')}Developer settings</button></div>`, { cls: 'devkit' });
     $('[data-dk=json]', el).onclick = nxJsonScratchpad;
+    $('[data-dk=compare]', el).onclick = openJsonCompare;
     $('[data-dk=settings]', el).onclick = () => { closePop(); openPage('settings', 'developer'); };
     return;
   }
@@ -184,12 +186,14 @@ async function nxDevKit(anchor) {
       <button class="btn sm" data-dk="storage">${icon('trash')}Clear storage</button>
       <button class="btn sm" data-dk="hard" title="Reload without cache (Ctrl+Shift+R)">${icon('reload')}Hard reload</button>
       <button class="btn sm" data-dk="json">${icon('braces')}JSON scratchpad</button>
+      <button class="btn sm" data-dk="compare">${icon('braces')}Compare JSON</button>
     </div>`, { cls: 'devkit' });
 
   $('[data-dk=inspect]', el).onclick = () => { closePop(); devtools(); };
   $('[data-dk=source]', el).onclick = () => { closePop(); viewSource(); };
   $('[data-dk=hard]', el).onclick = () => { closePop(); reload(true); };
   $('[data-dk=json]', el).onclick = nxJsonScratchpad;
+  $('[data-dk=compare]', el).onclick = openJsonCompare;
   $('[data-dk=curl]', el).onclick = async () => {
     const ua = t.devUA || await t.view.executeJavaScript('navigator.userAgent', false).catch(() => '');
     const q = x => "'" + String(x).replace(/'/g, `'\\''`) + "'";
@@ -564,6 +568,7 @@ paletteCommands = function () {
   return [...nxPalette10(),
     c('Dev kit', 'terminal', 'Ctrl+Shift+D', () => nxDevKit()),
     c('JSON scratchpad', 'braces', '', nxJsonScratchpad),
+    c('Compare JSON', 'braces', '', openJsonCompare),
     ...(web ? [
       c(t.devOutline ? 'Stop outlining elements' : 'Outline every element', 'outline', '', () => nxDevOutline(t, !t.devOutline)),
       c(t.devGrid ? 'Hide the layout grid' : 'Show a layout grid', 'grid', '', () => nxDevGrid(t, !t.devGrid)),

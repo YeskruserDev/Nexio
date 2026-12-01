@@ -14,6 +14,8 @@ Downloaded executables now require confirmation in the owning window before Nexi
 
 **Progress · 2026-12-01.** The code for NX-01 (gestures now go through an isolated preload and IPC, not console output), NX-03 (CRX3 verification), and NX-06 (private-session teardown) is in place. The remaining high-priority work is runtime and release verification. NX-09 is fixed: source view now streams with an 8 MB cap and a 30-second deadline. NX-08 is partly fixed: settings import is size- and shape-bounded and its merge can no longer reach `Object.prototype`. Both have unit tests in CI, and versioned settings schemas remain open.
 
+Opening external apps and starting screen sharing now require approval for each request. Ad-block updates use streamed size limits, reject redirects, and preserve the last working cache when a refresh fails.
+
 ### Ship signed browser-engine updates
 
 The release workflow now defines Windows installer signature checks, signed release checksums, pinned actions, and a write token scoped to publishing. Verify those controls on a tagged build and document the trusted signing key and manual verification steps. Extend the existing dependency automation with Chromium patch triage and clean-profile and upgraded-profile smoke tests. Protect release tags and signing environments, and add a signed update channel wherever the package format supports it.
@@ -134,9 +136,14 @@ Paste or type JSON to validate, format, minify, or copy it on any tab, including
 
 ## Low
 
-### Compare two API payloads locally
+### Compare two API payloads locally (implemented)
 
-Let developers paste two JSON payloads and compare changed paths and values. Keep the comparison in memory, preserve numeric literals, and define how duplicate keys and array order appear in the diff.
+Open Compare JSON from the Dev kit or the command palette and paste a before and an after payload. The diff lists added, removed, changed, and moved paths, with the old and new values beside each path. Copy the paths in the current filter without copying either payload. The comparison runs in memory, and closing the dialog discards both texts.
+
+- **Numbers and strings keep their literals.** Numbers compare by exact decimal value, so a 20-digit integer never rounds and `1` equals `1.0`. A difference in spelling alone (`1` against `1.0`, `"A"` against `"A"`) shows as a quiet "Spelling" change.
+- **Duplicate keys** pair by occurrence. The first `a` is `$.a`, the second is `$.a#2`, and each object that repeats a key gets a notice.
+- **Object key order is ignored. Array order is not.** A reordered element appears as one moved entry with its old and new index. "Ignore array order" treats arrays as sets and reports no moves.
+- **Limits.** Each side may hold 500,000 characters, nest 200 levels deep, and hold 300,000 values. The list stops at 2,000 changes, and the counts stay complete.
 
 **Done when** a developer can identify a changed field and a reordered array offline and copy the changed paths without copying either payload.
 
