@@ -525,19 +525,18 @@ paletteCommands = function () {
 };
 
 /* ------------------------------------------------------------ boot: restore pinned tabs */
-(function nxBoot2() {
-  const iv = setInterval(() => {
-    if (!S.settings || !tabs.length) return;
-    clearInterval(iv);
-    api.storeGet().then(d => {
-      const urls = Array.isArray(d.pinned) ? d.pinned : [];
-      [...urls].reverse().forEach(u => {
-        let t = tabs.find(x => x.url === u && !x.pinned);
-        if (!t) t = createTab(u, { index: 0, background: true });
-        t.pinned = true; t.el.classList.add('pinned');
-      });
-      if (urls.length) { const pinned = tabs.filter(x => x.pinned), rest = tabs.filter(x => !x.pinned); tabs.splice(0, tabs.length, ...pinned, ...rest); tabs.forEach(x => $('#tabs').appendChild(x.el)); }
-    });
-    if (active && active.internal === 'settings') renderInternal('settings');
-  }, 40);
-})();
+function nxRestorePinnedTabs(urls) {
+  if (!Array.isArray(urls) || !urls.length || S.win.incognito) return;
+  for (let i = urls.length - 1; i >= 0; i--) {
+    const url = urls[i];
+    const t = tabs.find(x => x.url === url && !x.pinned) ||
+      createTab(url, { index: 0, background: true, lazy: S.settings.lazyRestore });
+    t.pinned = true;
+    t.el.classList.add('pinned');
+  }
+  const pinned = tabs.filter(t => t.pinned);
+  const rest = tabs.filter(t => !t.pinned);
+  tabs.splice(0, tabs.length, ...pinned, ...rest);
+  const strip = $('#tabs');
+  for (const t of pinned) strip.insertBefore(t.el, rest[0]?.el || null);
+}

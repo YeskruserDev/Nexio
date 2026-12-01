@@ -1,15 +1,15 @@
-# Slop intro + springy animations — progress (resume here)
+# slop intro + springy animations — progress (resume here)
 
 Worktree: C:/Users/jazep/Projects/nexio-sidebar  (branch hermes/sidebar-slop-devtools, based on origin/codex/nexio-security)
 
 ## TASK (user request)
-1. Interactive first-open intro/tutorial for Slop (only if Slop chosen at setup). Lines like
+1. Interactive first-open intro/tutorial for slop (only if slop chosen at setup). Lines like
    "this is slop, nexio's mascot" / "he keeps you safe" / "encrypts traffic" /
    "eats advertisement cookies" / "says mean stuff about you".
 2. ROADMAP.md: add a small goal — during setup, if "I build websites"/developer is chosen,
-   ask beginner/intermediate/advanced so Slop tips match expertise level.
-3. Slop text: NO black (panel) background — instead white text with a BLACK OUTLINE.
-4. All Slop animations (movement, text spawning, etc.) = elastic/springy/bouncy, NOT linear/smooth.
+   ask beginner/intermediate/advanced so slop tips match expertise level.
+3. slop text: NO black (panel) background — instead white text with a BLACK OUTLINE.
+4. All slop animations (movement, text spawning, etc.) = elastic/springy/bouncy, NOT linear/smooth.
 
 ## DONE so far (in src/slop.js)
 - Added SLOP_INTRO constant (5 lines + poses) after SLOP_PET_LINES (~line 74).
@@ -55,7 +55,7 @@ Worktree: C:/Users/jazep/Projects/nexio-sidebar  (branch hermes/sidebar-slop-dev
 
 ## REMAINING — ROADMAP.md
 - Add a short item (Low or under "Simplify the first ten minutes" Medium) with a "Done when":
-  dev-level self-rating (beginner/intermediate/advanced) at setup -> Slop tailors dev tips.
+  dev-level self-rating (beginner/intermediate/advanced) at setup -> slop tailors dev tips.
 
 ## VERIFY after edits
 - node --check src/slop.js src/nexio6.js

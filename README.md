@@ -55,8 +55,9 @@ Open **Settings → Browser proxy** to configure Tor or a custom proxy. The Tor 
 | Task | Tool |
 | --- | --- |
 | Work across many tabs | Pin, group, search, or sleep tabs. Drag a tab into another Nexio window. |
-| Read and review | Open local and web PDFs, switch to reader mode, or keep a reading list. |
+| Read and review | Open local and web PDFs, switch to reader mode, or open the reading list with `Ctrl+Shift+L` to search saved pages, filter by topic, and add study notes. |
 | Capture and inspect | Use the screenshot editor, source viewer, or responsive viewport with phone, tablet, desktop, and custom sizes. |
+| Work with JSON | Open **JSON scratchpad** from the Dev kit (`Ctrl+Shift+D`) or the command palette to validate, format, minify, and copy JSON locally. |
 | Stay focused | Start a focus session, snooze tabs, or use the task manager to inspect memory and CPU. |
 | Organize bookmarks and tabs | Open the bookmark library with `Ctrl+Shift+O`. Nest folders, search across the library, move bookmarks in bulk, and save open tabs or workspaces. Reopen a folder as one tab group or give each subfolder its own group. |
 | Connect related sites | Open the local [site graph](docs/site-graph.md) with `Ctrl+Alt+G`. Explore learned connections and bookmark folders, tune the graph’s filters and layout, or build your own graph tabs. |

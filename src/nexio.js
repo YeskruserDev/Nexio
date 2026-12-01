@@ -757,20 +757,13 @@ paletteCommands = function () {
 };
 
 /* ------------------------------------------------------------ boot hook */
-(function nxWaitBoot() {
-  const iv = setInterval(() => {
-    if (!S.settings || !tabs.length) return;
-    clearInterval(iv);
-    const s = S.settings;
-    // carry the old "new tab background URL" into the new background system
-    if (s.ntBg && s.bgType === 'none') { s.bgType = 'image'; s.bgValue = s.ntBg; s.bgScope = 'newtab'; s.ntBg = ''; saveSettings(); }
-    api.storeGet().then(d => { S.favs = d.favs || {}; });
-    api.pluginsList().then(list => { s.plugins = { ...Object.fromEntries(list.map(p => [p.id, p.on])), ...(s.plugins || {}) }; }).catch(() => { });
-    $('#sb-ads').onclick = () => openPop && openPop.anchor === $('#sb-ads') ? closePop() : nxAdblockPopover();
-    $('#btn-plugins').innerHTML = icon('puzzle');
-    $('#btn-plugins').onclick = () => openPage('plugins');
-    applySettings();
-    nxRenderSidebar();
-    if (active && active.internal === 'newtab') renderInternal('newtab');
-  }, 30);
-})();
+function nxInitChrome(favs) {
+  S.favs = favs || {};
+  const s = S.settings;
+  // Carry the old new-tab background URL into the new background system.
+  if (s.ntBg && s.bgType === 'none') { s.bgType = 'image'; s.bgValue = s.ntBg; s.bgScope = 'newtab'; s.ntBg = ''; saveSettings(); }
+  api.pluginsList().then(list => { s.plugins = { ...Object.fromEntries(list.map(p => [p.id, p.on])), ...(s.plugins || {}) }; }).catch(() => { });
+  $('#sb-ads').onclick = () => openPop && openPop.anchor === $('#sb-ads') ? closePop() : nxAdblockPopover();
+  $('#btn-plugins').innerHTML = icon('puzzle');
+  $('#btn-plugins').onclick = () => openPage('plugins');
+}

@@ -288,10 +288,16 @@ renderSettings = function (el) {
 };
 
 /* ------------------------------------------------------------ reading list */
-function nxRL() { return S.settings.readingList || (S.settings.readingList = []); }
+function nxRL() {
+  if (!Array.isArray(S.settings.readingList)) S.settings.readingList = [];
+  return S.settings.readingList;
+}
+function nxRLCanSave(t) {
+  return !!(t && !t.internal && !t.google && !t.incognito && /^https?:/.test(t.url));
+}
 function nxRLToggle(t = active) {
   if (t?.google || t?.incognito) return toast('Reading list is unavailable in this session');
-  if (!t || t.internal || !/^https?:/.test(t.url)) return toast('Open a web page first');
+  if (!nxRLCanSave(t)) return toast('Open a web page first');
   const l = nxRL(), i = l.findIndex(x => x.url === t.url);
   if (i >= 0) { l.splice(i, 1); toast('Removed from your reading list'); }
   else { l.unshift({ url: t.url, title: t.title || hostOf(t.url), fav: t.favicon || null, added: Date.now(), read: false }); toast('Saved to your reading list', 'ok'); }
@@ -299,29 +305,128 @@ function nxRLToggle(t = active) {
 }
 function nxRLButton() {
   const b = $('#btn-rl'); if (!b) return;
-  const t = active, web = !!(t && !t.internal && !t.google && !t.incognito && /^https?:/.test(t.url));
+  const t = active, web = nxRLCanSave(t);
+  const saved = web && nxRL().some(x => x.url === t.url);
   b.style.display = web ? '' : 'none';
-  b.classList.toggle('on', web && nxRL().some(x => x.url === t.url));
+  b.classList.toggle('on', saved);
+  b.setAttribute('aria-pressed', String(saved));
+}
+function nxRLEdit(item, readingList, onSave) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'modal rl-edit';
+  dialog.setAttribute('aria-labelledby', 'rl-edit-title');
+  dialog.innerHTML = `<form method="dialog">
+    <h3 id="rl-edit-title">Edit study details</h3>
+    <p class="rl-edit-source">${esc(item.title || item.url)}</p>
+    <label>Topic<input class="inp" name="topic" list="rl-known-topics" maxlength="60" autofocus></label>
+    <datalist id="rl-known-topics">${nxRLTopics(nxRL()).map(topic => `<option value="${esc(topic)}"></option>`).join('')}</datalist>
+    <label>Study note<textarea class="inp" name="note" rows="5" maxlength="2000"></textarea></label>
+    <div class="row"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn primary" value="save">Save</button></div>
+  </form>`;
+  const form = $('form', dialog);
+  const originalTopic = item.topic || '', originalNote = item.note || '';
+  form.elements.topic.value = originalTopic;
+  form.elements.note.value = originalNote;
+  $('[data-cancel]', form).onclick = () => dialog.close();
+  dialog.addEventListener('keydown', e => e.stopPropagation());
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (dialog.returnValue !== 'save') return;
+    const list = nxRL(), saved = list.find(x => x.url === item.url);
+    if (!saved) return toast('This page was removed from the reading list');
+    if ((saved.topic || '') !== originalTopic || (saved.note || '') !== originalNote) {
+      return toast('Study details changed in another window. Reopen them to edit.');
+    }
+    const topic = form.elements.topic.value.trim();
+    saved.topic = nxRLTopics(list).find(label => label.toLowerCase() === topic.toLowerCase()) || topic;
+    saved.note = form.elements.note.value.trim();
+    saveSettings();
+    onSave();
+  }, { once: true });
+  readingList.append(dialog);
+  dialog.showModal();
+}
+function nxRLTopics(list) {
+  return [...new Set(list.map(x => x.topic).filter(topic => typeof topic === 'string' && topic))].sort((a, b) => a.localeCompare(b));
 }
 function nxRLPopover(anchor) {
   let tab = 'unread';
-  const el = popover(anchor || $('#btn-menu'), '<div class="rl"></div>', { cls: 'rlpop' });
+  anchor = anchor || $('#btn-menu');
+  const el = popover(anchor, `<div class="rl">
+    <div class="rl-head"><h4>${icon('glasses')}Reading list</h4>
+      <div class="rl-tabs"><button data-t="unread"></button><button data-t="all"></button></div></div>
+    <div class="rl-filters">
+      <input class="inp" type="search" id="rl-search" aria-label="Search reading list" placeholder="Search pages and notes">
+      <select class="inp" id="rl-topic" aria-label="Filter by topic"><option value="">All topics</option></select>
+    </div>
+    <div class="rl-list"></div>
+    <button class="btn primary wide" id="rl-add">${icon('plus')}Save this page</button>
+  </div>`, { cls: 'rlpop' });
+  const search = $('#rl-search', el), topics = $('#rl-topic', el), results = $('.rl-list', el), add = $('#rl-add', el);
   const draw = () => {
-    const l = nxRL(), list = l.filter(x => tab === 'all' || !x.read);
-    $('.rl', el).innerHTML = `<div class="rl-head"><h4>${icon('glasses')}Reading list</h4><div class="rl-tabs"><button class="${tab === 'unread' ? 'on' : ''}" data-t="unread">Unread ${l.filter(x => !x.read).length}</button><button class="${tab === 'all' ? 'on' : ''}" data-t="all">All ${l.length}</button></div></div>
-      <div class="rl-list">${list.length ? list.map(x => `<div class="rl-row ${x.read ? 'read' : ''}" data-u="${esc(x.url)}"><span class="rl-ic">${favImg(x.fav, x.url)}</span><span class="rl-t"><b>${esc(x.title)}</b><small>${esc(hostOf(x.url))} · ${nxAgo(x.added)}</small></span><button class="icon-btn" data-a="read" title="${x.read ? 'Mark unread' : 'Mark read'}">${icon(x.read ? 'eyeoff' : 'check')}</button><button class="icon-btn" data-a="del" title="Remove">${icon('trash')}</button></div>`).join('') : `<div class="rl-none">${tab === 'unread' ? 'You’re all caught up.' : 'Nothing saved yet.'}<br><small>Click the glasses in the address bar to save a page for later.</small></div>`}</div>
-      ${active && !active.internal && /^https?:/.test(active.url) && !l.some(x => x.url === active.url) ? `<button class="btn primary wide" id="rl-add">${icon('plus')}Save this page</button>` : ''}`;
-    hydrateIcons(el); fixImgFallbacks(el);
-    $$('[data-t]', el).forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
-    const add = $('#rl-add', el); if (add) add.onclick = () => { nxRLToggle(); draw(); };
-    $$('.rl-row', el).forEach(r => {
-      const x = l.find(y => y.url === r.dataset.u);
-      r.onclick = e => { if (e.target.closest('[data-a]')) return; x.read = true; saveSettings(); closePop(); if (active && active.internal === 'newtab') navigate(active, x.url); else createTab(x.url, { afterActive: true }); };
-      $('[data-a=read]', r).onclick = () => { x.read = !x.read; saveSettings(); draw(); };
-      $('[data-a=del]', r).onclick = () => { l.splice(l.indexOf(x), 1); saveSettings(); nxRLButton(); r.classList.add('out'); setTimeout(draw, dur(200)); };
+    const l = nxRL(), topic = topics.value, query = search.value.trim().toLowerCase();
+    const labels = nxRLTopics(l);
+    topics.replaceChildren(new Option('All topics', ''), ...labels.map(label => new Option(label, label)));
+    topics.value = labels.includes(topic) ? topic : '';
+    const list = l.filter(x => (tab === 'all' || !x.read) && (!topics.value || x.topic === topics.value)
+      && (!query || [x.title, x.url, x.topic, x.note].some(value => typeof value === 'string' && value.toLowerCase().includes(query))));
+    $$('[data-t]', el).forEach(b => {
+      const unread = b.dataset.t === 'unread';
+      b.textContent = unread ? `Unread ${l.filter(x => !x.read).length}` : `All ${l.length}`;
+      b.classList.toggle('on', tab === b.dataset.t);
+      b.setAttribute('aria-pressed', String(tab === b.dataset.t));
     });
+    const empty = query || topics.value ? 'No saved pages match your filters.'
+      : tab === 'unread' ? 'You’re all caught up.' : 'Nothing saved yet.';
+    results.innerHTML = list.length ? list.map(x => `<div class="rl-row ${x.read ? 'read' : ''}" data-u="${esc(x.url)}">
+      <button class="rl-open" data-a="open" title="${esc(x.title || x.url)}">
+        <span class="rl-ic">${favImg(x.fav, x.url)}</span>
+        <span class="rl-t"><b>${esc(x.title || x.url)}</b><small>${esc(hostOf(x.url))} · ${nxAgo(x.added)}${x.topic ? ' · ' + esc(x.topic) : ''}</small>
+          ${x.note ? `<span class="rl-note">${esc(x.note)}</span>` : ''}</span>
+      </button>
+      <button class="icon-btn" data-a="edit" title="Edit topic and study note" aria-label="Edit topic and study note">${icon('edit')}</button>
+      <button class="icon-btn" data-a="read" title="${x.read ? 'Mark unread' : 'Mark read'}" aria-label="${x.read ? 'Mark unread' : 'Mark read'}">${icon(x.read ? 'eyeoff' : 'check')}</button>
+      <button class="icon-btn" data-a="del" title="Remove" aria-label="Remove">${icon('trash')}</button>
+    </div>`).join('') : `<div class="rl-none">${empty}</div>`;
+    hydrateIcons(results); fixImgFallbacks(results);
+    add.hidden = !nxRLCanSave(active) || l.some(x => x.url === active.url);
+    const scale = S.settings.uiScale / 100;
+    el.style.top = Math.max(8, Math.min(anchor.getBoundingClientRect().bottom / scale + 6, innerHeight / scale - el.offsetHeight - 8)) + 'px';
+  };
+  $$('[data-t]', el).forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
+  search.oninput = topics.onchange = draw;
+  add.onclick = () => { if (nxRLCanSave(active) && !nxRL().some(x => x.url === active.url)) nxRLToggle(); draw(); };
+  results.onclick = e => {
+    const button = e.target.closest('[data-a]'), row = button?.closest('.rl-row');
+    if (!row) return;
+    const list = nxRL(), index = list.findIndex(x => x.url === row.dataset.u);
+    if (index < 0) return draw();
+    const item = list[index];
+    switch (button.dataset.a) {
+      case 'edit':
+        return nxRLEdit(item, el, () => {
+          if (openPop?.el !== el) return;
+          draw();
+          [...results.children].find(r => r.dataset.u === item.url)?.querySelector('[data-a=edit]')?.focus();
+          if (!el.contains(document.activeElement)) search.focus();
+        });
+      case 'open':
+        item.read = true;
+        saveSettings();
+        closePop();
+        if (active?.internal === 'newtab') navigate(active, item.url);
+        else createTab(item.url, { afterActive: true });
+        return;
+      case 'read': item.read = !item.read; break;
+      case 'del': list.splice(index, 1); nxRLButton(); break;
+    }
+    saveSettings();
+    draw();
+    [...results.children].find(r => r.dataset.u === item.url)?.querySelector('[data-a=read]')?.focus();
+    if (!el.contains(document.activeElement)) search.focus();
   };
   draw();
+  search.focus({ preventScroll: true });
 }
 function nxAgo(ts) {
   const s = (Date.now() - ts) / 1000;
@@ -329,7 +434,7 @@ function nxAgo(ts) {
   const d = Math.floor(s / 86400); return d === 1 ? 'yesterday' : d < 30 ? d + ' days ago' : new Date(ts).toLocaleDateString();
 }
 (() => {
-  $('#btn-star').insertAdjacentHTML('beforebegin', `<button id="btn-rl" class="omni-btn" title="Save to reading list (Ctrl+Shift+L) · right-click to open it">${icon('glasses')}</button>`);
+  $('#btn-star').insertAdjacentHTML('beforebegin', `<button id="btn-rl" class="omni-btn" title="Save to reading list · Ctrl+Shift+L opens the list">${icon('glasses')}</button>`);
   $('#btn-rl').onclick = () => nxRLToggle();
   $('#btn-rl').oncontextmenu = e => { e.preventDefault(); nxRLPopover($('#btn-rl')); };
 })();

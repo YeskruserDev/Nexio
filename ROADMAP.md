@@ -10,6 +10,8 @@ Use the gitignored `securityreport.md` as the remediation checklist. Work throug
 
 **Done when** each high-priority item has an owner, a fix or an explicit release decision, and a recorded verification result. Keep detailed findings in `securityreport.md` and track implementation progress here.
 
+**Progress · 2026-12-01.** The code for NX-01 (gestures now go through an isolated preload and IPC, not console output), NX-03 (CRX3 verification), and NX-06 (private-session teardown) is in place. The remaining high-priority work is runtime and release verification. NX-09 is fixed: source view now streams with an 8 MB cap and a 30-second deadline. NX-08 is partly fixed: settings import is size- and shape-bounded and its merge can no longer reach `Object.prototype`. Both have unit tests in CI, and versioned settings schemas remain open.
+
 ### Ship signed browser-engine updates
 
 The release workflow now defines Windows installer signature checks, signed release checksums, pinned actions, and a write token scoped to publishing. Verify those controls on a tagged build and document the trusted signing key and manual verification steps. Extend the existing dependency automation with Chromium patch triage and clean-profile and upgraded-profile smoke tests. Protect release tags and signing environments, and add a signed update channel wherever the package format supports it.
@@ -96,13 +98,43 @@ Keep onboarding short and start with a usable tab. Offer theme preview, browser-
 
 **Done when** a new user can import chosen data and begin browsing with two or three clear decisions, including with assistive technology.
 
-### Match Slop's tips to the user's experience level (implemented)
+### Match slop's tips to the user's experience level (implemented)
 
-When the setup's developer option ("I build websites") is on, add one optional question that asks whether the user considers themselves a beginner, intermediate, or advanced developer. Store the answer as a plain setting and let Slop choose dev tips that fit: more explanation at beginner, terser and deeper notes at advanced. Keep the question skippable, default to intermediate, and make the level editable later in Settings. Do not gate any feature behind the answer.
+When the setup's developer option ("I build websites") is on, add one optional question that asks whether the user considers themselves a beginner, intermediate, or advanced developer. Store the answer as a plain setting and let slop choose dev tips that fit: more explanation at beginner, terser and deeper notes at advanced. Keep the question skippable, default to intermediate, and make the level editable later in Settings. Do not gate any feature behind the answer.
 
-**Done when** a developer can pick a level during setup (or skip it) and Slop's developer tips visibly shift to match the chosen level, with the choice changeable afterwards.
+**Done when** a developer can pick a level during setup (or skip it) and slop's developer tips visibly shift to match the chosen level, with the choice changeable afterwards.
+
+### Organize study sources in the reading list (implemented)
+
+Saved pages can carry a topic and a multiline study note. Search matches titles, URLs, topics, and notes, alongside topic and unread filters. Study details ship with the local reading list in settings exports and backups. Nexio excludes Incognito and Google-session pages from reading-list saves.
+
+**Done when** an existing saved page can be labeled, annotated, and found by its note, and the details are still available after restarting Nexio.
+
+### Build a review queue for study sources
+
+Let users set a review date from a saved item and see due sources in a Review view. Let them mark a review complete or reschedule it independently of unread status. Show a due count in the reading list and keep the schedule in the local profile.
+
+**Done when** someone can schedule two sources, find the one due today, and reschedule it without changing either source’s reading status.
+
+### Resume a study session from Workspaces
+
+Let a workspace link to a topic in the reading list. On reopen, offer the saved tabs alongside the matching sources and notes. Let users choose the tabs they want first, and keep unused tabs deferred until selected.
+
+**Done when** someone can reopen a workspace after restarting Nexio and continue with the chosen tabs and reading-list sources for that topic.
+
+### Add a JSON scratchpad to the Dev kit (implemented)
+
+Paste or type JSON to validate, format, minify, or copy it on any tab, including the new-tab page. Formatting changes whitespace so large numbers, escape sequences, and repeated keys survive. Closing the scratchpad discards its text.
+
+**Done when** valid input can be formatted and minified offline, invalid input stays visible for correction, and reopening the scratchpad starts with an empty editor.
 
 ## Low
+
+### Compare two API payloads locally
+
+Let developers paste two JSON payloads and compare changed paths and values. Keep the comparison in memory, preserve numeric literals, and define how duplicate keys and array order appear in the diff.
+
+**Done when** a developer can identify a changed field and a reordered array offline and copy the changed paths without copying either payload.
 
 ### Prototype features with a distinct reason to switch
 

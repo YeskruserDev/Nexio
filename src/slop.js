@@ -1,12 +1,12 @@
 'use strict';
 // made by ur local weird furry tech dude — coded by kaffein
 /* =====================================================================
-   Slop — the cat in the corner. He wanders along the bottom of the page,
+   slop — the cat in the corner. He wanders along the bottom of the page,
    naps when you stop touching the browser, dances when he feels like it,
    and now and then says something for a few seconds.
 
    Talk to him: click to pet, double-click to make him dance, right-click
-   for the rest, or use "Slop: …" in the command palette.
+   for the rest, or use "slop: …" in the command palette.
    ===================================================================== */
 
 // [file in assets/slop, frames, ms per frame]
@@ -16,7 +16,6 @@ const SLOP_POSES = {
   happy: ['happy.png', 1, 0],
   shy: ['shy.png', 1, 0],
   sleep: ['sleep.png', 1, 0],
-  dance: ['dance.png', 4, 150],
   wiggle: ['wiggle.png', 15, 300],
   meow: ['meow.png', 10, 120],
   sad: ['sad.png', 19, 400],
@@ -49,7 +48,6 @@ const SLOP_POSES = {
   // animated stickers
   blink: ['blink.png', 16, 105],
   dizzy: ['dizzy.png', 21, 123],
-  silly: ['silly.png', 8, 100],
   sniff: ['sniff.png', 19, 200],
   squint: ['squint.png', 3, 160],
   stare: ['stare.png', 22, 130],
@@ -61,12 +59,12 @@ const SLOP_MOOD_POSE = {
   worried: 'concerned', sleepy: 'goodnight', scared: 'nervous', angry: 'no', gross: 'disgust', shocked: 'wtf'
 };
 
-// What Slop does when the browser tells him something. `say` gets the detail main.js sent
+// What slop does when the browser tells him something. `say` gets the detail main.js sent
 // (host, count, file name) and returns a line, or nothing for a silent reaction.
 // `badge` picks the little animated icon (CSS: #slop[data-reaction=...]).
 const SLOP_REACTIONS = {
   cookie: { text: 'Cookie accepted', icon: 'cookie', pose: 'blep', priority: 1, notes: [240, 155] },
-  fed: { text: 'Slop ate a saved cookie', icon: 'cookie', pose: 'hellyeah', priority: 1, notes: [295, 175],
+  fed: { text: 'slop ate a saved cookie', icon: 'cookie', pose: 'hellyeah', priority: 1, notes: [295, 175],
     say: () => slopPick(['nom nom nom', 'cookie :3', 'mmm. more.', 'best day ever']) },
   // you answered a cookie banner. he wants the cookies. all of them.
   'cookies-accepted': { text: 'Cookies accepted', icon: 'cookie', badge: 'cookie', pose: 'blep', priority: 3, notes: [392, 523, 659], ms: 2600, feed: true,
@@ -78,7 +76,7 @@ const SLOP_REACTIONS = {
   ads: { text: 'Ad or tracker blocked', icon: 'shield', pose: 'smug', priority: 2, notes: [185, 136] },
   'ads-page': { text: 'Lots of ads blocked', icon: 'shield', badge: 'ads', pose: 'yes', priority: 3, notes: [185, 220, 277], ms: 2600,
     say: d => d.count >= 100 ? `${d.count} ads on ${d.host || 'this page'}. who builds these sites??` : `${d.count} ads blocked on ${d.host || 'this page'}. you’re welcome` },
-  'ads-total': { text: 'Ad blocking milestone', icon: 'shieldcheck', badge: 'ads', pose: 'dance', priority: 4, notes: [392, 494, 587, 784], ms: 4000,
+  'ads-total': { text: 'Ad blocking milestone', icon: 'shieldcheck', badge: 'ads', pose: 'wiggle', priority: 4, notes: [392, 494, 587, 784], ms: 4500,
     say: d => `${Number(d.count).toLocaleString()} ads and trackers blocked so far. i’m kind of a big deal` },
   vault: { text: 'Password vault encrypted', icon: 'lock', pose: 'smug', priority: 3, notes: [335, 450] },
   // the malware and phishing lists caught something. these always get through, even when he naps.
@@ -102,21 +100,21 @@ const SLOP_REACTIONS = {
     say: () => 'plain http. anyone on this wifi can read along.' }
 };
 const SLOP_FACTS = [
-  ['a response marked no-cache can still be stored. the cache just has to check with the server before reusing it.', 'https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.4'],
-  ['lost commits after a reset? git reflog remembers where HEAD was.', 'https://git-scm.com/docs/git-reflog'],
-  ['Ctrl+U shows the page source as the server sent it. DevTools shows what scripts turned it into.', null],
-  ['Furtrack lets people tag fursuit photos by character, maker and con.', 'https://www.furtrack.com/about'],
-  ['Furality runs its con inside VRChat and spins up copies of the venue when it fills up.', 'https://furality.org/online-xperience']
+  'a response marked no-cache can still be stored. the cache just has to check with the server before reusing it.',
+  'lost commits after a reset? git reflog remembers where HEAD was.',
+  'Ctrl+U shows the page source as the server sent it. DevTools shows what scripts turned it into.',
+  'Furtrack lets people tag fursuit photos by character, maker and con.',
+  'Furality runs its con inside VRChat and spins up copies of the venue when it fills up.'
 ];
 const SLOP_CONS = [
-  ['Midwest FurFest', 'Rosemont, Illinois', '2026-12-03', '2026-12-06', 'https://www.furfest.org/'],
-  ['Anthro Northwest', 'Seattle, Washington', '2027-01-07', '2027-01-10', 'https://anthronw.com/anw9/about/index.html'],
-  ['Further Confusion', 'San Jose, California', '2027-01-14', '2027-01-18', 'https://furtherconfusion.org/'],
-  ['Furality Flower Festival', 'VRChat', '2027-01-22', '2027-01-24', 'https://furality.org/'],
-  ['FurSquared', 'Milwaukee, Wisconsin', '2027-02-04', '2027-02-07', 'https://fursquared.com/'],
-  ['Scotiacon', 'Glasgow, Scotland', '2027-02-05', '2027-02-08', 'https://www.scotiacon.org.uk/?page_id=286'],
-  ['Anthrocon', 'Pittsburgh, Pennsylvania', '2027-07-01', '2027-07-04', 'https://www.anthrocon.org/'],
-  ['Eurofurence', 'Hamburg, Germany', '2027-08-18', '2027-08-22', 'https://www.eurofurence.org/EF31/']
+  ['Midwest FurFest', 'Rosemont, Illinois', '2026-12-03', '2026-12-06'],
+  ['Anthro Northwest', 'Seattle, Washington', '2027-01-07', '2027-01-10'],
+  ['Further Confusion', 'San Jose, California', '2027-01-14', '2027-01-18'],
+  ['Furality Flower Festival', 'VRChat', '2027-01-22', '2027-01-24'],
+  ['FurSquared', 'Milwaukee, Wisconsin', '2027-02-04', '2027-02-07'],
+  ['Scotiacon', 'Glasgow, Scotland', '2027-02-05', '2027-02-08'],
+  ['Anthrocon', 'Pittsburgh, Pennsylvania', '2027-07-01', '2027-07-04'],
+  ['Eurofurence', 'Hamburg, Germany', '2027-08-18', '2027-08-22']
 ];
 // said once per dev server, at most every ten minutes
 const SLOP_DEV_LINES = [
@@ -141,9 +139,49 @@ const SLOP_DEV_TIPS = {
     'Use git bisect run with a deterministic check to find the first bad commit.'
   ]
 };
-const SLOP_WAKE_LINES = ['mrrp?', 'oh you’re back', '…five more minutes', 'i wasn’t asleep'];
-const SLOP_PET_LINES = ['mrrp', 'meow', ':3', 'purr', 'hehe'];
-// said once, the first time you open the browser with Slop turned on
+const SLOP_WAKE_LINES = [
+  'mrrp?', 'oh you’re back', '…five more minutes', 'i wasn’t asleep',
+  'did i miss anything?', 'i had a dream about a very large mouse', 'oh. it’s my shift again.'
+];
+const SLOP_PET_LINES = [
+  'mrrp', 'meow', ':3', 'purr', 'hehe', 'behind the ears, please', 'that was nice.',
+  'one more?', 'i was going to do something, but this is better'
+];
+const SLOP_CHATTER = [
+  ['deadpan', 'i live here now.'],
+  ['blep', 'quick question. do you have snacks?'],
+  ['stare', 'i forgot how to blink for a second.'],
+  ['cheeky', 'i saw you open that tab.'],
+  ['blink', 'did you hear that? might’ve been me.'],
+  ['sniff', 'something smells like cookies.'],
+  ['smug', 'i’m guarding the bottom of the window.'],
+  ['shy', 'oh, hi. i thought you were busy.'],
+  ['wag', 'i need to be on the other side of the screen immediately.'],
+  ['yes', 'mrrp. that’s my expert opinion.'],
+  ['blink', 'i blinked. did the page load yet?'],
+  ['blink', 'just checking that both my eyes still work.'],
+  ['dizzy', 'i chased my tail and somehow lost.'],
+  ['dizzy', 'i spun around too fast. give me a second.'],
+  ['huh', 'where does a tab go when you close it?'],
+  ['huh', 'why is the mouse the only pet that gets a cursor?'],
+  ['huh', 'if you open a new window, do i get a roommate?'],
+  ['no', 'i will not be taking questions about the missing cookies.'],
+  ['no', 'no, the keyboard is my bed now.'],
+  ['no', 'i refuse to sit in the middle. corners are better.'],
+  ['squint', 'i’m squinting at the fine print for you.'],
+  ['squint', 'is that a crumb or a pixel?'],
+  ['squint', 'hold still. there’s a speck on your screen.'],
+  ['meow', 'testing, testing. meow.'],
+  ['meow', 'chirp. sorry, wrong animal.'],
+  ['meow', 'mrrp. i forgot what i was going to say.'],
+  ['meow', 'hello? this is the cat speaking.'],
+  ['deadpan', 'i put one paw in front of the other. it worked.'],
+  ['cheeky', 'i picked this corner myself. good choice, huh?'],
+  ['blep', 'i was told there would be snacks.']
+];
+const SLOP_FREQUENT_POSES = ['blink', 'dizzy', 'huh', 'no', 'squint', 'meow'];
+const SLOP_OCCASIONAL_POSES = ['happy', 'shy', 'wag', 'blep', 'cheeky', 'yes', 'goggles'];
+// said once, the first time you open the browser with slop turned on
 const SLOP_INTRO = [
   ['hi — i’m slop, nexio’s mascot', 'happy'],
   ['i keep you safe while you browse', 'smug'],
@@ -162,17 +200,17 @@ const SLOP_MOODS = [
 
 const SLOP_SIZE = 112;              // px on screen (the sprites are drawn at 2x)
 const SLOP_STEP_PX = 70;            // walking speed, px per second
-const SLOP_NAP_AFTER = 2 * 60e3;    // no input for this long and he falls asleep
-const SLOP_TIP_MIN = 60e3;          // tips: at most one a minute…
-const SLOP_TIP_MAX = 4 * 60e3;      // …and at least one every four while you're around
+const SLOP_NAP_AFTER = 6 * 60e3;    // no input for this long and he falls asleep
+const SLOP_CHATTER_MIN = 18000;
+const SLOP_CHATTER_MAX = 45000;
 const SLOP_BUBBLE_MS = 5000;
 const SLOP_HOME = 150;             // px from the right edge: clear of the new tab's Customize button
 
 const slopReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const slop = {
-  el: null, x: 0, dir: -1, pose: 'smoke', busyUntil: 0, asleep: false, held: false,
-  timers: {}, frame: 0, treats: 0, audio: null,
-  tip: Math.floor(Math.random() * 1000), con: 0, devLine: 0, lastDev: 0, siteLine: {}
+  el: null, x: 0, dir: -1, pose: 'deadpan', busyUntil: 0, asleep: false, held: false,
+  timers: {}, frame: 0, spriteAnimation: null, spriteLoops: true, reducedMotion: false, treats: 0, audio: null,
+  lastChatter: '', con: 0, devLine: 0, lastDev: 0, siteLine: {}
 };
 const slopStill = () => slopReducedMotion.matches || +S.settings.animSpeed === 0;
 const slopPick = list => list[Math.floor(Math.random() * list.length)];
@@ -216,36 +254,46 @@ function slopPlace() {
   slop.el.dataset.dir = slop.dir > 0 ? 'left' : 'right';
   slop.el.dataset.side = slop.x > slopRange() / 2 ? 'left' : 'right'; // which way the speech bubble opens
 }
-// show a pose; `ms` = how long before he goes back to doing his own thing (0 = stay)
-function slopPose(pose, ms = 0, loops = true) {
-  const p = SLOP_POSES[pose];
-  if (!p || !slop.el) return;
-  const [file, frames, frameMs] = p;
-  slop.pose = pose;
+function slopDrawPose() {
+  const [file, frames, frameMs] = SLOP_POSES[slop.pose];
   const sprite = $('.slop-sprite', slop.el);
-  sprite.classList.remove('anim');
+  slop.spriteAnimation?.cancel();
+  slop.spriteAnimation = null;
+  slop.reducedMotion = slopStill();
   sprite.style.backgroundImage = `url('assets/slop/${file}')`;
-  sprite.style.backgroundSize = `${frames * 100}% 100%`;
-  sprite.style.backgroundPosition = '0 0';
-  sprite.style.setProperty('--steps', frames);
-  sprite.style.setProperty('--loop', `${frames * frameMs}ms`);
-  sprite.style.setProperty('--count', loops ? 'infinite' : '1');
-  if (frames > 1 && !slopStill()) { void sprite.offsetWidth; sprite.classList.add('anim'); }
+  sprite.style.backgroundSize = `${frames * SLOP_SIZE}px ${SLOP_SIZE}px`;
+  sprite.classList.toggle('anim', frames > 1 && !slop.reducedMotion);
+  if (frames <= 1 || slop.reducedMotion) return;
+  // Hold each cell in place for one frame interval, including the last cell.
+  const keyframes = Array.from({ length: frames + 1 }, (_, index) => ({
+    offset: index / frames,
+    backgroundPosition: `${-Math.min(index, frames - 1) * SLOP_SIZE}px 0px`,
+    easing: 'steps(1, end)'
+  }));
+  slop.spriteAnimation = sprite.animate(keyframes, {
+    duration: frames * frameMs,
+    iterations: slop.spriteLoops ? Infinity : 1,
+    fill: 'forwards'
+  });
+}
+// Show a pose for ms milliseconds before returning to idle (0 = stay).
+function slopPose(pose, ms = 0, loops = true) {
+  if (!Object.hasOwn(SLOP_POSES, pose) || !slop.el) return;
+  slop.pose = pose;
+  slop.spriteLoops = loops;
+  slopDrawPose();
   slop.el.dataset.pose = pose;
   slop.busyUntil = ms ? Date.now() + ms : 0;
   clearTimeout(slop.timers.pose);
   if (ms) slopLater('pose', ms, () => { if (!slop.asleep) slopRest(); });
 }
-function slopRest() { slopPose(Math.random() < .75 ? 'smoke' : 'smug'); }
+function slopRest() { slopPose('deadpan'); }
 
 /* ------------------------------------------------------------ talking */
-function nxSlopSay(text, source, ms = SLOP_BUBBLE_MS) {
+function nxSlopSay(text, ms = SLOP_BUBBLE_MS) {
   if (!slop.el) return;
   const b = $('.slop-bubble', slop.el);
-  $('span', b).textContent = text;
-  const link = $('a', b);
-  link.hidden = !source;
-  link.onclick = source ? e => { e.preventDefault(); createTab(source, { afterActive: true }); } : null;
+  b.textContent = text;
   b.hidden = false;
   b.classList.remove('out');
   $('.slop-status', slop.el).textContent = text;
@@ -260,28 +308,42 @@ function nxSlopUpcomingCons(now = new Date()) {
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   return SLOP_CONS.filter(([, , , end]) => Date.parse(end) >= today);
 }
-function slopNextTip() {
-  const n = slop.tip++;
+function slopChatterLine() {
+  const roll = Math.random();
   const cons = nxSlopUpcomingCons();
-  if (n % 5 === 4 && cons.length) {
-    const [name, place, start, end, source] = cons[slop.con++ % cons.length];
+  if (roll < .05 && cons.length) {
+    const [name, place, start, end] = cons[slop.con++ % cons.length];
     const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
-    return [`${name}: ${dates.formatRange(new Date(start), new Date(end))}, ${place}`, source];
+    return ['yes', `${name} runs ${dates.formatRange(new Date(start), new Date(end))} in ${place}.`];
   }
-  const dev = SLOP_DEV_TIPS[nxDevExperience()].map(t => [t, null]);
-  const pool = [...SLOP_FACTS, ...dev];
-  return pool[n % pool.length];
+  if (roll < .25) {
+    const lines = [...SLOP_FACTS, ...SLOP_DEV_TIPS[nxDevExperience()]];
+    return ['smug', slopPick(lines.filter(line => line !== slop.lastChatter))];
+  }
+  return slopPick(SLOP_CHATTER.filter(([, line]) => line !== slop.lastChatter));
 }
-function slopScheduleTip() {
-  if (!S.settings.slopFacts) return clearTimeout(slop.timers.tip);
-  slopLater('tip', SLOP_TIP_MIN + Math.random() * (SLOP_TIP_MAX - SLOP_TIP_MIN), () => {
-    const quiet = !slop.el || document.hidden || slop.asleep || active?.incognito || active?.google || $('.dev-egg[open]') || !$('.slop-bubble', slop.el).hidden;
-    if (!quiet && slopHungry() && Math.random() < .45) slopBeg();
-    else if (!quiet) {
-      nxSlopSay(...slopNextTip());
-      if (Date.now() > slop.busyUntil) { cancelAnimationFrame(slop.frame); slopPose(slopPick(['smug', 'yes', 'deadpan', 'cheeky']), SLOP_BUBBLE_MS); }
+function slopScheduleChatter() {
+  if (S.settings.slopFacts === false) {
+    clearTimeout(slop.timers.chatter);
+    delete slop.timers.chatter;
+    return;
+  }
+  if (slop.timers.chatter) return;
+  slopLater('chatter', SLOP_CHATTER_MIN + Math.random() * (SLOP_CHATTER_MAX - SLOP_CHATTER_MIN), () => {
+    delete slop.timers.chatter;
+    if (!slop.el) return;
+    const quiet = document.hidden || slop.asleep || active?.incognito || active?.google || $('#onb') ||
+      $('.dev-egg[open]') || !$('.slop-bubble', slop.el).hidden || Date.now() < slop.busyUntil;
+    if (!quiet) {
+      if (slopHungry() && Math.random() < .45) slopBeg();
+      else {
+        const [pose, line] = slopChatterLine();
+        slop.lastChatter = line;
+        nxSlopSay(line);
+        slopPose(pose, SLOP_BUBBLE_MS);
+      }
     }
-    if (slop.el) slopScheduleTip();
+    slopScheduleChatter();
   });
 }
 
@@ -314,18 +376,16 @@ function slopWander() {
   slopLater('wander', 7000 + Math.random() * 11000, () => {
     if (slop.el && !slop.asleep && !document.hidden && Date.now() > slop.busyUntil) {
       const roll = Math.random();
-      if (roll < .40) slopWalkTo(slop.x + (Math.random() < .5 ? -1 : 1) * (80 + Math.random() * 260));
-      else if (roll < .47) slopPose('happy', 2400);
-      else if (roll < .51) slopPose('dance', 4000);
-      else if (roll < .55) slopPose('wiggle', 4500);
-      else if (roll < .60) slopPose('shy', 3000);
-      else if (roll < .63) slopPose('peek', 2900);
-      else if (roll < .67) slopPose('blink', 16 * 105 * 2);
-      else if (roll < .70) slopPose('wag', 18 * 246);
-      else if (roll < .73) slopPose('silly', 8 * 100 * 4);
-      else if (roll < .76) { slopPose('sniff', 19 * 200); if (slopHungry()) nxSlopSay('i smell cookies…', null, 2600); }
-      else if (roll < .80) slopPose(slopPick(['blep', 'cheeky', 'deadpan', 'squint', 'yes', 'goggles']), 2800);
-      else slopRest();
+      if (roll < .30) slopWalkTo(slop.x + (Math.random() < .5 ? -1 : 1) * (80 + Math.random() * 260));
+      else if (roll < .78) slopPose(slopPick(SLOP_FREQUENT_POSES), 3000);
+      else if (roll < .83) slopPose('wiggle', 4500);
+      else if (roll < .86) { slopPose('sniff', 19 * 200); if (slopHungry()) nxSlopSay('i smell cookies…', 2600); }
+      else if (roll < .87) slopPose('peek', 980, false);
+      else if (roll < .98) {
+        const pose = slopPick(SLOP_OCCASIONAL_POSES);
+        const [, frames, frameMs] = SLOP_POSES[pose];
+        slopPose(pose, Math.max(2800, frames * frameMs));
+      } else slopRest();
     }
     if (slop.el) slopWander();
   });
@@ -346,7 +406,7 @@ function slopWake(quietly) {
   slop.held = false;
   delete slop.el.dataset.asleep;
   slopPose('meow', 1200, false);
-  if (!quietly && Math.random() < .5) nxSlopSay(slopPick(SLOP_WAKE_LINES), null, 2500);
+  if (!quietly && Math.random() < .5) nxSlopSay(slopPick(SLOP_WAKE_LINES), 2500);
 }
 function slopNoticeInput() {
   if (!slop.el) return;
@@ -356,11 +416,7 @@ function slopNoticeInput() {
 ['pointerdown', 'keydown', 'wheel'].forEach(ev => document.addEventListener(ev, slopNoticeInput, { passive: true, capture: true }));
 let slopMoveSeen = 0;
 document.addEventListener('pointermove', () => { const n = Date.now(); if (n - slopMoveSeen > 1000) { slopMoveSeen = n; slopNoticeInput(); } }, { passive: true });
-document.addEventListener('visibilitychange', () => {
-  if (!slop.el) return;
-  if (document.hidden) cancelAnimationFrame(slop.frame);
-  else { if (!slop.asleep) slopPose('peek', 2900, false); nxSlopMaybeIntro(); }
-});
+document.addEventListener('visibilitychange', nxSlopMaybeIntro);
 document.addEventListener('pointerdown', nxUnlockSlopSound, { passive: true });
 
 /* ------------------------------------------------------------ things you can ask him to do */
@@ -368,7 +424,7 @@ function nxSlopDance() {
   if (!slop.el) return;
   slopWake(true);
   cancelAnimationFrame(slop.frame);
-  slopPose(Math.random() < .5 ? 'dance' : 'wiggle', 4500);
+  slopPose('wiggle', 4500);
   nxSlopWoof([330, 392, 494]);
 }
 function nxSlopPet() {
@@ -377,14 +433,14 @@ function nxSlopPet() {
   cancelAnimationFrame(slop.frame);
   if (slop.treats) { slop.treats--; slopFeed(); return nxReactSlop('fed'); }
   slopPose('meow', 1200, false);
-  nxSlopSay(slopPick(SLOP_PET_LINES), null, 1800);
+  nxSlopSay(slopPick(SLOP_PET_LINES), 1800);
   const heart = document.createElement('i');
   heart.className = 'slop-heart';
   slop.el.append(heart);
   setTimeout(() => heart.remove(), 1200);
 }
 function nxSlopCommand(what) {
-  if (!slop.el) return toast('Turn on Slop in Settings → Appearance first');
+  if (!slop.el) return toast('Turn on slop in Settings → Appearance first');
   const run = {
     dance: nxSlopDance,
     pet: nxSlopPet,
@@ -392,7 +448,7 @@ function nxSlopCommand(what) {
     cookie: nxSlopEatCookie,
     nap: () => { slopNap(); slop.held = true; },
     wake: () => slopWake(),
-    sit: () => { slopWake(true); cancelAnimationFrame(slop.frame); slopPose('smoke', 20000); },
+    sit: () => { slopWake(true); cancelAnimationFrame(slop.frame); slopPose('deadpan', 20000); },
     come: () => { slopWake(true); slopWalkTo(SLOP_HOME, () => slopPose('happy', 2500)); }
   }[what];
   if (run) run();
@@ -407,12 +463,12 @@ function slopMenu(e) {
     slop.asleep ? { icon: 'sun', label: 'Wake up', run: () => nxSlopCommand('wake') } : { icon: 'moon', label: 'Take a nap', run: () => nxSlopCommand('nap') },
     { icon: 'pin', label: 'Sit still', run: () => nxSlopCommand('sit') },
     '-',
-    { icon: 'settings', label: 'Slop settings', run: () => openPage('settings', 'appearance') }
+    { icon: 'settings', label: 'slop settings', run: () => openPage('settings', 'appearance') }
   ], { at: { x: e.clientX, y: e.clientY } });
 }
 
 /* ------------------------------------------------------------ first-run intro */
-// A short one-time tutorial the first time the browser opens with Slop turned on.
+// A short one-time tutorial the first time the browser opens with slop turned on.
 /* ------------------------------------------------------------ hello */
 // When he shows up: a greeting that fits the time of day.
 function slopGreet() {
@@ -422,7 +478,7 @@ function slopGreet() {
     : h >= 23 || h < 5 ? ['goodnight', ['it’s late. go to sleep.', 'goodnight? no? okay.', 'night owl mode']]
       : ['hello', ['hello!!!', 'hi :3', 'oh, you’re here']];
   slopPose(pose, 3000);
-  nxSlopSay(slopPick(lines), null, 3000);
+  nxSlopSay(slopPick(lines), 3000);
 }
 
 function nxSlopIntro() {
@@ -433,13 +489,13 @@ function nxSlopIntro() {
   const run = i => {
     if (!slop.el) return;
     if (i >= SLOP_INTRO.length) {           // done — hand back to his usual behaviour
-      slop.busyUntil = 0; slopRest(); slopWander(); slopScheduleTip(); slopNoticeInput();
+      slop.busyUntil = 0; slopRest(); slopWander(); slopScheduleChatter(); slopNoticeInput();
       return;
     }
     const [line, pose] = SLOP_INTRO[i];
     slop.busyUntil = Date.now() + 3200;     // keep wander/tips from barging in
     slopPose(pose, 0);
-    nxSlopSay(line, null, 2800);
+    nxSlopSay(line, 2800);
     nxSlopWoof(i % 2 ? [392, 523] : [330, 440]);
     slopLater('intro', 3000, () => run(i + 1));
   };
@@ -458,6 +514,8 @@ function nxSlopMaybeIntro() {
 function nxSyncSlop() {
   if (!S.settings?.slop) {
     slopClearTimers();
+    slop.spriteAnimation?.cancel();
+    slop.spriteAnimation = null;
     slop.el?.remove();
     slop.el = null;
     slop.treats = 0;
@@ -468,9 +526,9 @@ function nxSyncSlop() {
     const el = document.createElement('div');
     el.id = 'slop';
     el.style.setProperty('--size', SLOP_SIZE + 'px');
-    el.innerHTML = `<div class="slop-bubble" hidden><span></span> <a href="#" hidden>source</a></div>
+    el.innerHTML = `<div class="slop-bubble" hidden></div>
       <span class="slop-action" aria-hidden="true"></span><span class="slop-zzz" aria-hidden="true"><i>z</i><i>z</i><i>z</i></span>
-      <button type="button" class="slop-pet" title="Slop: click to pet, double-click to dance, right-click for more" aria-label="Slop. Press Enter to pet him. Open the context menu for more.">
+      <button type="button" class="slop-pet" title="slop: click to pet, double-click to dance, right-click for more" aria-label="slop. Press Enter to pet him. Open the context menu for more.">
         <span class="slop-sprite"></span>
       </button>
       <span class="slop-status" role="status"></span>`;
@@ -495,7 +553,8 @@ function nxSyncSlop() {
     slopNoticeInput();
     if (S.settings.slopIntroSeen) slopLater('greet', 900, slopGreet);
   }
-  slopScheduleTip();
+  if (slop.reducedMotion !== slopStill()) slopDrawPose();
+  slopScheduleChatter();
   nxSlopMaybeIntro();
 }
 addEventListener('resize', slopPlace);
@@ -509,20 +568,24 @@ function nxReactSlop(kind, detail) {
   const d = detail && typeof detail === 'object' ? detail : {};
   // ads get blocked all day; don't wake him up for it. Malware and cookies are worth waking up for.
   if (slop.asleep && !reaction.urgent && kind !== 'fed' && !kind.startsWith('cookies-')) return;
-  const current = slop.el.dataset.reaction;
-  if (kind !== 'fed' && current && SLOP_REACTIONS[current].priority > reaction.priority) return;
+  const current = SLOP_REACTIONS[slop.el.dataset.reactionKind];
+  if (kind !== 'fed' && current?.priority > reaction.priority) return;
   if (slop.asleep) slopWake(true);
   if (reaction.feed) slopFeed();
   $('.slop-action', slop.el).innerHTML = icon(reaction.icon);
   $('.slop-status', slop.el).textContent = reaction.text;
   slop.el.dataset.reaction = reaction.badge || kind;
+  slop.el.dataset.reactionKind = kind;
   const ms = reaction.ms || 1600;
   // something important beats whatever he was doing (walking, a tip, a dance)
   if (Date.now() > slop.busyUntil || kind === 'fed' || reaction.priority >= 3) { cancelAnimationFrame(slop.frame); slopPose(reaction.pose, ms); }
   const line = reaction.say && reaction.say(d);
-  if (line) nxSlopSay(line, null, Math.max(SLOP_BUBBLE_MS, ms));
+  if (line) nxSlopSay(line, Math.max(SLOP_BUBBLE_MS, ms));
   nxSlopWoof(reaction.notes);
-  slopLater('reaction', Math.max(1550, Math.min(ms, 3000)), () => { if (slop.el) delete slop.el.dataset.reaction; });
+  slopLater('reaction', Math.max(1550, Math.min(ms, 3000)), () => {
+    delete slop.el.dataset.reaction;
+    delete slop.el.dataset.reactionKind;
+  });
 }
 
 /* ------------------------------------------------------------ cookies (he wants them) */
@@ -540,7 +603,7 @@ function slopBeg() {
   if (!slop.el || slop.asleep) return;
   cancelAnimationFrame(slop.frame);
   slopPose(slopPick(['blep', 'concerned', 'sniff', 'sorry']), 4200);
-  nxSlopSay(slopPick(SLOP_BEG_LINES), null, 4200);
+  nxSlopSay(slopPick(SLOP_BEG_LINES), 4200);
   nxSlopWoof([392, 440]);
 }
 function nxSlopEatCookie() {
@@ -562,7 +625,7 @@ function nxSlopSearch(query, resolved) {
   if (resolved && (!resolved.startsWith(searchPrefix) || /^\w+:\/\//.test(query))) return;
   nxSlopMood(null, SLOP_MOODS.find(([, pattern]) => pattern.test(query))?.[0] || 'curious', 5000);
 }
-// Called on every navigation of the active tab: Slop comments on the kind of site you opened.
+// Called on every navigation of the active tab: slop comments on the kind of site you opened.
 // Each kind at most once per tab and once per SLOP_SITES[].every minutes, and never more than
 // one remark every 45 seconds overall.
 const slopSiteSaid = {};
@@ -623,7 +686,7 @@ renderError = function (t) {
   if (e.code === 'CRASH') nxReactSlop('crash');
   else if (/CERT|SSL/i.test(e.desc || '')) nxReactSlop('cert', { host: hostOf(e.url) });
 };
-slopReducedMotion.addEventListener('change', () => { if (slop.el) slopPose(slop.pose); });
+slopReducedMotion.addEventListener('change', () => { if (slop.el) slopDrawPose(); });
 
 /* ------------------------------------------------------------ command palette */
 const nxPaletteSlop = paletteCommands;
@@ -631,8 +694,8 @@ paletteCommands = function () {
   const list = nxPaletteSlop();
   if (!slop.el) return list;
   const c = (label, ic, what) => ({ label, ico: icon(ic), k: '', run: () => nxSlopCommand(what) });
-  return [...list, c('Slop: dance', 'music', 'dance'), c('Slop: pet', 'smile', 'pet'),
-    c('Slop: give a cookie', 'cookie', 'cookie'),
-    slop.asleep ? c('Slop: wake up', 'sun', 'wake') : c('Slop: take a nap', 'moon', 'nap'),
-    c('Slop: come here', 'pin', 'come'), c('Slop: sit still', 'pin', 'sit')];
+  return [...list, c('slop: dance', 'music', 'dance'), c('slop: pet', 'smile', 'pet'),
+    c('slop: give a cookie', 'cookie', 'cookie'),
+    slop.asleep ? c('slop: wake up', 'sun', 'wake') : c('slop: take a nap', 'moon', 'nap'),
+    c('slop: come here', 'pin', 'come'), c('slop: sit still', 'pin', 'sit')];
 };

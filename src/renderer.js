@@ -157,10 +157,16 @@ const S = {
   torProgress: null, torRoute: null, torFallbackReason: null, info: {}
 };
 
+// merges only own fields of plain objects and never follows prototype keys, so an imported
+// or synced settings object can't reach inherited state (NX-08)
+const MERGE_SKIP = new Set(['__proto__', 'prototype', 'constructor']);
+const isPlainObj = v => !!v && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
 function deepMerge(base, add) {
-  for (const k of Object.keys(add || {})) {
-    if (add[k] && typeof add[k] === 'object' && !Array.isArray(add[k]) && base[k] && typeof base[k] === 'object' && !Array.isArray(base[k])) deepMerge(base[k], add[k]);
-    else base[k] = add[k];
+  if (!isPlainObj(add)) return base;
+  for (const k of Object.keys(add)) {
+    if (MERGE_SKIP.has(k)) continue;
+    if (isPlainObj(add[k]) && Object.hasOwn(base, k) && isPlainObj(base[k])) deepMerge(base[k], add[k]);
+    else Object.defineProperty(base, k, { value: add[k], writable: true, enumerable: true, configurable: true });
   }
   return base;
 }
@@ -561,11 +567,15 @@ function activate(t) {
   if (!t) return;
   hidePreview();
   if (active !== t && openPop?.el.classList.contains('pw-fill-menu')) closePop();
-  if (active) active.lastActive = Date.now();
+  const now = Date.now();
+  if (active) {
+    active.lastActive = now;
+    if (active !== t && !active.closing) active.el.classList.remove('active');
+  }
   active = t;
-  t.lastActive = Date.now();
+  t.lastActive = now;
   if (t.sleeping) wakeTab(t);
-  tabs.forEach(x => x.el.classList.toggle('active', x === t));
+  t.el.classList.add('active');
   t.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   closeFind();
   showActive();
@@ -616,8 +626,11 @@ function updateTab(t) {
     if (img) img.onerror = () => { ico.innerHTML = icon('globe'); };
   }
   el.classList.toggle('audible', t.audible && !t.muted);
-  el.classList.toggle('muted', t.muted);
-  $('.tab-audio', el).innerHTML = icon(t.muted ? 'mute' : 'volume');
+  const audio = $('.tab-audio', el);
+  if (!audio.firstChild || el.classList.contains('muted') !== t.muted) {
+    audio.innerHTML = icon(t.muted ? 'mute' : 'volume');
+    el.classList.toggle('muted', t.muted);
+  }
   if (t === active) {
     updateOmni();
     updateNav();
@@ -924,7 +937,11 @@ $('#suggest').addEventListener('mousedown', e => {
 /* ------------------------------------------------------------ loading bar / status */
 function loadbar(on) {
   const b = $('#loadbar');
-  if (on) { b.classList.remove('done'); void b.offsetWidth; b.classList.add('on'); }
+  if (on) {
+    if (b.classList.contains('on')) return;
+    if (b.classList.contains('done')) { b.classList.remove('done'); void b.offsetWidth; }
+    b.classList.add('on');
+  }
   else if (b.classList.contains('on')) { b.classList.remove('on'); b.classList.add('done'); }
 }
 function setStatusLink(u) {
@@ -1841,9 +1858,9 @@ function renderSettings(el) {
         <div class="btns"><button class="btn primary" id="set-import-browser">${icon('import')}Import from another browser…</button></div>
       </section>
       <section class="card" id="sec-appearance"><h2>${icon('palette')}Appearance</h2><p class="d">Pick a preset, then fine-tune any color.</p>
-        ${optToggle('slop', 'Slop the browser pet', 'A cat who wanders along the bottom of the window. Click to pet, double-click to make him dance, right-click for more.')}
-        ${optToggle('slopSound', 'Slop sound effects', 'Play soft, retro barks when Slop reacts.')}
-        ${optToggle('slopFacts', 'Slop tips', 'Now and then Slop says a dev tip or fact for a few seconds. At most once a minute.')}
+        ${optToggle('slop', 'slop the browser pet', 'A cat who wanders along the bottom of the window. Click to pet, double-click to make him dance, right-click for more.')}
+        ${optToggle('slopSound', 'slop sound effects', 'Play soft, retro barks when slop reacts.')}
+        ${optToggle('slopFacts', 'slop chatter', 'Let slop make occasional remarks while you browse.')}
         <div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme ${s.theme === k ? 'on' : ''}" data-theme="${k}"><div class="pv" style="background:${t.bg}"><div class="a" style="background:${t.accent}"></div><div class="b" style="background:${t.panel2};border:1px solid ${t.border}"></div><div class="c" style="background:${t.muted}"></div></div><span class="nm">${esc(t.name)}</span></button>`).join('')}
           <button class="theme ${s.theme === 'custom' ? 'on' : ''}" data-theme="custom" title="Your own colors"><div class="pv" style="background:conic-gradient(from 90deg, #ff3b5c, #ff8a3d, #22ff66, #1fd1ff, #a874ff, #ff3b5c)"></div><span class="nm">Custom</span></button></div>
         <div class="colors">${[['bg', 'Background'], ['panel', 'Panels'], ['panel2', 'Raised'], ['border', 'Borders'], ['text', 'Text'], ['muted', 'Muted text'], ['accent', 'Accent']].map(([k, l]) => `<label><input type="color" data-color="${k}" value="${esc(s.colors[k].slice(0, 7))}"><span>${l}</span><code>${esc(s.colors[k].slice(0, 7))}</code></label>`).join('')}</div>
@@ -2114,7 +2131,8 @@ for (let i = 1; i <= 9; i++) SC['ctrl+' + i] = () => activate(i === 9 ? tabs[tab
 function runShortcut(c) { const f = SC[c]; if (f) { f(); return true; } return false; }
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if ($('#first-run-tour[open]')) return;
+    const tour = $('#first-run-tour');
+    if (tour) { tour._close ? tour._close() : tour.remove(); return; }
     if (openPop) return closePop();
     if ($('#findbar').classList.contains('show')) return closeFind();
     if (document.body.classList.contains('zen')) return toggleZen(false);
@@ -2226,7 +2244,16 @@ function navHistoryMenu(e, dir) {
   if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
   hydrateIcons();
 
-  const data = await api.storeGet();
+  const [data, info, tor, windowContext] = await Promise.all([
+    api.storeGet(), api.info().catch(() => null), api.torAvailable().catch(() => null),
+    api.winInit().catch(() => ({ secondary: false }))
+  ]);
+  if (info) S.info = info;
+  if (tor) {
+    S.torAvailable = tor.bundled;
+    S.torBridgeAvailable = tor.bridge;
+  }
+  S.win = windowContext;
   S.settings = deepMerge(clone(DEFAULT_SETTINGS), data.settings || {});
   if (data.settings && Array.isArray(data.settings.speedDial)) S.settings.speedDial = data.settings.speedDial;
   loadBookmarkLibrary(data.bookmarks || [
@@ -2236,17 +2263,12 @@ function navHistoryMenu(e, dir) {
   ]);
   S.history = data.history || [];
   S.downloads = (data.downloads || []).map(d => d.state === 'progressing' ? { ...d, state: 'interrupted' } : d);
-  try { S.info = await api.info(); } catch { }
-  try {
-    const tor = await api.torAvailable();
-    S.torAvailable = tor.bundled;
-    S.torBridgeAvailable = tor.bridge;
-  } catch { }
+  nxInitChrome(data.favs);
   applySettings();
   wireChrome();
   renderBookmarksBar();
+  nxRenderSidebar();
 
-  try { S.win = await api.winInit(); } catch { S.win = { secondary: false } }
   if (!data.bookmarks && !S.win.secondary) saveBookmarks();
   if (S.settings.vpn.enabled) {
     S.vpnBusy = true;
@@ -2268,6 +2290,7 @@ function navHistoryMenu(e, dir) {
   } else if (startup === 'restore' && Array.isArray(data.session) && data.session.length) {
     data.session.forEach((u, i) => createTab(u, { background: i > 0, lazy: S.settings.lazyRestore }));
   } else createTab(startup === 'home' ? S.settings.homepage : 'emi://newtab');
+  nxRestorePinnedTabs(data.pinned);
   updateStatus();
 
   clearTimeout(splashFallback);

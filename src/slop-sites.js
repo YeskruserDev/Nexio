@@ -1,7 +1,7 @@
 'use strict';
 // made by ur local weird furry tech dude — coded by kaffein
 /* =====================================================================
-   Sites Slop has opinions about. Loaded as a plain script before slop.js;
+   Sites slop has opinions about. Loaded as a plain script before slop.js;
    tests load it with require().
 
    First match wins, so narrower hosts (music.youtube.com) come before
@@ -21,7 +21,7 @@ const SLOP_SITES = [
       'we have docs at home', 'read the error before you paste it in. just once.']
   },
   {
-    id: 'music', pose: 'dance', every: 25,
+    id: 'music', pose: 'wiggle', every: 25,
     hosts: ['open.spotify.com', 'music.youtube.com', 'soundcloud.com', 'bandcamp.com', 'music.apple.com', 'tidal.com', 'deezer.com'],
     lines: ['ooh, music', 'turn it up', 'i have opinions about your playlist. good ones. mostly.']
   },

@@ -7,6 +7,8 @@ const { app, BrowserWindow, ipcMain, session, net, clipboard, dialog, shell, web
 const crypto = require('crypto');
 const { createVault } = require('./lib/passwords');
 const { createProfileBackups, parseProfile, writeAtomic } = require('./lib/profile-backups');
+const { fetchBounded } = require('./lib/bounded-fetch');
+const { parseUntrustedJson, DEFAULT_LIMITS: SAFE_JSON_LIMITS } = require('./lib/safe-json');
 const path = require('path');
 const fs = require('fs');
 const readline = require('node:readline');
@@ -28,6 +30,7 @@ const { proxyEndpoint, setFixedProxy } = require('./lib/proxy-settings');
 const { privateSessionLifetime } = require('./lib/private-session');
 
 const APP_NAME = 'Nexio';
+Menu.setApplicationMenu(null);
 const IS_WIN = process.platform === 'win32';
 const HAS_NATIVE_ACRYLIC = IS_WIN && Number(process.getSystemVersion().split('.')[2]) >= 22621;
 const IS_LINUX = process.platform === 'linux';
@@ -598,9 +601,9 @@ const permPolicy = p => {
 };
 
 const slopLastReaction = new WeakMap();
-const consentSeen = new Set(); // host|answer pairs Slop already reacted to this run
+const consentSeen = new Set(); // host|answer pairs slop already reacted to this run
 // every blocked ad gets the quick shield; a page that racks up 10, 25, 50... and the
-// all-time totals get Slop to say something
+// all-time totals get slop to say something
 function slopAdBlocked(wc, src) {
   const owner = ownerOf(wc);
   const n = (pageBlocked.get(wc.id) || 0) + 1;
@@ -620,7 +623,7 @@ function slopReact(w, reaction, detail = null, always = false) {
   slopLastReaction.set(w, last);
   sendTo(w, 'slop:reaction', reaction, detail);
 }
-// a page hit the malware/phishing lists: tell the window (for the warning page) and Slop
+// a page hit the malware/phishing lists: tell the window (for the warning page) and slop
 function reportThreat(wc, kind, url, resourceType) {
   const owner = ownerOf(wc);
   const host = (URL.parse(url) || {}).hostname || '';
@@ -632,7 +635,7 @@ function reportThreat(wc, kind, url, resourceType) {
 function setupSession(ses, { privateSession = false, google = false } = {}) {
   const incognito = privateSession && !google;
   if (!google) ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'lib', 'gesture-preload.js') });
-  // Slop reacts to your answer on a cookie banner (the consent platform's own cookie), not to every cookie
+  // slop reacts to your answer on a cookie banner (the consent platform's own cookie), not to every cookie
   if (!privateSession) ses.cookies.on('changed', (_event, { domain, name, value }, cause, removed) => {
     if (settings().slop !== true || removed || cause !== 'inserted' || !domain) return;
     const answer = consentVerdict(name, value);
@@ -1029,17 +1032,22 @@ function configureProxy(cfg) {
   next.then(result => {
     if (next !== proxyQueue) return;
     proxyBlocked = !!result.error || (!!result.torRoute && (!torProc || torProc.exitCode !== null || torProc.signalCode !== null));
-    if (!proxyBlocked) refreshAdblock();
+    if (!proxyBlocked) initProtection();
   });
   return next;
 }
 
-function refreshAdblock() {
-  void malware.init(url => session.fromPartition(PART_MAIN).fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15000) }));
-  return adblock.init(url => session.fromPartition(PART_MAIN).fetch(url, {
-    credentials: 'omit',
-    signal: AbortSignal.timeout(10000)
-  }));
+function initProtection(previous) {
+  const current = settings();
+  const fetchList = timeout => proxyBlocked ? undefined : url => session.fromPartition(PART_MAIN).fetch(url, {
+    credentials: 'omit', signal: AbortSignal.timeout(timeout)
+  });
+  if (current.malwareBlock !== false && (!previous || previous.malwareBlock === false)) {
+    void malware.init(fetchList(15000));
+  }
+  if (current.adblock !== false && (!previous || previous.adblock === false)) {
+    void adblock.init(fetchList(10000));
+  }
 }
 
 async function applyProxy(cfg) {
@@ -1473,8 +1481,11 @@ handle('site-graph:edit', (_e, boardId, action, option, options) => {
 });
 on('store:set', (e, key, value) => {
   if (!profileWritable || !STORE_KEYS.has(key)) return;
+  if (key === 'settings' && (!value || typeof value !== 'object' || Array.isArray(value))) return;
   if ((key === 'session' || key === 'pinned') && !(alive() && e.sender === win.webContents)) return; // the primary window owns these
+  const previousSettings = key === 'settings' ? settings() : null;
   store[key] = value; saveStore();
+  if (previousSettings) initProtection(previousSettings);
   if (key === 'bookmarks') announceGraphChange();
   if (key === 'settings' && value?.passwordManager === false) clearPasswordPrompts();
   if (key !== 'session' && key !== 'pinned') for (const w of shellWins()) if (w.webContents !== e.sender) sendTo(w, 'store-sync', { key, value });
@@ -1612,7 +1623,11 @@ handle('settings:export', async (_e, json) => {
 handle('settings:import', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
-  try { return JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { __error: 'Not a valid settings file' }; }
+  // bounded before reading, prototype keys dropped, nesting and list sizes limited (NX-08)
+  try {
+    if (fs.statSync(r.filePaths[0]).size > SAFE_JSON_LIMITS.maxBytes) return { __error: 'That settings file is too large' };
+    return parseUntrustedJson(fs.readFileSync(r.filePaths[0]));
+  } catch { return { __error: 'Not a valid settings file' }; }
 });
 
 // backups
@@ -1842,10 +1857,13 @@ handle('page:source', async (_e, url, incognito) => {
   let u; try { u = new URL(String(url)); } catch { return { error: 'That isn’t a web address' }; }
   if (!/^https?:$/.test(u.protocol)) return { error: 'Only web pages (http/https) can be shown here' };
   try {
-    const r = await session.fromPartition(incognito ? PART_INCOG : PART_MAIN).fetch(u.href, { cache: 'force-cache' });
-    const buf = Buffer.from(await r.arrayBuffer());
-    const MAX = 8 * 1024 * 1024;
-    return { status: r.status, type: (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase(), size: buf.length, truncated: buf.length > MAX, text: buf.subarray(0, MAX).toString('utf8'), url: r.url || u.href };
+    // streamed with an 8 MB decoded-byte cap and a 30 s deadline (NX-09); Chromium caps redirects at 20
+    const ses = session.fromPartition(incognito ? PART_INCOG : PART_MAIN);
+    const { response: r, bytes, size, truncated } = await fetchBounded((url, init) => ses.fetch(url, init), u.href,
+      { max: 8 * 1024 * 1024, timeoutMs: 30000, init: { cache: 'force-cache' } });
+    const finalUrl = URL.parse(r.url || u.href);
+    if (!finalUrl || !/^https?:$/.test(finalUrl.protocol)) return { error: 'The page redirected somewhere that isn’t a web address' };
+    return { status: r.status, type: (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase(), size, truncated, text: bytes.toString('utf8'), url: finalUrl.href };
   } catch (e) { return { error: 'Couldn’t load the source: ' + (e.message || e) }; }
 });
 handle('file:save', async (e, name, text) => {
@@ -2166,7 +2184,6 @@ if (!gotLock) {
     proxyEnabled = !!settings().vpn?.enabled;
     proxyBlocked = proxyEnabled;
     app.userAgentFallback = cleanUA(app.userAgentFallback);
-    Menu.setApplicationMenu(null);
     // the Nexio window itself only gets the permissions it needs (installed fonts for the font picker)
     const SHELL_PERMS = new Set(['local-fonts', 'clipboard-sanitized-write', 'clipboard-read']);
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => cb(SHELL_PERMS.has(perm) && isShell(wc) && details?.isMainFrame !== false));
@@ -2181,10 +2198,8 @@ if (!gotLock) {
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (_details, cb) => cb({ cancel: proxyBlocked }));
     createWindow();
     // after the window: the cache loads asynchronously and a list refresh parses on a worker thread
-    void adblock.init();
-    void malware.init();
+    initProtection();
     if (proxyEnabled) configureProxy(settings().vpn);
-    else refreshAdblock();
     extensions = createExtensions({
       dir: path.join(app.getPath('userData'), 'verified-extensions'),
       getSession: () => session.fromPartition(PART_MAIN),

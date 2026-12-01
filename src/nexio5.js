@@ -498,12 +498,15 @@ setInterval(nxMemorySaver, 20000);
 let nxPressureBusy = false;
 async function nxSleepUnderPressure() {
   if (!S.settings || S.settings.sleepWhenLowMemory === false || nxPressureBusy || !api.systemMemory) return;
+  if (!tabs.some(canAutoSleepTab)) return;
   nxPressureBusy = true;
   try {
     const m = await api.systemMemory();
     if (!m || !m.low) return;
-    const [t] = tabs.filter(canAutoSleepTab)
-      .sort((a, b) => a.lastActive - b.lastActive);
+    let t = null;
+    for (const candidate of tabs) {
+      if ((!t || candidate.lastActive < t.lastActive) && canAutoSleepTab(candidate)) t = candidate;
+    }
     if (t) {
       sleepTab(t);
       console.log(`memory: ${m.availableMB} MB of ${m.totalMB} MB free, put "${hostOf(t.url)}" to sleep`);

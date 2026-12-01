@@ -3,7 +3,7 @@
 /* =====================================================================
    Nexio 2.9 — dev kit (Ctrl+Shift+D): page timings, framework sniffing,
    element outlines, edit-page mode, responsive viewports, user agents,
-   copy as cURL. A JSON viewer for API responses. Slop lives in here too.
+   copy as cURL. A JSON viewer for API responses. slop lives in here too.
    ===================================================================== */
 Object.assign(I, {
   terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>',
@@ -15,15 +15,15 @@ Object.assign(I, {
 Object.assign(DEFAULT_SETTINGS, { devToolbar: false, jsonViewer: true, devConsoleHello: true, devSlopUnlocked: false, devExperience: 'intermediate' });
 nxAddSection('browsing', ['developer', 'terminal', 'Developer']);
 
-// 72px Slop for places that can't load app files (page consoles, JSON pages)
-const NX_SLOP_MINI = 'data:image/png;base64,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';
+// 72px slop for places that can't load app files (page consoles, JSON pages)
+const NX_SLOP_MINI = 'data:image/png;base64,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';
 
 const NX_VIEWPORTS = [
   ['full', 'Full', 0, 0],
   ['phone', '375', 375, 812, 'iPhone-ish phone'],
   ['tablet', '768', 768, 1024, 'Tablet'],
   ['laptop', '1280', 1280, 800, 'Small laptop'],
-  ['slop', 'Slop', 200, 169, 'Slop-sized']
+  ['slop', 'slop', 200, 169, 'slop-sized']
 ];
 const NX_AGENTS = [
   ['', 'Default (Nexio)'],
@@ -31,7 +31,7 @@ const NX_AGENTS = [
   ['Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36', 'Chrome on Android'],
   ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0', 'Firefox on macOS'],
   ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Googlebot'],
-  ['Mozilla/5.0 (Slop; Cat 1.0) NexioDevKit/2.9 (it is a cat, please be nice)', 'Slop', true]
+  ['Mozilla/5.0 (slop; Cat 1.0) NexioDevKit/2.9 (it is a cat, please be nice)', 'slop', true]
 ];
 const NX_DEV_EXPERIENCE = [
   ['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']
@@ -131,7 +131,7 @@ async function nxPageStats(t) {
 const nxMs = v => v == null ? '–' : v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + ' s' : v + ' ms';
 const nxBytes = v => v == null ? '–' : v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB' : v >= 1024 ? Math.round(v / 1024) + ' KB' : v + ' B';
 
-// Slop's read of the page: [mood cell in slop-moods.png, line]
+// slop's read of the page: [mood cell in slop-moods.png, line]
 function nxSlopVerdict(st) {
   if (!st) return [2, 'slop can’t see into this one.'];
   if (st.status >= 400) return [3, `HTTP ${st.status}. slop is worried.`];
@@ -141,7 +141,9 @@ function nxSlopVerdict(st) {
   if (st.load < 1000) return [0, 'fast page. slop approves.'];
   return [1, 'decent. slop is taking notes.'];
 }
-const nxFace = (cell, title) => `<span class="dk-face" title="${esc(title)}" style="background-position:${cell % 3 * 50}% ${Math.floor(cell / 3) * 100}%"></span>`;
+const nxFace = (cell, title) => cell == null
+  ? `<span class="dk-face idle" title="${esc(title)}"></span>`
+  : `<span class="dk-face" title="${esc(title)}" style="background-position:${cell % 3 * 50}% ${Math.floor(cell / 3) * 100}%"></span>`;
 
 async function nxDevKit(anchor) {
   if (openPop && openPop.el.classList.contains('devkit')) return closePop();
@@ -150,15 +152,17 @@ async function nxDevKit(anchor) {
   const s = S.settings;
   anchor = anchor || ($('#btn-dev') && $('#btn-dev').offsetParent ? $('#btn-dev') : $('#btn-menu'));
   if (!web) {
-    const el = popover(anchor, `<div class="dk-head">${nxFace(2, 'nothing to sniff here')}<div class="dk-title"><b>Dev kit</b><small>Open a web page to inspect it.</small></div></div>
-      <div class="dk-foot"><button class="btn sm" data-dk="settings">${icon('settings')}Developer settings</button></div>`, { cls: 'devkit' });
+    const el = popover(anchor, `<div class="dk-head">${nxFace(null, 'nothing to sniff here')}<div class="dk-title"><b>Dev kit</b><small>Open a web page to inspect it.</small></div></div>
+      <div class="dk-foot"><button class="btn sm" data-dk="json">${icon('braces')}JSON scratchpad</button>
+      <button class="btn sm" data-dk="settings">${icon('settings')}Developer settings</button></div>`, { cls: 'devkit' });
+    $('[data-dk=json]', el).onclick = nxJsonScratchpad;
     $('[data-dk=settings]', el).onclick = () => { closePop(); openPage('settings', 'developer'); };
     return;
   }
   const vp = t.devVp ? t.devVp.key : 'full';
   const ports = NX_VIEWPORTS.filter(p => p[0] !== 'slop' || s.devSlopUnlocked || vp === 'slop');
   const agents = NX_AGENTS.filter(a => !a[2] || s.devSlopUnlocked || t.devUA === a[0]);
-  const el = popover(anchor, `<div class="dk-head">${nxFace(1, 'sniffing…')}<div class="dk-title"><b>Dev kit</b><small>${esc(hostOf(t.url) || t.url)}<span class="dk-meta"></span></small></div>
+  const el = popover(anchor, `<div class="dk-head">${nxFace(null, 'sniffing…')}<div class="dk-title"><b>Dev kit</b><small>${esc(hostOf(t.url) || t.url)}<span class="dk-meta"></span></small></div>
       <button class="icon-btn" data-dk="inspect" title="Inspect (F12)">${icon('code')}</button></div>
     <div class="dk-stats"><span class="dk-wait">Measuring…</span></div>
     <div class="dk-fw"></div>
@@ -179,11 +183,13 @@ async function nxDevKit(anchor) {
       <button class="btn sm" data-dk="pick">${icon('pipette')}Pick a colour</button>
       <button class="btn sm" data-dk="storage">${icon('trash')}Clear storage</button>
       <button class="btn sm" data-dk="hard" title="Reload without cache (Ctrl+Shift+R)">${icon('reload')}Hard reload</button>
+      <button class="btn sm" data-dk="json">${icon('braces')}JSON scratchpad</button>
     </div>`, { cls: 'devkit' });
 
   $('[data-dk=inspect]', el).onclick = () => { closePop(); devtools(); };
   $('[data-dk=source]', el).onclick = () => { closePop(); viewSource(); };
   $('[data-dk=hard]', el).onclick = () => { closePop(); reload(true); };
+  $('[data-dk=json]', el).onclick = nxJsonScratchpad;
   $('[data-dk=curl]', el).onclick = async () => {
     const ua = t.devUA || await t.view.executeJavaScript('navigator.userAgent', false).catch(() => '');
     const q = x => "'" + String(x).replace(/'/g, `'\\''`) + "'";
@@ -209,7 +215,7 @@ async function nxDevKit(anchor) {
   });
   $('.dk-ua', el).onchange = e => nxSetAgent(t, e.target.value);
 
-  // three pokes on Slop's face unlock his viewport and user agent
+  // three pokes on slop's face unlock his viewport and user agent
   let pokes = 0;
   $('.dk-head', el).addEventListener('click', e => {
     const face = e.target.closest('.dk-face');
@@ -217,7 +223,7 @@ async function nxDevKit(anchor) {
     face.classList.remove('boop'); void face.offsetWidth; face.classList.add('boop');
     if (++pokes < 3 || s.devSlopUnlocked) return;
     s.devSlopUnlocked = true; saveSettings();
-    toast('Slop unlocked a cat-sized viewport and his own user agent');
+    toast('slop unlocked a cat-sized viewport and his own user agent');
     closePop(); setTimeout(() => nxDevKit(anchor), dur(160) + 20);
   });
 
@@ -292,13 +298,99 @@ function nxApplyViewport() {
   $('[data-r=x]', bar).onclick = () => nxSetViewport(t, 'full');
 }
 
-/* ------------------------------------------------------------ Slop says hi in the page console */
+/* ------------------------------------------------------------ slop says hi in the page console */
 function nxConsoleHello(t) {
   if (t.devHello || t.incognito || t.google || S.settings.devConsoleHello === false) return;
   t.devHello = true;
   const art = `padding: 30px 36px; background: url(${NX_SLOP_MINI}) no-repeat center / contain; font-size: 1px;`;
   const msg = ['slop was here.', 'he can’t read minified code either.', 'check the Network tab before you blame the backend.', 'if it works on localhost, it works on localhost.'][Math.floor(Math.random() * 4)];
   setTimeout(() => t.view.executeJavaScript(`console.log('%c ' + '%c' + ${JSON.stringify(msg)}, ${JSON.stringify(art)}, 'font: 12px ui-monospace, monospace; color: #b48ead; padding-left: 4px;')`, false).catch(() => { }), 700);
+}
+
+/* ------------------------------------------------------------ JSON scratchpad */
+const NX_JSON_SCRATCH_LIMIT = 500_000;
+
+function nxFormatJson(input, pretty) {
+  // The input has already been validated. Change only whitespace to preserve every literal and key.
+  const tokens = /"|[{}\[\],:]|[^ \t\r\n{}\[\],:"]+/g;
+  const parts = [];
+  let depth = 0, size = 0, previous = '', match;
+  while ((match = tokens.exec(input))) {
+    let token = match[0];
+    if (token === '"') {
+      let end = tokens.lastIndex;
+      while (input[end] !== '"') end += input[end] === '\\' ? 2 : 1;
+      tokens.lastIndex = end + 1;
+      token = input.slice(match.index, tokens.lastIndex);
+    }
+    if (pretty) {
+      const closes = token === '}' || token === ']';
+      const wasOpen = previous === '{' || previous === '[';
+      if (closes) depth--;
+      const newLine = previous && (previous === ',' || (closes ? !wasOpen : wasOpen));
+      const padding = newLine ? 1 + depth * 2 : Number(previous === ':');
+      size += padding + token.length;
+      if (size > NX_JSON_SCRATCH_LIMIT) return null;
+      if (newLine) parts.push('\n', '  '.repeat(depth));
+      else if (padding) parts.push(' ');
+      if (token === '{' || token === '[') depth++;
+      previous = token;
+    }
+    parts.push(token);
+  }
+  return parts.join('');
+}
+
+function nxJsonScratchpad() {
+  closePop();
+  const dialog = document.createElement('dialog');
+  dialog.className = 'modal json-scratch';
+  dialog.setAttribute('aria-labelledby', 'json-scratch-title');
+  dialog.innerHTML = `<h3 id="json-scratch-title">JSON scratchpad</h3>
+    <label for="json-scratch-input">JSON input</label>
+    <textarea class="inp" id="json-scratch-input" rows="12" maxlength="${NX_JSON_SCRATCH_LIMIT}" spellcheck="false" wrap="off" autocomplete="off" autofocus></textarea>
+    <p class="json-status" role="status"></p>
+    <div class="row">
+      <button class="btn primary" data-json="format">Format</button>
+      <button class="btn" data-json="minify">Minify</button>
+      <button class="btn" data-json="validate">Validate</button>
+      <button class="btn" data-json="copy">Copy</button>
+      <button class="btn" data-json="close">Close</button>
+    </div>`;
+  const input = $('textarea', dialog), status = $('.json-status', dialog), copy = $('[data-json=copy]', dialog);
+  const show = (message, error = false) => {
+    status.textContent = message;
+    status.classList.toggle('error', error);
+  };
+  copy.disabled = true;
+  input.oninput = () => { copy.disabled = !input.value; show(''); };
+  dialog.addEventListener('keydown', e => e.stopPropagation());
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.onclick = async e => {
+    const action = e.target.dataset.json;
+    if (!action) return;
+    if (action === 'close') return dialog.close();
+    if (action === 'copy') {
+      try { await navigator.clipboard.writeText(input.value); show('Copied to clipboard.'); }
+      catch { show('Clipboard unavailable. Select the text to copy it.', true); }
+      return;
+    }
+    if (!input.value.trim()) return show('Enter JSON to get started.', true);
+    if (input.value.length > NX_JSON_SCRATCH_LIMIT) return show('The scratchpad supports up to 500,000 characters.', true);
+    try { JSON.parse(input.value); }
+    catch (error) {
+      const position = error.message.match(/\(line (\d+) column (\d+)\)$/);
+      return show(position ? 'Invalid JSON at line ' + position[1] + ', column ' + position[2] + '.' : 'Invalid JSON. Check the syntax and try again.', true);
+    }
+    if (action === 'validate') return show('Valid JSON.');
+    const result = nxFormatJson(input.value, action === 'format');
+    if (result === null) return show('Formatted JSON would exceed 500,000 characters.', true);
+    input.value = result;
+    copy.disabled = false;
+    show(action === 'format' ? 'JSON formatted.' : 'JSON minified.');
+  };
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 /* ------------------------------------------------------------ JSON viewer */
@@ -430,14 +522,14 @@ async function nxJsonView(t) {
   if (r === 'ok') v.insertCSS(NX_JSON_CSS).catch(() => { });
 }
 
-/* ------------------------------------------------------------ Slop in the code viewer: search for him */
+/* ------------------------------------------------------------ slop in the code viewer: search for him */
 document.addEventListener('input', e => {
   if (e.target.id !== 'sv-q' || !/^\s*slop\s*$/i.test(e.target.value)) return;
   const page = e.target.closest('.sv-page');
   if (!page || $('.sv-slop', page)) return;
   const s = document.createElement('img');
   s.className = 'sv-slop';
-  s.src = 'assets/slop/slop.png';
+  s.src = 'assets/slop/deadpan.png';
   s.alt = '';
   s.title = 'you found him';
   page.appendChild(s);
@@ -471,6 +563,7 @@ paletteCommands = function () {
   const t = active, web = t && !t.internal && t.view && t.ready;
   return [...nxPalette10(),
     c('Dev kit', 'terminal', 'Ctrl+Shift+D', () => nxDevKit()),
+    c('JSON scratchpad', 'braces', '', nxJsonScratchpad),
     ...(web ? [
       c(t.devOutline ? 'Stop outlining elements' : 'Outline every element', 'outline', '', () => nxDevOutline(t, !t.devOutline)),
       c(t.devGrid ? 'Hide the layout grid' : 'Show a layout grid', 'grid', '', () => nxDevGrid(t, !t.devGrid)),
@@ -503,9 +596,9 @@ renderSettings = function (el) {
   if (!br) return;
   br.insertAdjacentHTML('afterend', `<section class="card" id="sec-developer"><h2>${icon('terminal')}Developer</h2><p class="d">Tools for people who build websites. The dev kit (Ctrl+Shift+D) works whether or not the button is in the toolbar.</p>
     ${optToggle('devToolbar', 'Dev kit button', 'Show the dev kit in the toolbar, next to plugins')}
-    <label class="opt"><span class="ol"><b>Developer experience</b><small>Adjusts the level of Slop’s developer tips.</small></span><span class="oc"><select class="inp" id="dev-experience">${nxDevExperienceOptions()}</select></span></label>
+    <label class="opt"><span class="ol"><b>Developer experience</b><small>Adjusts the level of slop’s developer tips.</small></span><span class="oc"><select class="inp" id="dev-experience">${nxDevExperienceOptions()}</select></span></label>
     ${optToggle('jsonViewer', 'JSON viewer', 'Show API responses as a tree you can fold, search with Ctrl+F and copy paths from')}
-    ${optToggle('devConsoleHello', 'Say hi in the console', 'When you open DevTools on a page, Slop leaves a note in its console')}
+    ${optToggle('devConsoleHello', 'Say hi in the console', 'When you open DevTools on a page, slop leaves a note in its console')}
   </section>`);
   $$('#sec-developer [data-key]', el).forEach(inp => inp.addEventListener('change', () => { S.settings[inp.dataset.key] = inp.checked; settingChanged(inp.dataset.key); }));
   $('#dev-experience', el).addEventListener('change', e => {
