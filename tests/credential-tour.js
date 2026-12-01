@@ -34,13 +34,22 @@ async function run() {
     const origin = 'https://localhost:' + port;
 
     function setup(sourceOrigin, password) {
+      document.querySelector('#onb')?.remove();
+      S.settings.sleepWhenLowMemory = false;
       window.credentialMessages = [];
       window.credentialOrigin = sourceOrigin;
       window.credentialPassword = password;
+      window.fillPrompt = () => document.querySelector('#pw-bar.show select[aria-label="Account"]')?.closest('#pw-bar');
+      window.waitForCredentialView = async (tab, reason) => {
+        for (let attempt = 0; attempt < 30; attempt++) {
+          if (tab.ready && tab.view && !tab.loading) return tab.view;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        throw new Error('Credential fixture did not load for ' + reason);
+      };
       window.openCredentialTab = (url, options) => {
         const tab = createTab(url, options);
-        tab.view.focus();
-        tab.view.addEventListener('console-message', event => credentialMessages.push(event.message));
+        tab.view?.addEventListener('console-message', event => credentialMessages.push(event.message));
         return tab;
       };
       window.pressPasswordField = async view => {
@@ -68,33 +77,37 @@ async function run() {
       view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
     }
 
-    async function save() {
-      const prompt = nxPwQueue[0];
+    function checkSavePrompt() {
+      const prompt = [...nxPwPrompts.values()].find(item => !item.fill);
       if (!prompt || prompt.origin !== credentialOrigin || prompt.username !== 'fixture-user') throw new Error('Password save prompt missing or misattributed');
-      document.querySelector('#pw-bar [data-a="save"]').click();
+    }
+
+    async function checkSaved() {
       const entries = await api.pw.list();
       if (entries.length !== 1 || await api.pw.reveal(entries[0].id) !== credentialPassword) throw new Error('Vault round-trip failed');
       window.credentialFill = credentialLogin;
     }
 
-    async function fill() {
+    async function checkFillPrompt() {
       const view = credentialFill.view;
-      for (let attempt = 0; attempt < 4 && !document.querySelector('.pw-fill-menu:not(.out)'); attempt++) {
+      for (let attempt = 0; attempt < 4 && !fillPrompt(); attempt++) {
         await pressPasswordField(view);
       }
-      const menu = document.querySelector('.pw-fill-menu:not(.out)');
+      const menu = fillPrompt();
       if (!menu || !menu.textContent.includes(credentialOrigin)) throw new Error('Browser password menu missing or misattributed');
       if (await view.executeJavaScript("Boolean(document.querySelector('nexio-autofill'))")) throw new Error('Browser inserted its account chooser into the page');
-      menu.querySelector('.mi').click();
-      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+
+    async function checkFilled() {
+      const view = credentialFill.view;
       if (await view.executeJavaScript("document.querySelector('#p').value") !== credentialPassword) throw new Error('Selected login was not filled');
 
       for (const next of [credentialOrigin + '/next', credentialOrigin.replace('localhost', '127.0.0.1')]) {
         await pressPasswordField(view);
-        if (!document.querySelector('.pw-fill-menu:not(.out)')) throw new Error('Password menu missing before navigation');
+        if (!fillPrompt()) throw new Error('Password menu missing before navigation');
         await view.loadURL(next);
         await new Promise(resolve => setTimeout(resolve, 250));
-        if (openPop?.el.classList.contains('pw-fill-menu')) throw new Error('Password menu survived document navigation');
+        if (fillPrompt()) throw new Error('Password menu survived document navigation');
         if (await view.executeJavaScript("document.querySelector('#p').value")) throw new Error('The new document received a password');
       }
       await view.loadURL(credentialOrigin + '/next');
@@ -107,15 +120,14 @@ async function run() {
         [credentialOrigin, { google: true }, 'Google partition']
       ]) {
         const tab = openCredentialTab(url, options);
-        await new Promise(resolve => setTimeout(resolve, 950));
-        await pressPasswordField(tab.view);
-        if (openPop?.el.classList.contains('pw-fill-menu')) throw new Error('Autofill appeared on ' + reason);
+        await pressPasswordField(await waitForCredentialView(tab, reason));
+        if (fillPrompt()) throw new Error('Autofill appeared on ' + reason);
       }
       if (!(await api.pw.setPin('4321')).ok) throw new Error('Could not set fixture PIN');
       await api.pw.lock();
       activate(credentialFill);
-      await pressPasswordField(credentialFill.view);
-      if (openPop?.el.classList.contains('pw-fill-menu')) throw new Error('Autofill appeared while vault was locked');
+      await pressPasswordField(await waitForCredentialView(credentialFill, 'vault lock'));
+      if (fillPrompt()) throw new Error('Autofill appeared while vault was locked');
       if (credentialMessages.some(message => message.includes(credentialPassword))) throw new Error('Credential appeared in the guest console');
       console.log('NEXIO-CREDENTIAL-TOUR-END');
     }
@@ -123,8 +135,10 @@ async function run() {
     const steps = [
       ['open', '(' + setup + ')(' + JSON.stringify(origin) + ',' + JSON.stringify(password) + ')', 1300],
       ['submit', '(' + submit + ')()', 1200],
-      ['save', '(' + save + ')()', 1300],
-      ['fill', '(' + fill + ')()', 350],
+      ['save', '(' + checkSavePrompt + ')()', 500, false, '#pw-bar.show [data-a="save"]'],
+      ['saved', '(' + checkSaved + ')()', 350],
+      ['fill', '(' + checkFillPrompt + ')()', 500, false, '#pw-bar.show [data-a="save"]'],
+      ['filled', '(' + checkFilled + ')()', 350],
       ['exclusions', '(' + checkExcluded + ')()', 350]
     ];
 

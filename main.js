@@ -294,7 +294,10 @@ function createWindow() {
   showShell(win);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   if (DEBUG) win.webContents.on('console-message', e => console.log('[renderer]', e.level, e.message, e.lineNumber));
-  if (SHOT_DIR) require('./tests/run-shots')(win, SHOT_DIR);
+  if (SHOT_DIR) require('./tests/run-shots')(win, SHOT_DIR, {
+    extraWindow: () => [...extraWins].find(w => !w.isDestroyed()),
+    processMemory
+  });
 
   hardenShell(win);
   const me = win;
@@ -408,35 +411,6 @@ function processMemory() {
   }));
 }
 
-function runShots() {
-  const dir = process.env.EMI_SHOTS;
-  const steps = JSON.parse(process.env.EMI_STEPS || '[]');
-  if (process.env.EMI_SIZE) { const [w, h] = process.env.EMI_SIZE.split('x').map(Number); win.unmaximize(); win.setSize(w, h); }
-  win.webContents.once('did-finish-load', async () => {
-    const wait = ms => new Promise(r => setTimeout(r, ms));
-    await wait(+process.env.EMI_SHOT_DELAY || 2600);
-    for (const [name, js, ms, extraWindow] of steps) {
-      try {
-        const target = extraWindow === true && !app.isPackaged ? [...extraWins].find(w => !w.isDestroyed()) : win;
-        if (js) await target.webContents.executeJavaScript(js);
-      } catch (e) { console.log('step error', name, e.message); }
-      await wait(ms || 1200);
-      const captureTimeout = setTimeout(() => {
-        console.error('shot timed out', name, { visible: win?.isVisible() });
-        app.exit(1);
-      }, 12000);
-      try {
-        const img = await win.webContents.capturePage();
-        fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG());
-        console.log('shot', name);
-        if (process.env.EMI_METRICS) console.log('METRICS ' + name + ' ' + JSON.stringify(processMemory()));
-      } finally {
-        clearTimeout(captureTimeout);
-      }
-    }
-    app.quit();
-  });
-}
 
 /* ------------------------------------------------------------------ */
 /*  Ad blocking, HTTPS-only, plugins                                   */
@@ -1212,18 +1186,13 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('did-start-navigation', details => {
     if (!details.isMainFrame) return;
     clearGesturePress(wc);
-    clearPasswordPrompts(wc);
     cancelPermissions(wc);
   });
   wc.on('did-navigate-in-page', details => {
     if (details.isMainFrame) cancelPermissions(wc);
   });
-  function cancelDocumentRequests() {
-    clearPasswordPrompts(wc);
-    cancelPermissions(wc);
-  }
-  wc.on('destroyed', cancelDocumentRequests);
-  wc.on('render-process-gone', cancelDocumentRequests);
+  wc.on('destroyed', () => cancelPermissions(wc));
+  wc.on('render-process-gone', () => cancelPermissions(wc));
   wc.on('dom-ready', () => injectIntoPage(wc));
   // Ctrl + mouse wheel zoom
   wc.on('zoom-changed', (_ev, dir) => sendTo(guestOwner(wc), 'zoom-wheel', { wcId: wc.id, dir }));

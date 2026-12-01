@@ -573,7 +573,7 @@ function activate(t) {
   if (t.internal === 'newtab') setTimeout(() => { if (active === t) $('#nt-q')?.focus(); }, 40);
   else if (!t.internal && t.view) setTimeout(() => {
     const focused = document.activeElement;
-    if (active === t && !t.internal && focused !== $('#url') && !viewportControls.contains(focused)) t.view?.focus();
+    if (active === t && !t.internal && t.ready && focused !== $('#url') && !viewportControls.contains(focused)) t.view?.focus();
   }, 30);
 }
 
