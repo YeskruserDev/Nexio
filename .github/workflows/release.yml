@@ -37,7 +37,7 @@ jobs:
           if ($signature.Status -ne 'Valid') { throw "Installer signature: $($signature.Status)" }
       - name: Smoke-test the packaged browser
         run: node tests/release-smoke.js dist/win-unpacked/Nexio.exe
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexio-windows
           path: dist/Nexio-Setup.exe
@@ -72,7 +72,7 @@ jobs:
           nexio="$(find "$smoke" -type f -name nexio -print -quit)"
           test -x "$nexio"
           xvfb-run -a node tests/release-smoke.js "$nexio"
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nexio-linux
           path: |
