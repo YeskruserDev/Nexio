@@ -41,7 +41,8 @@ test('reads the old format and keeps the vault and recovery copy encrypted', t =
   const vault = open();
   assert.equal(vault.get(entry.id).password, password);
   vault.upsert(origin, 'another', 'new password');
-  assert.equal(JSON.parse(safeStorage.decryptString(fs.readFileSync(file))).version, 1);
+  assert.equal(fs.readFileSync(file).subarray(0, 9).toString(), 'NXVAULT2\0');
+  assert.equal(open().get(entry.id).password, password);
   const backup = fs.readFileSync(file + '.bak');
   assert.equal(backup.includes(password), false);
   assert.equal(fs.readFileSync(file).includes(password), false);
@@ -52,6 +53,19 @@ test('reads the old format and keeps the vault and recovery copy encrypted', t =
   recovered.upsert(origin, 'another', 'recovered password');
   assert.deepEqual(fs.readFileSync(file + '.bak'), backup);
   assert.equal(open().forOrigin(origin).length, 2);
+});
+
+test('rejects a changed authenticated payload without overwriting it', t => {
+  const { file, open } = fixture(t);
+  const vault = open();
+  const { id } = vault.upsert(origin, 'account', password);
+  const damaged = fs.readFileSync(file);
+  damaged[damaged.length - 1] ^= 1;
+  fs.writeFileSync(file, damaged);
+  const reopened = open();
+  assert.throws(() => reopened.get(id), /storage is unavailable/);
+  assert.equal(reopened.broken, true);
+  assert.deepEqual(fs.readFileSync(file), damaged);
 });
 
 test('PIN guards reads and writes after restarting', t => {
@@ -72,6 +86,61 @@ test('PIN guards reads and writes after restarting', t => {
   assert.equal(locked.get(id).password, password);
   locked.lock();
   assert.throws(() => locked.get(id), /Unlock the password vault/);
+});
+
+test('a live vault backs up its last ciphertext if the file on disk changes', t => {
+  const { file, open } = fixture(t);
+  const vault = open();
+  const { id } = vault.upsert(origin, '', password);
+  const original = fs.readFileSync(file);
+
+  fs.writeFileSync(file, JSON.stringify({ password }));
+  vault.edit(id, { password: 'updated fixture password' });
+  assert.deepEqual(fs.readFileSync(file + '.bak'), original);
+
+  fs.writeFileSync(file, 'damaged');
+  assert.equal(open().get(id).password, password);
+});
+
+test('recovery uses the current PIN after adding, changing or removing it', t => {
+  const { file, open } = fixture(t);
+  const vault = open();
+  const { id } = vault.upsert(origin, '', password);
+  vault.setPin('1234');
+  fs.writeFileSync(file, 'damaged');
+
+  const recovered = open();
+  assert.throws(() => recovered.get(id), /Unlock the password vault/);
+  assert.equal(recovered.unlock('1234').ok, true);
+  recovered.setPin('5678');
+  fs.writeFileSync(file, 'damaged');
+
+  const changed = open();
+  assert.equal(changed.unlock('1234').error, 'Wrong PIN');
+  assert.equal(changed.unlock('5678').ok, true);
+  changed.setPin('');
+  fs.writeFileSync(file, 'damaged');
+  assert.equal(open().get(id).password, password);
+});
+
+test('a failed backup refresh cannot restore the old PIN policy', t => {
+  const { file, open } = fixture(t);
+  const vault = open();
+  const { id } = vault.upsert(origin, '', password);
+  vault.upsert(origin, 'second', password);
+  assert.equal(fs.existsSync(file + '.bak'), true);
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === file + '.bak') throw new Error('could not install backup');
+    return rename(from, to);
+  });
+
+  vault.setPin('1234');
+  assert.equal(fs.existsSync(file + '.bak'), false);
+  const reopened = open();
+  assert.throws(() => reopened.get(id), /Unlock the password vault/);
+  assert.equal(reopened.unlock('1234').ok, true);
+  assert.equal(reopened.get(id).password, password);
 });
 
 test('failed writes roll back and unavailable encryption disables access', t => {

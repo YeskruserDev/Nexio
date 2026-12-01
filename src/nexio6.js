@@ -210,9 +210,8 @@ api.on('store-sync', d => {
     applySettings();
     if (typeof nxApplyVTabs === 'function') nxApplyVTabs();
     if (active && active.internal && (theme !== S.settings.theme || active.internal !== 'settings')) renderInternal(active.internal);
-  } else if (key === 'bookmarks' && Array.isArray(value)) { S.bookmarks = value; renderBookmarksBar(); updateNav(); }
+  } else if (key === 'bookmarks') { loadBookmarkLibrary(value); renderBookmarksBar(); updateNav(); refreshBookmarkLibrary(); }
   else if (key === 'history' && Array.isArray(value)) S.history = value;
-  else if (key === 'downloads' && Array.isArray(value)) S.downloads = value;
 });
 const nxTabMenu6 = tabMenu;
 tabMenu = function (t, e) {
@@ -223,7 +222,7 @@ tabMenu = function (t, e) {
   const dup = [...$$('.mi', m)].find(b => /Duplicate/.test(b.textContent));
   const add = [];
   if (tabs.length > 1) add.push(mk('tearoff', 'Move to new window', () => nxMoveTabToWindow(t, null)));
-  if (!t.internal && /^https?:/.test(t.url || '') && !t.pinned) add.push(mk('snooze', 'Snooze tab…', () => setTimeout(() => nxSnoozeMenu(t, e), 40)));
+  if (!t.internal && !t.google && !t.incognito && /^https?:/.test(t.url || '') && !t.pinned) add.push(mk('snooze', 'Snooze tab…', () => setTimeout(() => nxSnoozeMenu(t, e), 40)));
   api.winList().then(list => {
     if (!m.isConnected) return;
     list.slice(0, 4).forEach((w, i) => { const b = mk('window', `Move to window ${i + 2}`, () => nxMoveTabToWindow(t, null, w.id)); (add[0] || dup || $('.mi', m)).after(b); });
@@ -239,6 +238,7 @@ function nxSnoozeMenu(t, e) {
   showMenu(null, opts.map(([label, until]) => ({ icon: 'snooze', label, run: () => nxSnooze(t, until, label) })), { at: { x: e.clientX, y: e.clientY } });
 }
 function nxSnooze(t, until, label) {
+  if (t.google || t.incognito) return;
   const s = S.settings;
   s.snoozed = [...(s.snoozed || []), { url: t.url, title: t.title, until }];
   saveSettings();
@@ -338,13 +338,120 @@ createTab = function (url, o = {}) {
   const t = nxCreateTab6(url, o);
   // opening a page you already have open? offer to jump to it instead
   if (o.dupCheck !== false && typeof url === 'string' && /^https?:/.test(url) && !o.background) {
-    const twin = tabs.find(x => x !== t && !x.closing && x.url === url && x.incognito === t.incognito);
+    const twin = tabs.find(x => x !== t && !x.closing && x.url === url && x.incognito === t.incognito && x.google === t.google);
     if (twin) nxToast('This page is already open in another tab', '', [{ label: 'Switch to it', run: () => { closeTab(t); activate(twin); } }], 5000);
   }
   return t;
 };
 
-/* ------------------------------------------------------------ the new setup wizard */
+/* ------------------------------------------------------------ first-run feature tour
+   A non-modal guided panel that shows off the Nexio-only features and lets you
+   actually try each one live (Try it fires the real action). Runs once after setup,
+   and can be replayed from the command palette. */
+function nxFirstRunTour(onDone) {
+  if ($('#first-run-tour')) return;
+  const s = S.settings;
+  const feat = (ic, title, key, body, tryObj) => ({ kind: 'feature', ic, title, key, body, try: tryObj });
+  const steps = [
+    {
+      kind: 'hero', render: () => `<div class="nxt-logo">${logoSvg()}</div>
+        <h2>Welcome to Nexio</h2>
+        <p>You’re all set up. Here are the things Nexio does that your old browser didn’t — hit <b>Try&nbsp;it</b> on any of them and watch it happen.</p>`
+    },
+    feat('network', 'Site graph', 'Ctrl+Alt+G',
+      'Every page you open joins a live map that shows how the sites you browse link together — perfect for retracing your steps out of a rabbit hole.',
+      { label: 'Open the graph', run: () => nxToggleSiteGraph() }),
+    feat('command', 'Command palette', 'Ctrl+Shift+P',
+      'One box for everything: jump to a tab, flip a setting, or run any action just by typing its name. The fastest way around Nexio.',
+      { label: 'Open the palette', run: () => openPalette() }),
+    feat('bookmark', 'A real bookmarks library', 'Ctrl+Shift+O',
+      'Folders, drag-and-drop and instant search — not a cramped little dropdown. Press <kbd class="k">Ctrl+D</kbd> any time to save the page you’re on.',
+      { label: 'Open bookmarks', run: () => openBookmarkLibrary() }),
+    feat('palette', 'Themes that restyle everything', 'Ctrl+Shift+→',
+      'Dozens of themes, each with its own animated new-tab page. Cycle through them and the whole browser changes instantly.',
+      { label: 'Next theme', keep: true, run: () => cycleTheme(1) }),
+    feat('sidebar', 'Apps in the sidebar', '',
+      'Dock ChatGPT, WhatsApp, Discord and a notepad beside any page, so you never lose your place switching tabs.',
+      { label: 'Show the sidebar', run: () => { s.sidebar = true; saveSettings(); if (typeof nxRenderSidebar === 'function') nxRenderSidebar(); } }),
+    feat('shieldcheck', 'Built-in proxy & Tor', '',
+      'Route your traffic through a proxy or the Tor network straight from the toolbar — no extension, no account, no setup.',
+      { label: 'Open browser proxy', run: () => vpnPopover() }),
+    feat('target', 'Focus sessions', 'Ctrl+Shift+F',
+      'Block the sites that eat your time for a set timer, for when you actually need to get something done.',
+      { label: 'Start one', run: () => nxFocusMenu() })
+  ];
+  if (s.slop) steps.push({
+    kind: 'feature', ic: 'smile', img: 'assets/slop/deadpan.png', title: 'Meet slop', key: '',
+    body: 'You turned on slop — a cat who wanders around, reacts to the sites you visit and keeps you company. Click him to pet, double-click to make him dance. He’ll say hi in a moment.'
+  });
+  steps.push({
+    kind: 'hero', render: () => `<div class="nxt-done">${icon('check')}</div>
+      <h2>That’s the tour${s.userName ? ', ' + esc(s.userName) : ''}</h2>
+      <p>Replay it any time — open the command palette (<kbd class="k">Ctrl+Shift+P</kbd>) and search for <b>tour</b>.</p>`
+  });
+
+  const nFeat = steps.filter(x => x.kind === 'feature').length;
+  let i = 0, closed = false;
+  const w = document.createElement('div');
+  w.id = 'first-run-tour';
+  w.className = 'nx-tour';
+  w.setAttribute('role', 'dialog');
+  w.setAttribute('aria-label', 'Nexio feature tour');
+  w.innerHTML = `<div class="nxt-card" role="document">
+      <button class="nxt-x" aria-label="Close tour">${icon('x')}</button>
+      <div class="nxt-head"><span class="nxt-eyebrow"></span><div class="nxt-dots"></div></div>
+      <div class="nxt-stage"></div>
+      <div class="nxt-foot"><button class="btn nxt-skip">Skip tour</button>
+        <div class="nxt-adv"><button class="btn nxt-try"></button><button class="btn primary nxt-next"></button></div></div>
+    </div>`;
+  document.body.appendChild(w);
+  const stage = $('.nxt-stage', w), dots = $('.nxt-dots', w);
+  dots.innerHTML = steps.map((_, k) => `<button class="nxt-dot" data-k="${k}" aria-label="Step ${k + 1}"></button>`).join('');
+
+  const done = () => {
+    if (closed) return; closed = true;
+    w._close = null;
+    w.classList.add('out');
+    setTimeout(() => w.remove(), dur(260) + 30);
+    if (typeof onDone === 'function') onDone();
+  };
+  w._close = done;
+
+  const show = dir => {
+    const st = steps[i];
+    stage.classList.remove('in-l', 'in-r'); void stage.offsetWidth;
+    if (st.kind === 'hero') stage.innerHTML = `<div class="nxt-hero">${st.render()}</div>`;
+    else {
+      const badge = st.img ? `<img src="${st.img}" alt="">` : icon(st.ic);
+      stage.innerHTML = `<div class="nxt-feature"><div class="nxt-badge">${badge}</div>
+        <div class="nxt-text"><h3>${esc(st.title)}${st.key ? `<kbd class="k">${st.key}</kbd>` : ''}</h3><p>${st.body}</p></div></div>`;
+    }
+    stage.classList.add(dir < 0 ? 'in-l' : 'in-r');
+    hydrateIcons(stage);
+    w.dataset.step = i;
+    const fIdx = steps.slice(0, i + 1).filter(x => x.kind === 'feature').length;
+    $('.nxt-eyebrow', w).textContent = st.kind === 'hero' ? 'Nexio tour' : `Feature ${fIdx} of ${nFeat}`;
+    $$('.nxt-dot', dots).forEach((d, k) => { d.classList.toggle('on', k === i); d.classList.toggle('done', k < i); });
+    const tryBtn = $('.nxt-try', w), last = i === steps.length - 1;
+    if (st.try) { tryBtn.style.display = ''; tryBtn.classList.remove('tried'); tryBtn.innerHTML = `${icon('sparkle')}<span>${st.try.label}</span>`; }
+    else tryBtn.style.display = 'none';
+    $('.nxt-next', w).textContent = last ? 'Start browsing' : i === 0 ? 'Show me around' : 'Next';
+    $('.nxt-skip', w).style.display = last ? 'none' : '';
+  };
+
+  $('.nxt-x', w).onclick = done;
+  $('.nxt-skip', w).onclick = done;
+  $('.nxt-next', w).onclick = () => { if (i >= steps.length - 1) return done(); i++; show(1); };
+  $('.nxt-try', w).onclick = () => {
+    const st = steps[i]; if (!st.try) return;
+    try { st.try.run(); } catch (e) { }
+    if (!st.try.keep) { const b = $('.nxt-try', w); b.classList.add('tried'); b.innerHTML = `${icon('check')}<span>Nice</span>`; }
+  };
+  $$('.nxt-dot', dots).forEach(d => d.onclick = () => { const k = +d.dataset.k; if (k !== i) { const dir = k < i ? -1 : 1; i = k; show(dir); } });
+  w.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(); } });
+  requestAnimationFrame(() => { w.classList.add('show'); show(1); setTimeout(() => $('.nxt-next', w).focus(), dur(260)); });
+}
+
 nxOnboarding = async function () {
   if ($('#onb')) return;
   const sources = await api.importDetect().catch(() => []);
@@ -352,52 +459,71 @@ nxOnboarding = async function () {
   const w = document.createElement('div');
   w.id = 'onb';
   w.className = 'onb2';
-  const PICKS = ['xeno', 'vice', 'lagoon', 'deepwave', 'plaza', 'pocket', 'p5', 'midnight', 'purple', 'sakura', 'matrix', 'light'];
-  const STEPS = [['Welcome', 'sparkle'], ['Your look', 'palette'], ['About you', 'smile'], ['Bring your stuff', 'import'], ['Superpowers', 'crown'], ['Default browser', 'globe'], ['Ready', 'rocket2']];
+  const PICKS = ['iced-graphite', 'iced-slate', 'iced-ember', 'iced-frost', 'iced-light', 'xeno', 'vice', 'lagoon', 'plaza', 'pocket', 'p5', 'midnight'];
+  const STEPS = ['Welcome', 'Theme', 'About you', 'Import', 'Features', 'Default browser', 'Done'];
   const mock = () => `<div class="onb-mock"><div class="mk-top"><span class="mk-logo">${logoSvg()}</span><span class="mk-tab on"><i></i>New tab</span><span class="mk-tab"><i></i>Music</span><span class="mk-tab"><i></i>Docs</span></div>
     <div class="mk-bar"><span></span><span></span><span class="mk-url">Search or enter address</span></div>
     <div class="mk-page"><div class="mk-scene"></div><b class="mk-clock">${new Date().toTimeString().slice(0, 5)}</b><span class="mk-greet">${esc(s.userName ? 'Hi, ' + s.userName : 'Welcome back')}</span><span class="mk-search"></span><div class="mk-tiles">${'<i></i>'.repeat(6)}</div></div></div>`;
+  const FEATURES = [
+    ['adblock', 'shieldcheck', 'Ad and tracker blocker', 'Uses uBlock Origin’s filter lists'],
+    ['yt', 'play', 'YouTube ad skipper', 'Skips video ads when they start'],
+    ['passwordManager', 'key', 'Password manager', 'Encrypted on this PC, fills logins for you'],
+    ['searchSuggest', 'search', 'Search suggestions', 'Sends what you type to your search engine'],
+    ['sidebar', 'sidebar', 'Sidebar', 'ChatGPT, WhatsApp, Discord and notes on the side'],
+    ['memorySaver', 'cpu', 'Memory saver', 'Puts tabs you haven’t used in a while to sleep'],
+    ['slop', 'smile', 'slop', 'A cat who wanders around and talks while you browse']
+  ];
+  const featureOn = k => k === 'yt' ? (s.plugins || {})['yt-adskip'] !== false : k === 'memorySaver' ? !!+s.memorySaver : !!s[k];
   const steps = [
-    () => `<div class="onb-hero"><div class="onb-orbit"><div class="onb-logo">${logoSvg()}</div><i></i><i></i><i></i></div><h1>Welcome to <span class="grad">Nexio</span></h1>
-      <p class="onb-type">A browser that’s <span id="onb-word">fast.</span></p><button class="btn primary big" data-next>${icon('rocket2')}Let’s set it up</button><small class="onb-time">Takes about 30 seconds</small></div>`,
-    () => `<h2>${icon('palette')}Pick your look</h2><p class="onb-sub">Every theme comes with its own animated new tab page. Change it any time.</p>
-      <div class="onb-look">${mock()}<div class="onb-themes">${PICKS.filter(k => THEMES[k]).map((k, n) => `<button class="onb-theme ${s.theme === k ? 'on' : ''}" data-theme-pick="${k}" style="animation-delay:${dur(n * 35)}ms"><span class="pv pv-${k}" style="background:${THEMES[k].bg}"><i style="background:${THEMES[k].accent}"></i><i style="background:${THEMES[k].panel2}"></i></span><b>${esc(THEMES[k].name)}</b></button>`).join('')}</div></div>
-      <label class="onb-row"><span>${icon('sparkle')}Animated live wallpaper</span><span class="switch"><input type="checkbox" id="onb-live" ${s.liveWallpaper !== 'off' ? 'checked' : ''}><b></b></span></label>`,
-    () => `<h2>${icon('smile')}A bit about you</h2><p class="onb-sub">Nexio greets you by name and fits how you like to work.</p>
-      <label class="onb-name"><small>What should Nexio call you?</small><input class="inp" id="onb-name" maxlength="24" placeholder="Your name (optional)" value="${esc(s.userName || '')}" spellcheck="false"></label>
-      <div class="onb-choice"><small>Tabs</small><div class="onb-cards">
-        <button class="onb-card2 ${!s.verticalTabs ? 'on' : ''}" data-vt="0"><span class="lay lay-h"><i></i><i></i><i></i><b></b></span><b>On top</b><small>The classic</small></button>
-        <button class="onb-card2 ${s.verticalTabs ? 'on' : ''}" data-vt="1"><span class="lay lay-v"><i></i><i></i><i></i><b></b></span><b>On the side</b><small>Great for lots of tabs</small></button></div></div>
-      <div class="onb-choice"><small>Motion</small><div class="onb-cards three">
-        ${[['silky', 'sparkle', 'Silky', 'All the animations'], ['balanced', 'gauge', 'Balanced', 'Smooth and light'], ['extreme', 'rocket', 'Extreme', 'Max speed, less eye candy']].map(([k, ic, t, d]) => `<button class="onb-card2 ${(s.perfMode || 'balanced') === k ? 'on' : ''}" data-perf="${k}"><span class="pw-i">${icon(ic)}</span><b>${t}</b><small>${d}</small></button>`).join('')}</div></div>`,
-    () => `<h2>${icon('import')}Bring your stuff</h2><p class="onb-sub">Copy bookmarks and history from the browser you used before.</p>
-      <div class="onb-list">${sources.length ? sources.map((x, i) => `<label class="imp-src"><input type="radio" name="onbsrc" value="${i}" ${i === 0 ? 'checked' : ''}><span class="imp-mark">${BROWSER_MARK[x.id] || '?'}</span><span class="imp-name"><b>${esc(x.browser)}</b><small>${esc(x.profile)}</small></span><i class="imp-dot"></i></label>`).join('') : '<div class="imp-none">No other browsers found — no problem!</div>'}</div>
+    () => `<div class="onb-hero"><div class="onb-logo">${logoSvg()}</div><h1>Welcome to Nexio</h1>
+      <p>Pick a theme, bring your bookmarks over and you’re done. Everything here can be changed later in Settings.</p><button class="btn primary big" data-next>Get started</button></div>`,
+    () => `<h2>Pick a theme</h2><p class="onb-sub">Each theme has its own new tab page. You can switch whenever.</p>
+      <div class="onb-look">${mock()}<div class="onb-themes">${PICKS.filter(k => THEMES[k]).map(k => `<button class="onb-theme ${s.theme === k ? 'on' : ''}" data-theme-pick="${k}"><span class="pv pv-${k}" style="background:${THEMES[k].bg}"><i style="background:${THEMES[k].accent}"></i><i style="background:${THEMES[k].panel2}"></i></span><b>${esc(THEMES[k].name)}</b></button>`).join('')}</div></div>
+      <label class="onb-row"><span>Animated background on the new tab</span><span class="switch"><input type="checkbox" id="onb-live" ${s.liveWallpaper !== 'off' ? 'checked' : ''}><b></b></span></label>`,
+    () => `<h2>About you</h2><p class="onb-sub">All optional. Your name only shows up on the new tab page.</p>
+      <label class="onb-name"><small>What should Nexio call you?</small><input class="inp" id="onb-name" maxlength="24" placeholder="Name" value="${esc(s.userName || '')}" spellcheck="false"></label>
+      <div class="onb-choice"><small>Where do tabs go?</small><div class="onb-cards">
+        <button class="onb-card2 ${!s.verticalTabs ? 'on' : ''}" data-vt="0"><span class="lay lay-h"><i></i><i></i><i></i><b></b></span><b>On top</b><small>Like every other browser</small></button>
+        <button class="onb-card2 ${s.verticalTabs ? 'on' : ''}" data-vt="1"><span class="lay lay-v"><i></i><i></i><i></i><b></b></span><b>On the side</b><small>Easier with 20+ tabs open</small></button></div></div>
+      <div class="onb-choice"><small>How much animation?</small><div class="onb-cards three">
+        ${[['silky', 'Silky', 'All of it'], ['balanced', 'Balanced', 'The default'], ['extreme', 'Extreme', 'Almost none, for older PCs']].map(([k, t, d]) => `<button class="onb-card2 ${(s.perfMode || 'balanced') === k ? 'on' : ''}" data-perf="${k}"><b>${t}</b><small>${d}</small></button>`).join('')}</div></div>
+      <label class="onb-row"><span>I build websites <small>(adds the dev kit to the toolbar)</small></span><span class="switch"><input type="checkbox" id="onb-dev" ${s.devToolbar ? 'checked' : ''}><b></b></span></label>
+      <div id="onb-dev-question" ${s.devToolbar ? '' : 'hidden'}><label class="onb-row"><span>Developer experience <small>(optional)</small></span><select class="inp" id="onb-dev-experience">${nxDevExperienceOptions()}</select></label></div>`,
+    () => `<h2>Import</h2><p class="onb-sub">Copy bookmarks and history from the browser you used before. It all stays on this PC.</p>
+      <div class="onb-list">${sources.length ? sources.map((x, i) => `<label class="imp-src"><input type="radio" name="onbsrc" value="${i}" ${i === 0 ? 'checked' : ''}><span class="imp-mark">${BROWSER_MARK[x.id] || '?'}</span><span class="imp-name"><b>${esc(x.browser)}</b><small>${esc(x.profile)}</small></span><i class="imp-dot"></i></label>`).join('') : '<div class="imp-none">Didn’t find another browser on this PC. You can skip this step.</div>'}</div>
       <div class="onb-status" id="onb-imp"></div>
-      ${sources.length ? `<button class="btn" id="onb-import">${icon('import')}Import now</button>` : ''}`,
-    () => `<h2>${icon('crown')}Superpowers</h2><p class="onb-sub">Turn on what you like. All free, all private.</p>
-      <div class="onb-powers">${[['adblock', 'shieldcheck', 'Ad & tracker blocker', 'Faster, cleaner pages'], ['yt', 'play', 'YouTube ad skipper', 'Skips video ads automatically'], ['passwordManager', 'key', 'Password manager', 'Encrypted, with autofill'], ['searchSuggest', 'search', 'Search suggestions', 'Ideas as you type'], ['sidebar', 'sidebar', 'Sidebar', 'Chat, music & notes on the side'], ['memorySaver', 'cpu', 'Memory saver', 'Sleeps tabs you aren’t using']]
-        .map(([k, ic, t, d], n) => `<label class="onb-power" style="animation-delay:${dur(n * 50)}ms"><span class="pw-i">${icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${k === 'yt' ? ((s.plugins || {})['yt-adskip'] !== false ? 'checked' : '') : k === 'sidebar' ? (s.sidebar ? 'checked' : '') : k === 'memorySaver' ? (+s.memorySaver ? 'checked' : '') : (s[k] ? 'checked' : '')}><b></b></span></label>`).join('')}</div>`,
-    () => `<h2>${icon('globe')}Make Nexio your default</h2><p class="onb-sub">Links you click in other apps will open in Nexio.</p>
-      <div class="onb-default"><div class="onb-logo small">${logoSvg()}</div><button class="btn primary big" id="onb-default">${icon('check')}Set as default browser</button><small>${navigator.platform.startsWith('Win') ? 'Windows opens its Default apps page — pick Nexio there.' : ''}</small></div>`,
-    () => `<div class="onb-hero done"><div class="onb-check">${icon('check')}</div><h1>You’re all set${s.userName ? ', ' + esc(s.userName) : ''}!</h1>
-      <div class="onb-summary">${[[icon('palette'), (THEMES[s.theme] || {}).name || 'Custom theme'], [icon(s.verticalTabs ? 'vtabs' : 'tabs'), s.verticalTabs ? 'Side tabs' : 'Top tabs'], [icon('gauge'), { silky: 'Silky', balanced: 'Balanced', extreme: 'Extreme' }[s.perfMode] || 'Balanced'], [icon('shieldcheck'), s.adblock !== false ? 'Ad blocker on' : 'Ad blocker off']].map(([i, t], n) => `<span style="animation-delay:${dur(200 + n * 90)}ms">${i}${esc(t)}</span>`).join('')}</div>
-      <p>Tip: <kbd class="k">Ctrl</kbd>+<kbd class="k">Shift</kbd>+<kbd class="k">P</kbd> opens the command palette, and you can drag a tab out to give it its own window.</p><button class="btn primary big" data-finish>${icon('rocket2')}Start browsing</button></div>`
+      ${sources.length ? `<button class="btn" id="onb-import">Import</button>` : ''}`,
+    () => `<h2>Features</h2><p class="onb-sub">Turn off whatever you don’t want. These are all in Settings later too.</p>
+      <div class="onb-powers">${FEATURES.map(([k, ic, t, d]) => `<label class="onb-power"><span class="pw-i">${k === 'slop' ? '<img src="assets/slop/deadpan.png" alt="">' : icon(ic)}</span><span class="pw-t"><b>${t}</b><small>${d}</small></span><span class="switch"><input type="checkbox" data-power="${k}" ${featureOn(k) ? 'checked' : ''}><b></b></span></label>`).join('')}</div>`,
+    () => `<h2>Default browser</h2><p class="onb-sub">Make links from other apps open in Nexio.</p>
+      <div class="onb-default"><button class="btn primary big" id="onb-default">Set Nexio as default</button><small>${navigator.platform.startsWith('Win') ? 'Windows will open its Default apps page. Pick Nexio there.' : ''}</small></div>`,
+    () => `<div class="onb-hero done">${s.slop ? '<img class="onb-slop" src="assets/slop/deadpan.png" alt="slop">' : `<div class="onb-logo">${logoSvg()}</div>`}<h1>That’s it${s.userName ? ', ' + esc(s.userName) : ''}.</h1>
+      <p class="onb-summary">${esc([(THEMES[s.theme] || {}).name || 'Custom theme', s.verticalTabs ? 'tabs on the side' : 'tabs on top', ({ silky: 'silky', balanced: 'balanced', extreme: 'extreme' }[s.perfMode] || 'balanced') + ' motion', s.adblock !== false ? 'ad blocker on' : 'ad blocker off'].join(', '))}.</p>
+      <button class="btn primary big" data-finish>Finish setup</button></div>`
   ];
   let i = 0;
-  w.innerHTML = `<canvas class="onb-bg"></canvas><div class="onb-glow"></div>
+  w.innerHTML = `<canvas class="onb-bg"></canvas>
     <div class="onb-card"><aside class="onb-rail"><div class="onb-brand"><span class="onb-logo small">${logoSvg()}</span><b>Nexio</b></div>
-      <ol class="onb-steps">${STEPS.map(([t, ic], k) => `<li data-k="${k}"><span class="st-i">${icon(ic)}</span><span>${t}</span></li>`).join('')}</ol>
+      <ol class="onb-steps">${STEPS.map((t, k) => `<li data-k="${k}"><span class="st-i"><em>${k + 1}</em>${icon('check')}</span><span>${t}</span></li>`).join('')}</ol>
       <small class="onb-by">Made by emilio p</small></aside>
     <div class="onb-main"><div class="onb-body"></div><div class="onb-foot"><div class="onb-prog"><i></i></div><button class="btn" data-skip>Skip setup</button><button class="btn" data-back>Back</button><button class="btn primary" data-next>Next</button></div></div></div>`;
   hydrateIcons(w);
   document.body.appendChild(w);
-  const bgScene = () => { if (typeof FX !== 'object' || S.settings.perfMode === 'extreme') return; FX.startLive($('.onb-bg', w), nxLiveKind() || 'aurora'); };
+  const bgScene = () => { if (typeof FX !== 'object') return; const k = S.settings.perfMode === 'extreme' ? null : nxLiveKind(); const cv = $('.onb-bg', w); if (k) FX.startLive(cv, k); else { FX.stopLive(); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); } };
   bgScene();
   const body = $('.onb-body', w);
-  let wordTimer = null;
-  const finish = () => { clearInterval(wordTimer); s.onboarded = true; saveSettings(); w.classList.add('out'); setTimeout(() => { w.remove(); if (active && active.internal === 'newtab') renderInternal('newtab'); }, dur(450) + 50); };
+  const finish = () => {
+    if (w.classList.contains('out')) return;
+    s.onboarded = true;
+    saveSettings();
+    w.classList.add('out');
+    setTimeout(() => {
+      w.remove();
+      if (active?.internal === 'newtab') renderInternal('newtab');
+      nxFirstRunTour(() => setTimeout(nxSlopMaybeIntro, 400));
+    }, dur(450) + 50);
+  };
   const show = dir => {
-    clearInterval(wordTimer);
     body.classList.remove('in-l', 'in-r'); void body.offsetWidth;
     body.innerHTML = steps[i]();
     body.classList.add(dir < 0 ? 'in-l' : 'in-r');
@@ -409,8 +535,6 @@ nxOnboarding = async function () {
     $('.onb-foot [data-next]', w).style.display = i === 0 || i === steps.length - 1 ? 'none' : '';
     $('[data-skip]', w).style.display = i === steps.length - 1 ? 'none' : '';
     bind();
-    if (i === 0) { const words = ['fast.', 'private.', 'beautiful.', 'yours.']; let k = 0; wordTimer = setInterval(() => { const el = $('#onb-word', body); if (!el) return clearInterval(wordTimer); k = (k + 1) % words.length; el.classList.remove('swap'); void el.offsetWidth; el.textContent = words[k]; el.classList.add('swap'); }, 1600); }
-    if (i === steps.length - 1) nxConfetti();
   };
   const bind = () => {
     $$('[data-next]', body).forEach(b => b.onclick = () => { i++; show(1); });
@@ -418,7 +542,6 @@ nxOnboarding = async function () {
     $$('[data-theme-pick]', body).forEach(b => b.onclick = () => {
       applyTheme(b.dataset.themePick);
       $$('[data-theme-pick]', body).forEach(x => x.classList.toggle('on', x === b));
-      const mk = $('.onb-mock', body); if (mk) { mk.classList.remove('bump'); void mk.offsetWidth; mk.classList.add('bump'); }
       bgScene();
     });
     const live = $('#onb-live', body); if (live) live.onchange = () => { s.liveWallpaper = live.checked ? 'auto' : 'off'; saveSettings(); bgScene(); };
@@ -432,7 +555,7 @@ nxOnboarding = async function () {
       imp.disabled = true; $('#onb-imp', body).innerHTML = `<span class="spinner"></span>Importing from ${esc(src.browser)}…`;
       const r = await api.importRun(src.idx, { bookmarks: true, history: true });
       const { nb, nh } = mergeImport(r, src.browser);
-      $('#onb-imp', body).innerHTML = `<span class="imp-ok">${icon('check')}</span>Imported ${nb} bookmarks and ${nh.toLocaleString()} history entries`;
+      $('#onb-imp', body).innerHTML = `<span class="imp-ok">${icon('check')}</span>Got ${nb} bookmarks and ${nh.toLocaleString()} history entries from ${esc(src.browser)}`;
       imp.remove();
     };
     $$('[data-power]', body).forEach(c => c.onchange = () => {
@@ -440,16 +563,34 @@ nxOnboarding = async function () {
       if (k === 'yt') s.plugins = { ...(s.plugins || {}), 'yt-adskip': c.checked };
       else if (k === 'sidebar') { s.sidebar = c.checked; nxRenderSidebar(); }
       else if (k === 'memorySaver') s.memorySaver = c.checked ? 8 : 0;
+      else if (k === 'slop') { s.slop = c.checked; saveSettings(); nxSyncSlop(); return; }
       else s[k] = c.checked;
       saveSettings();
     });
-    const def = $('#onb-default', body); if (def) def.onclick = async () => { await api.makeDefault(); def.innerHTML = `${icon('check')}Done — pick Nexio in the window that opened`; };
+    const dev = $('#onb-dev', body);
+    if (dev) {
+      dev.onchange = () => {
+        s.devToolbar = dev.checked;
+        $('#onb-dev-question', body).hidden = !dev.checked;
+        saveSettings();
+        nxSyncDevButton();
+      };
+      $('#onb-dev-experience', body).onchange = e => {
+        s.devExperience = nxDevExperience(e.target.value);
+        saveSettings();
+      };
+    }
+    const def = $('#onb-default', body); if (def) def.onclick = async () => { await api.makeDefault(); def.textContent = 'Now pick Nexio in the window that opened'; };
   };
   $('[data-skip]', w).onclick = finish;
   $('[data-back]', w).onclick = () => { if (i > 0) { i--; show(-1); } };
   $('.onb-foot [data-next]', w).onclick = () => { if (i < steps.length - 1) { i++; show(1); } };
   $$('.onb-steps li', w).forEach(li => li.onclick = () => { const k = +li.dataset.k; if (k < i) { i = k; show(-1); } });
-  w.addEventListener('keydown', e => { if (e.key === 'ArrowRight' && e.target.tagName !== 'INPUT' && i > 0 && i < steps.length - 1) { i++; show(1); } if (e.key === 'ArrowLeft' && e.target.tagName !== 'INPUT' && i > 0 && i < steps.length - 1) { i--; show(-1); } });
+  w.addEventListener('keydown', e => {
+    if (e.target.matches('input, select') || i === 0 || i === steps.length - 1) return;
+    if (e.key === 'ArrowRight') { i++; show(1); }
+    if (e.key === 'ArrowLeft') { i--; show(-1); }
+  });
   show(1);
 };
 
@@ -461,6 +602,7 @@ paletteCommands = function () {
   const c = (label, ic, k, run) => ({ label, ico: icon(ic), k, run });
   const sn = (S.settings.snoozed || []);
   return [...nxPalette6(),
+    c('Nexio feature tour', 'sparkle', '', () => nxFirstRunTour()),
     c('New window', 'window', 'Ctrl+N', () => nxNewWindow()),
     c('New incognito window', 'incog', '', () => nxNewWindow([], true)),
     ...(tabs.length > 1 ? [c('Move tab to a new window', 'tearoff', '', () => nxMoveTabToWindow(active, null))] : []),

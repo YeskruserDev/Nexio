@@ -1,4 +1,3 @@
-# Run the UI tour with a throwaway profile and save its log and screenshots.
 param([string]$Steps = "$PSScriptRoot/tour.json", [string]$Name = "tour", [string]$Size = "1440x900")
 
 $ErrorActionPreference = 'Stop'

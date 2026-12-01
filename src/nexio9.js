@@ -20,30 +20,10 @@ Object.assign(I, {
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
   boost: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l3-3M17 15l3 3M18 12h3"/>'
 });
-Object.assign(DEFAULT_SETTINGS, { gestures: true, autoPip: false, lazyRestore: true });
+Object.assign(DEFAULT_SETTINGS, { gestures: true, autoPip: false });
 
-/* ------------------------------------------------------------ 1. instant startup: restored background tabs stay asleep until opened */
-const nxBootAt = performance.now();
-let nxLazyNext = false;
-const nxCreateTab9 = createTab;
-createTab = function (url, o = {}) {
-  nxLazyNext = !!(o.background && (o.lazy || (
-    S.settings?.lazyRestore !== false && performance.now() - nxBootAt < 6000 && /^https?:/i.test(url || '')
-  )));
-  try { return nxCreateTab9(url, o); } finally { nxLazyNext = false; }
-};
 const nxCreateView9 = createView;
 createView = function (t, url) {
-  if (nxLazyNext) {
-    // don't load it yet: show the title/icon we remember, and load on first click (wakeTab)
-    nxLazyNext = false;
-    t.sleeping = true; t.url = url;
-    const h = S.history.find(x => x.url === url);
-    if (h) { t.title = h.title || t.title; t.favicon = h.fav || null; }
-    t.el.classList.add('sleeping');
-    updateTab(t);
-    return;
-  }
   nxCreateView9(t, url);
   const v = t.view;
   v.addEventListener('dom-ready', () => {
@@ -299,21 +279,41 @@ activate = function (t) {
 /* ------------------------------------------------------------ 6. "switch to tab" suggestions in the address bar */
 const nxBuildSug9 = buildSuggestions;
 buildSuggestions = function (q) {
-  nxBuildSug9(q);
-  const ql = String(q || '').trim().toLowerCase();
-  if (ql.length < 2 || !sugg.length) return;
-  const hits = tabs.filter(x => x !== active && !x.closing && ((x.title || '').toLowerCase().includes(ql) || (!x.internal && (x.url || '').toLowerCase().includes(ql)))).slice(0, 3);
-  if (!hits.length) return;
+  const tabQuery = tabSearchQuery(q);
+  const onlyTabs = tabQuery !== null;
+  if (!onlyTabs) nxBuildSug9(q);
+  const query = (tabQuery ?? q.trim()).toLowerCase();
+  if (!onlyTabs && query.length < 2) return;
+  const terms = onlyTabs ? query.split(/\s+/).filter(Boolean) : [query];
+  const hits = [];
+  for (const tab of tabs) {
+    if ((!onlyTabs && tab === active) || tab.closing ||
+        !!tab.incognito !== !!active?.incognito || !!tab.google !== !!active?.google) continue;
+    const text = `${tab.title || ''} ${tab.internal ? 'emi://' + tab.internal : tab.url || ''}`.toLowerCase();
+    if (!terms.every(term => text.includes(term))) continue;
+    hits.push(tab);
+    if (hits.length === (onlyTabs ? 8 : 3)) break;
+  }
   const box = $('#suggest'), first = box.querySelector('.sg');
-  sugg.splice(1, 0, ...hits.map(x => ({ kind: 'tab', tab: x, url: x.url, title: x.title })));
-  if (first) first.insertAdjacentHTML('afterend', hits.map(x => `<div class="sg tabsw" data-i="0">${x.favicon ? `<img src="${esc(x.favicon)}" alt="">` : icon(x.internal ? 'sparkle' : 'tabs')}<span class="t">${esc(x.title || x.url)}</span><span class="u sw">${icon('tabs')}Switch to tab</span></div>`).join(''));
+  const matches = hits.map(tab => ({ kind: 'tab', tab, url: tab.url, title: tab.title }));
+  const rows = hits.map(tab => `<div class="sg tabsw" data-i="0">${tab.favicon ? `<img src="${esc(tab.favicon)}" alt="">` : icon(tab.internal ? 'sparkle' : 'tabs')}<span class="t">${esc(tab.title || tab.url)}</span><span class="u sw">${tab === active ? 'Current tab' : 'Switch to tab'}</span></div>`).join('');
+  if (onlyTabs) {
+    sugg = matches;
+    suggSel = 0;
+    box.innerHTML = rows || '<div class="ts-none" role="status">No matching open tabs</div>';
+    box.classList.add('show');
+  } else {
+    if (!first || !hits.length) return;
+    sugg.splice(1, 0, ...matches);
+    first.insertAdjacentHTML('afterend', rows);
+  }
   $$('.sg', box).forEach((el, k) => { el.dataset.i = k; el.classList.toggle('sel', k === suggSel); });
   $$('img', box).forEach(img => img.onerror = () => img.replaceWith(document.createRange().createContextualFragment(icon('tabs'))));
 };
 const nxPickSug9 = pickSuggestion;
 pickSuggestion = function (i, newTab) {
   const s = sugg[i];
-  if (s && s.kind === 'tab') { $('#suggest').classList.remove('show'); $('#url').blur(); if (tabs.includes(s.tab)) activate(s.tab); return; }
+  if (s && s.kind === 'tab') { $('#suggest').classList.remove('show'); $('#url').blur(); if (tabs.includes(s.tab) && !s.tab.closing) activate(s.tab); return; }
   return nxPickSug9(i, newTab);
 };
 // clicking a suggestion row goes through pickSuggestion too
@@ -333,11 +333,9 @@ renderSettings = function (el) {
   if (br) {
     const opt = (id, title, desc, on) => `<div class="opt"><div class="ol"><b>${title}</b><small>${desc}</small></div><div class="oc"><label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><b></b></label></div></div>`;
     br.insertAdjacentHTML('beforeend', opt('nx-gest', 'Mouse gestures', 'Hold right-click and draw: ← back, → forward, ↓→ close tab, ↓← reopen tab, ↑↓ reload, ↑→ / ↑← next / previous tab.', s.gestures !== false)
-      + opt('nx-pip', 'Automatic picture-in-picture', 'A playing video pops out into a mini player when you switch to another tab.', !!s.autoPip)
-      + opt('nx-lazy', 'Load restored tabs when opened', 'Starts Nexio much faster: tabs from last time only load when you click them.', s.lazyRestore !== false));
-    $('#nx-gest', el).onchange = e => { s.gestures = e.target.checked; saveSettings(); toast(e.target.checked ? 'Mouse gestures on' : 'Mouse gestures off'); };
+      + opt('nx-pip', 'Automatic picture-in-picture', 'A playing video pops out into a mini player when you switch to another tab.', !!s.autoPip));
+    $('#nx-gest', el).onchange = e => { s.gestures = e.target.checked; saveSettings(); toast(e.target.checked ? 'Mouse gestures on (reload open pages to use them there)' : 'Mouse gestures off'); };
     $('#nx-pip', el).onchange = e => { s.autoPip = e.target.checked; saveSettings(); };
-    $('#nx-lazy', el).onchange = e => { s.lazyRestore = e.target.checked; saveSettings(); };
   }
 };
 const nxPalette9 = paletteCommands;

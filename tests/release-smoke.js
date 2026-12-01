@@ -1,47 +1,127 @@
 'use strict';
 
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const fs = require('node:fs');
+const { createServer } = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const executable = path.resolve(process.argv[2]);
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'nexio-release-'));
-try {
-  for (const existing of [false, true]) {
-    const shots = path.join(temp, 'shots-' + Number(existing));
-    const profile = path.join(temp, 'profile');
-    fs.mkdirSync(shots);
-    // Exercise the same profile twice, including user data saved before the second launch.
-    const step = [
-      'startup',
-      `(async () => {
-        const expected = ${existing};
-        const data = await api.storeGet();
-        const marker = (data.bookmarks || []).some(b => b.url === 'https://example.test/');
-        if (marker !== expected) throw new Error('unexpected profile state');
-        if (!expected) api.storeSet('bookmarks', [{ url: 'https://example.test/', title: 'Release smoke' }]);
-        console.log('NEXIO-RELEASE-SMOKE');
-      })()`,
-      500
-    ];
-    const result = spawnSync(executable, [], {
-      env: {
-        ...process.env,
-        EMI_PROFILE: profile, EMI_SHOTS: shots, EMI_DEBUG: '1',
-        EMI_STEPS: JSON.stringify([step])
-      },
-      encoding: 'utf8',
-      timeout: 45000
-    });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /NEXIO-RELEASE-SMOKE/);
-    assert.doesNotMatch(result.stdout, /step error/);
-    assert.ok(fs.statSync(path.join(shots, 'startup.png')).size > 0);
-  }
-  console.log('Nexio started with a clean and an existing profile');
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
+const profile = path.join(temp, 'profile');
+
+async function availablePort() {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise(resolve => server.close(resolve));
+  return port;
 }
+
+async function probe(existing) {
+  const port = await availablePort();
+  const child = spawn(executable, [...process.argv.slice(3), '--user-data-dir=' + profile,
+    '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=' + port], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, EMI_PROFILE: '', EMI_DEBUG: '', EMI_SHOTS: '' }
+  });
+  const exited = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', (code, signal) => resolve({ code, signal }));
+  });
+  void exited.catch(() => {});
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on('data', chunk => { output = (output + chunk).slice(-6000); });
+  }
+
+  let socket;
+  try {
+    let target;
+    for (let attempt = 0; attempt < 100 && !target; attempt++) {
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error('Nexio exited before startup finished');
+      try {
+        const response = await fetch('http://127.0.0.1:' + port + '/json/list', {
+          signal: AbortSignal.timeout(700)
+        });
+        target = (await response.json()).find(item => item.type === 'page' && item.url.endsWith('/src/index.html'));
+      } catch {}
+      if (!target) await delay(250);
+    }
+    assert.ok(target, 'Nexio chrome must appear in DevTools');
+
+    socket = new WebSocket(target.webSocketDebuggerUrl);
+    await once(socket, 'open', { signal: AbortSignal.timeout(5000) });
+    let nextId = 0;
+    async function evaluate(expression) {
+      const id = ++nextId;
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          socket.removeEventListener('message', receive);
+          reject(new Error('Nexio chrome did not answer the smoke test'));
+        }, 5000);
+        function receive(event) {
+          const message = JSON.parse(event.data);
+          if (message.id !== id) return;
+          clearTimeout(timeout);
+          socket.removeEventListener('message', receive);
+          const failure = message.error?.message || message.result?.exceptionDetails?.exception?.description;
+          if (failure) reject(new Error(failure));
+          else resolve(message.result?.result?.value);
+        }
+        socket.addEventListener('message', receive);
+        socket.send(JSON.stringify({
+          id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true }
+        }));
+      });
+    }
+
+    let ready;
+    for (let attempt = 0; attempt < 80 && !ready; attempt++) {
+      ready = await evaluate("typeof S !== 'undefined' && !!S.settings && typeof tabs !== 'undefined' && tabs.length > 0 && !document.querySelector('#splash')");
+      if (!ready) await delay(200);
+    }
+    assert.ok(ready, 'Nexio chrome must finish startup');
+    const result = await evaluate('(async () => {' +
+      'const marker = (b) => b.url === "https://example.test/";' +
+      'const data = await api.storeGet();' +
+      'const persisted = (data.bookmarks?.entries ?? data.bookmarks ?? []).some(marker);' +
+      'const loaded = S.bookmarks.some(marker);' +
+      'document.querySelector("#onb")?.remove();' +
+      'openBookmarkLibrary();' +
+      'const library = !!document.querySelector(".library-search");' +
+      'await nxOpenSiteGraph("bm:");' +
+      'const graph = !!siteGraphPanel.view && siteGraphPanel.view.kind === "bookmarks";' +
+      'if (!' + existing + ') api.storeSet("bookmarks", {entries: [{id:"smoke", parentId:"", url:"https://example.test/", title:"Release smoke"}], folders:[]});' +
+      'return { persisted, loaded, library, graph };' +
+    '})()');
+    assert.deepEqual(result, { persisted: existing, loaded: existing, library: true, graph: true });
+    await evaluate("setTimeout(() => api.win('close'), 0); true");
+    const resultExit = await Promise.race([exited, delay(7000, null, { ref: false })]);
+    assert.deepEqual(resultExit, { code: 0, signal: null }, 'Nexio must close cleanly');
+  } catch (error) {
+    if (output) process.stderr.write(output + '\n');
+    throw error;
+  } finally {
+    socket?.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await exited.catch(() => {});
+  }
+}
+
+(async () => {
+  try {
+    fs.mkdirSync(profile);
+    await probe(false);
+    await probe(true);
+    console.log('Nexio started with a clean and an existing profile. Bookmark Library and Site Graph opened.');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

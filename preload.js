@@ -2,24 +2,36 @@
 // made by ur local weird furry tech dude — coded by kaffein (fork changes)
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = ['open-tab', 'shortcut', 'download', 'adblock', 'win-state', 'tor', 'app-closing', 'ctx', 'perm-request', 'zoom-wheel', 'guest-gesture', 'pw-save', 'toast', 'store-sync', 'slop:reaction'];
+const CHANNELS = ['open-tab', 'shortcut', 'download', 'download:clear', 'adblock', 'win-state', 'tor', 'app-closing', 'app:update-available', 'ctx', 'perm-request', 'perm-cancel', 'zoom-wheel', 'pw-save', 'pw-fill', 'pw-cancel', 'toast', 'store-sync', 'slop:reaction', 'google:cleared', 'site-graph:changed', 'guest-gesture', 'threat', 'os-theme'];
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 
 contextBridge.exposeInMainWorld('emi', {
   storeGet: () => inv('store:get'),
+  siteGraph: {
+    visit: (id, mode) => ipcRenderer.send('site-graph:visit', id, mode),
+    view: (board, options) => inv('site-graph:view', board, options),
+    edit: (board, action, option, options) => inv('site-graph:edit', board, action, option, options)
+  },
   storeSet: (k, v) => ipcRenderer.send('store:set', k, v),
-  win: a => ipcRenderer.send('win', a),
+  win: (a, fade) => ipcRenderer.send('win', a, fade),
+  windowAcrylic: enabled => inv('win:acrylic', enabled),
   proxyStartup: () => inv('proxy:startup'),
   setProxy: cfg => inv('proxy:set', cfg),
   torAvailable: () => inv('tor:available'),
   checkIp: () => inv('net:ip'),
+  allowThreat: host => ipcRenderer.send('net:allow-threat', host),
   preconnect: (url, incognito) => ipcRenderer.send('net:preconnect', url, !!incognito),
-  allowHttp: host => ipcRenderer.send('net:allow-http', host),
+  allowHttp: (id, url) => inv('net:allow-http', id, url),
   clearData: what => inv('data:clear', what),
-  dl: (action, id, p) => inv('dl', action, id, p),
+  dl: (action, id, started, retryTab) => inv('dl', action, id, started, retryTab),
   exportSettings: json => inv('settings:export', json),
   importSettings: () => inv('settings:import'),
   info: () => inv('app:info'),
+  checkUpdate: () => inv('app:check-update'),
+  downloadUpdate: target => inv('app:download-update', target),
+  clearGoogleSession: () => inv('google:clear'),
+  privateTabs: open => ipcRenderer.send('private:tabs', open),
+  privateReady: () => inv('private:ready'),
   tabPreview: id => inv('tab:preview', id),
   screenshot: id => inv('tab:screenshot', id),
   ctx: (action, wcId, data) => inv('ctx', action, wcId, data),
@@ -27,9 +39,11 @@ contextBridge.exposeInMainWorld('emi', {
   permList: () => inv('perm:list'),
   permForget: (origin, perm) => inv('perm:forget', origin, perm),
   permSet: (origin, perm, allow) => inv('perm:set', origin, perm, !!allow),
-  siteInfo: (origin, incognito, google) => inv('site:info', origin, !!incognito, !!google),
-  siteClear: (origin, incognito, google) => inv('site:clear', origin, !!incognito, !!google),
+  siteInfo: (origin, id) => inv('site:info', origin, id),
+  siteClear: (origin, id) => inv('site:clear', origin, id),
   metrics: ids => inv('app:metrics', ids),
+  systemMemory: () => inv('app:memory'),
+  windowMaterial: choice => inv('win:material', choice),
   pageSource: (url, incognito) => inv('page:source', url, !!incognito),
   openPdfs: () => inv('file:open-pdfs'),
   saveFile: (name, text) => inv('file:save', name, text),
@@ -46,12 +60,15 @@ contextBridge.exposeInMainWorld('emi', {
   importDetect: () => inv('import:detect'),
   importRun: (idx, what) => inv('import:run', idx, what),
   importHtml: () => inv('import:html'),
+  googleOpen: action => inv('google:open', action),
+  googleClear: () => inv('google:clear'),
   pickImage: () => inv('pick:image'),
   pickCursor: () => inv('pick:cursor'),
   pickFont: () => inv('pick:font'),
   backupList: () => inv('backup:list'),
   backupNow: () => inv('backup:now'),
   backupRestore: f => inv('backup:restore', f),
+  backupPurge: () => inv('backup:purge'),
   backupFolder: () => inv('backup:folder'),
   pluginsList: () => inv('plugins:list'),
   pluginsSet: (id, v) => inv('plugins:set', id, v),
@@ -71,7 +88,8 @@ contextBridge.exposeInMainWorld('emi', {
     remove: id => inv('pw:remove', id), unlock: pin => inv('pw:unlock', pin), lock: () => inv('pw:lock'), setPin: pin => inv('pw:set-pin', pin),
     generate: (len, sym) => inv('pw:generate', len, sym), copyText: t => inv('pw:copy-text', t), never: () => inv('pw:never'),
     neverRemove: o => inv('pw:never-remove', o), import: () => inv('pw:import'), export: () => inv('pw:export'),
-    answer: (id, action) => ipcRenderer.send('pw:answer', id, action)
+    answer: (id, action) => inv('pw:answer', id, action),
+    answerFill: (id, account) => inv('pw:answer-fill', id, account)
   },
   on: (ch, fn) => { if (CHANNELS.includes(ch)) ipcRenderer.on(ch, (_e, ...a) => fn(...a)); }
 });

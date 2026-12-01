@@ -1,7 +1,7 @@
 'use strict';
 // made by ur local weird furry tech dude — coded by kaffein (fork changes)
 /* =====================================================================
-   Nexio 2.3 — live wallpapers, cinematic intro, setup wizard, what's new,
+   Nexio 2.3 — live wallpapers, setup wizard, what's new,
    reader mode, share/QR, translate, notes, shortcut sheet, default browser
    ===================================================================== */
 
@@ -14,12 +14,12 @@ Object.assign(I, {
   rocket2: '<path d="M12 15l-3-3c1.5-5 5-9 11-9 0 6-4 9.5-9 11zM9 12H5l2-4h4M12 15v4l4-2v-4"/>',
   crown: '<path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/>'
 });
-Object.assign(DEFAULT_SETTINGS, { liveWallpaper: 'auto', lastVersion: '', notes: '' });
+Object.assign(DEFAULT_SETTINGS, { liveWallpaper: 'off', lastVersion: '', notes: '' });
 
 /* ------------------------------------------------------------ live wallpapers on the new tab */
 function nxLiveKind() {
   const s = S.settings;
-  if (s.perfMode === 'extreme' || +s.animSpeed === 0) return null;
+  if (s.perfMode === 'extreme' || !dur(1)) return null;
   const k = s.liveWallpaper || 'auto';
   if (k === 'off') return null;
   if (k !== 'auto') return k;
@@ -30,7 +30,7 @@ function nxLiveKind() {
 const nxRenderNewTabBase = renderNewTab;
 renderNewTab = function (el) {
   nxRenderNewTabBase(el);
-  const kind = nxLiveKind();
+  const kind = dur(1) ? nxLiveKind() : null;
   const nt = $('.nt', el);
   if (!kind || !nt || typeof FX !== 'object') return FX && FX.stopLive();
   const c = document.createElement('canvas');
@@ -39,31 +39,6 @@ renderNewTab = function (el) {
   nt.insertBefore(c, center);
   FX.startLive(c, kind);
 };
-
-/* ------------------------------------------------------------ cinematic intro */
-const nxWait = ms => new Promise(r => setTimeout(r, ms));
-async function nxCinematicIntro() {
-  const sp = $('#splash');
-  if (!sp || typeof FX !== 'object') throw new Error('no intro');
-  const anim = +S.settings.animSpeed || 1;
-  sp.classList.add('cine');
-  const r = await FX.intro(sp, anim);
-  sp.classList.add('fx-formed');
-  if (r !== 'skip') await nxWait(dur(900));
-  // the logo flies into its spot in the title bar while Nexio rises in behind it
-  const logo = $('.splash-logo', sp), brand = $('.brand-logo');
-  const a = logo.getBoundingClientRect(), b = brand.getBoundingClientRect();
-  document.body.classList.add('cine-flying', 'app-rise');
-  sp.classList.add('fly');
-  logo.animate([{ transform: 'none' }, { transform: `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(${b.width / a.width})` }],
-    { duration: dur(700) + 1, easing: 'cubic-bezier(.65,0,.2,1)', fill: 'forwards' });
-  await nxWait(dur(700));
-  document.body.classList.remove('cine-flying');
-  brand.animate([{ transform: 'scale(1.5)', filter: 'drop-shadow(0 0 12px currentColor)' }, { transform: 'none', filter: 'none' }], { duration: dur(500) + 1, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-  sp.classList.add('hide');
-  setTimeout(() => sp.remove(), dur(500) + 100);
-  setTimeout(() => document.body.classList.remove('app-rise'), dur(900));
-}
 
 /* ------------------------------------------------------------ first-run setup wizard */
 const nxImportDialogBase = importDialog;
@@ -189,6 +164,7 @@ async function nxReader() {
 }
 function nxTranslate() {
   const t = active;
+  if (t?.google || t?.incognito) return toast('Page translation is unavailable in this session');
   if (!t || t.internal || !/^https?:/.test(t.url)) return toast('Open a web page first');
   const lang = (navigator.language || 'en').split('-')[0];
   createTab(`https://translate.google.com/translate?sl=auto&tl=${lang}&u=${encodeURIComponent(t.url)}`, { afterActive: true });
@@ -229,12 +205,12 @@ function nxShortcutSheet() {
     ['Tabs', [['Ctrl+T', 'New tab'], ['Ctrl+Shift+N', 'Incognito tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Tab', 'Next tab'], ['Ctrl+1…9', 'Jump to tab']]],
     ['Navigation', [['Ctrl+L', 'Address bar'], ['Alt+←/→', 'Back / forward'], ['Ctrl+R', 'Reload'], ['Alt+Home', 'Home'], ['Ctrl+F', 'Find in page'], ['F7', 'Reader mode']]],
     ['Power', [['Ctrl+Shift+P', 'Command palette'], ['Ctrl+Shift+S', 'Screenshot'], ['Ctrl+Shift+X', 'Picture-in-picture'], ['Ctrl+Shift+E', 'Sidebar'], ['F9', 'Zen mode'], ['F11', 'Full screen']]],
-    ['Pages', [['Ctrl+D', 'Bookmark'], ['Ctrl+H', 'History'], ['Ctrl+J', 'Downloads'], ['Ctrl+,', 'Settings'], ['Ctrl + wheel', 'Zoom'], ['F12', 'DevTools']]]
+    ['Pages', [['Ctrl+D', 'Bookmark'], ['Ctrl+Shift+O', 'Bookmark library'], ['Ctrl+H', 'History'], ['Ctrl+J', 'Downloads'], ['Ctrl+,', 'Settings'], ['Ctrl + wheel', 'Zoom'], ['F12', 'DevTools'], ['Ctrl+Shift+M', 'Responsive viewport']]]
   ];
   const w = document.createElement('div');
   w.id = 'kb-sheet';
   w.innerHTML = `<div class="kb"><h3><button type="button" class="dev-egg-icon dev-egg-trigger" aria-label="Keyboard shortcuts illustration">${icon('keyboard')}</button>Keyboard shortcuts<span>Press Ctrl + / or Esc to close</span></h3><div class="kb-grid">${groups.map(([g, l], gi) => `<div class="kb-col" style="animation-delay:${dur(gi * 60)}ms"><b>${g}</b>${l.map(([k, d]) => `<div class="kb-row"><span>${d}</span><span>${k.split('+').map(x => `<kbd class="k">${esc(x)}</kbd>`).join('')}</span></div>`).join('')}</div>`).join('')}</div></div>`;
-  nxBindDevEgg($('.dev-egg-icon', w), 'source.gif', 'White cartoon cat with a puff of smoke');
+  nxBindDevEgg($('.dev-egg-icon', w), 'assets/slop/deadpan.png', 'slop, a white cartoon cat');
   hydrateIcons(w);
   document.body.appendChild(w);
   w.addEventListener('mousedown', e => { if (e.target === w) w.remove(); });
@@ -254,6 +230,7 @@ nxRenderSidebar = function () {
 };
 function nxNotes() {
   if (document.body.classList.contains('sb-open') && $('#sb-panel-title').textContent === 'Notes') return nxClosePanel();
+  nxClosePanel();
   nxPanel = -2;
   $('#sb-panel-title').textContent = 'Notes';
   let n = $('#sb-notes');

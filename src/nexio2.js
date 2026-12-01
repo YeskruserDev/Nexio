@@ -1,5 +1,5 @@
 'use strict';
-// made by ur local weird furry tech dude — coded by kaffein (fork changes)
+// coded by kaffein (fork changes)
 /* =====================================================================
    Nexio 2.2 — passwords, downloads rewrite, Vice Sunset theme, QOL
    (loaded after renderer.js and nexio.js; shares their globals)
@@ -60,7 +60,7 @@ function nxDlActs(d) {
 function nxDlRow(d, i, anim) {
   const pct = d.total ? Math.min(100, d.received / d.total * 100) : 0;
   const ext = (d.name.split('.').pop() || 'file').slice(0, 4);
-  return `<div class="dli st-${d.state}" data-k="${i}" data-key="${nxKey(d)}" data-state="${d.state}${d.paused ? '-p' : ''}" ${anim ? '' : 'style="animation:none"'}>
+  return `<div class="dli st-${esc(d.state)}" data-k="${i}" data-key="${esc(nxKey(d))}" data-state="${esc(d.state)}${d.paused ? '-p' : ''}" ${anim ? '' : 'style="animation:none"'}>
     <div class="fi">${d.state === 'completed' ? icon('check') : esc(ext)}</div>
     <div class="meta"><div class="nm" title="${esc(d.path || d.name)}">${esc(d.name)}</div><div class="sub">${esc(nxDlSub(d))}</div>
       <div class="bar ${d.state === 'progressing' ? '' : 'gone'}"><i style="width:${pct.toFixed(1)}%"></i></div></div>
@@ -120,14 +120,13 @@ onDownload = function (d) {
   if (d.state === 'completed' && !x.notified) {
     x.notified = true; bounceDl();
     const b = $('#btn-downloads'); b.classList.remove('dl-done'); void b.offsetWidth; b.classList.add('dl-done');
-    nxToast('Downloaded ' + d.name, 'ok', [{ label: 'Open', run: () => api.dl('open', d.id, d.path) }, { label: 'Show in folder', run: () => api.dl('show', d.id, d.path) }]);
+    nxToast('Downloaded ' + d.name, 'ok', [{ label: 'Open', run: () => api.dl('open', d.id, d.started) }, { label: 'Show in folder', run: () => api.dl('show', d.id, d.started) }]);
   }
   if (d.done && (d.state === 'cancelled' || d.state === 'interrupted') && !x.notified) {
     x.notified = true;
-    if (d.state === 'interrupted') nxToast('Download failed: ' + d.name, 'err', [{ label: 'Try again', run: () => active && active.ready && active.view.downloadURL(d.url) }]);
+    if (d.state === 'interrupted') nxToast('Download failed: ' + d.name, 'err', [{ label: 'Try again', run: () => nxRetryDownload(d) }]);
   }
   if (d.state !== 'progressing') delete nxDlRate[k];
-  saveDownloads();
   nxRefreshDownloads();
 };
 downloadsPopover = function () {
@@ -136,35 +135,59 @@ downloadsPopover = function () {
   el.classList.add('dlpop');
   $('#dl-all', el).onclick = () => { closePop(); openPage('downloads'); };
   const c = $('#dl-clear-done', el);
-  if (c) c.onclick = () => { S.downloads = S.downloads.filter(d => d.state === 'progressing'); saveDownloads(); nxPatchList($('#dl-list', el), 6); c.remove(); };
+  if (c) c.onclick = async () => { if (await api.dl('clear')) c.remove(); };
 };
 // retry failed downloads
+async function nxRetryDownload(d) {
+  const retryTab = active?.ready && !active.internal ? active.view.getWebContentsId() : null;
+  if (!await api.dl('retry', d.id, d.started, retryTab).catch(() => false)) {
+    toast(d.privateSession ? 'Retry the download from its original tab' : 'Open a regular web tab to retry this download', 'err');
+  }
+}
 document.addEventListener('click', e => {
   const b = e.target.closest('.dli [data-a="retry"]');
   if (!b) return;
   const d = S.downloads[+b.closest('.dli').dataset.k];
-  if (d && active && active.ready && !active.internal) active.view.downloadURL(d.url);
-  else if (d) createTab(d.url, { background: true });
+  if (d) nxRetryDownload(d);
 }, true);
 
-/* ------------------------------------------------------------ password save prompt */
-const nxPwQueue = [];
-api.on('pw-save', p => { nxPwQueue.push(p); if (nxPwQueue.length === 1) nxShowPwSave(); });
-function nxShowPwSave() {
+/* ------------------------------------------------------------ password prompts */
+const nxPwPrompts = new Map();
+api.on('pw-save', prompt => { nxPwPrompts.set(prompt.id, prompt); nxRefreshPasswordPrompt(); });
+api.on('pw-fill', prompt => { nxPwPrompts.set(prompt.id, { ...prompt, fill: true }); nxRefreshPasswordPrompt(); });
+api.on('pw-cancel', id => { nxPwPrompts.delete(id); nxRefreshPasswordPrompt(); });
+
+function nxRefreshPasswordPrompt() {
   let bar = $('#pw-bar');
+  const id = active?.ready && !active.internal ? active.view.getWebContentsId() : null;
+  const prompt = [...nxPwPrompts.values()].find(item => item.wcId === id);
+  if (!prompt) {
+    bar?.classList.remove('show');
+    if (bar) bar.innerHTML = '';
+    return;
+  }
   if (!bar) { bar = document.createElement('div'); bar.id = 'pw-bar'; $('#content').appendChild(bar); }
-  const p = nxPwQueue[0];
-  if (!p) return bar.classList.remove('show');
-  bar.innerHTML = `<div class="perm-card pw-card"><span class="perm-ic pw-ic">${icon('key')}</span><div class="perm-txt"><b>${p.update ? 'Update' : 'Save'} password for ${esc(hostOf(p.origin) || p.origin)}?</b><small>${esc(p.username || 'No username')} · ••••••••</small></div>
-    <button class="btn sm" data-a="never">Never</button><button class="btn sm" data-a="dismiss">Not now</button><button class="btn sm primary" data-a="save">${p.update ? 'Update' : 'Save'}</button></div>`;
-  void bar.offsetWidth;
+  const origin = esc(prompt.origin);
+  const title = prompt.fill ? (prompt.generate ? 'Generate a password for' : 'Fill a password for')
+    : (prompt.update ? 'Update password for' : 'Save password for');
+  const accounts = prompt.fill && !prompt.generate
+    ? `<select class="inp" aria-label="Account">${prompt.accounts.map(item => `<option value="${esc(item.id)}">${esc(item.username || 'No username')}</option>`).join('')}</select>`
+    : prompt.fill ? '' : `<small>${esc(prompt.username || 'No username')}</small>`;
+  const primary = prompt.fill ? (prompt.generate ? 'Generate' : 'Fill') : (prompt.update ? 'Update' : 'Save');
+  bar.innerHTML = `<div class="perm-card pw-card"><span class="perm-ic pw-ic">${icon('key')}</span><div class="perm-txt"><b>${title} ${origin}?</b>${accounts}</div>
+    ${prompt.fill ? '' : '<button class="btn sm" data-a="never">Never</button>'}<button class="btn sm" data-a="dismiss">Not now</button><button class="btn sm primary" data-a="save">${primary}</button></div>`;
   bar.classList.add('show');
-  $$('[data-a]', bar).forEach(b => b.onclick = () => {
-    api.pw.answer(p.id, b.dataset.a);
-    if (b.dataset.a === 'save') { nxBurst(b, 12); toast(p.update ? 'Password updated' : 'Password saved', 'ok'); }
-    nxPwQueue.shift();
-    bar.classList.remove('show');
-    setTimeout(nxShowPwSave, dur(260) + 30);
+  $$('[data-a]', bar).forEach(button => button.onclick = async event => {
+    if (!event.isTrusted || id !== (active?.ready && !active.internal ? active.view.getWebContentsId() : null)) return;
+    const action = button.dataset.a;
+    const account = action !== 'save' ? false : prompt.generate ? null : $('select', bar)?.value;
+    nxPwPrompts.delete(prompt.id);
+    nxRefreshPasswordPrompt();
+    if (prompt.fill) await api.pw.answerFill(prompt.id, account).catch(() => false);
+    else {
+      const ok = await api.pw.answer(prompt.id, action).catch(() => false);
+      if (action === 'save') toast(ok ? (prompt.update ? 'Password updated' : 'Password saved') : 'Could not save the password', ok ? 'ok' : 'err');
+    }
   });
 }
 
@@ -211,7 +234,7 @@ async function renderPasswords(el) {
           <div class="opt"><div class="ol"><b>Symbols</b></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-sym" checked><b></b></label></div></div>
           <div class="btns"><button class="btn" id="pw-regen">${icon('reload')}New</button><button class="btn primary" id="pw-copy-gen">${icon('copy')}Copy</button></div></div>
         <div class="card"><h2>${icon('settings')}Options</h2>
-          <div class="opt"><div class="ol"><b>Offer to save &amp; autofill</b><small>Shows a “Save password?” prompt and a fill menu on login forms</small></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-on" ${S.settings.passwordManager !== false ? 'checked' : ''}><b></b></label></div></div>
+          <div class="opt"><div class="ol"><b>Offer to save &amp; autofill</b><small>Click a login field or press Alt+Down to open the browser’s password menu</small></div><div class="oc"><label class="switch"><input type="checkbox" id="pw-on" ${S.settings.passwordManager !== false ? 'checked' : ''}><b></b></label></div></div>
           <div class="opt"><div class="ol"><b>PIN lock</b><small>Ask for a PIN before showing or copying passwords</small></div><div class="oc"><button class="btn sm" id="pw-pin-set">${st.hasPin ? 'Change' : 'Set PIN'}</button>${st.hasPin ? `<button class="btn sm danger" id="pw-pin-off">Remove</button>` : ''}</div></div>
           <div class="opt"><div class="ol"><b>Import</b><small>CSV exported from Chrome, Edge, Brave, Opera or Firefox</small></div><div class="oc"><button class="btn sm" id="pw-import">${icon('upload')}Import</button></div></div>
           <div class="opt"><div class="ol"><b>Export</b><small>Unencrypted CSV — keep it safe and delete it after use</small></div><div class="oc"><button class="btn sm" id="pw-export">${icon('download')}Export</button></div></div>
@@ -247,8 +270,10 @@ async function renderPasswords(el) {
         if (a === 'copyu') { await api.pw.copy(id, 'user'); toast('Username copied'); }
         if (a === 'copyp') { await api.pw.copy(id, 'pass'); toast('Password copied — clipboard clears in 30 s', 'ok'); }
         if (a === 'edit') {
-          const cur = await api.pw.reveal(id).catch(() => '');
-          const r = await modal('Edit login for ' + x.site, [{ label: 'Username', value: x.username }, { label: 'Password', value: cur }], 'Save');
+          const r = await modal('Edit login for ' + x.site, [
+            { label: 'Username', value: x.username },
+            { label: 'New password', placeholder: 'Leave blank to keep the saved password', secret: true }
+          ], 'Save');
           if (r) { await api.pw.edit(id, { username: r[0], password: r[1] }); renderInternal('passwords'); toast('Saved', 'ok'); }
         }
         if (a === 'del') {
@@ -261,7 +286,7 @@ async function renderPasswords(el) {
   draw();
   $('#pw-q', el).oninput = e => { nxPwFilter = e.target.value; draw(); };
   $('#pw-add', el).onclick = async () => {
-    const r = await modal('Add a password', [{ label: 'Website', placeholder: 'example.com' }, { label: 'Username', placeholder: 'you@example.com' }, { label: 'Password', placeholder: '' }], 'Add');
+    const r = await modal('Add a password', [{ label: 'Website', placeholder: 'example.com' }, { label: 'Username', placeholder: 'you@example.com' }, { label: 'Password', secret: true }], 'Add');
     if (!r || !r[0] || !r[2]) return;
     try { await api.pw.add(resolveInput(r[0]), r[1], r[2]); renderInternal('passwords'); toast('Password added', 'ok'); } catch (e) { toast(String(e.message || e), 'err'); }
   };
@@ -276,9 +301,12 @@ async function renderPasswords(el) {
   // options
   $('#pw-on', el).onchange = e => { S.settings.passwordManager = e.target.checked; saveSettings(); };
   $('#pw-pin-set', el).onclick = async () => {
-    const r = await modal(st.hasPin ? 'Change your PIN' : 'Set a PIN (4–12 digits)', [{ label: 'New PIN', placeholder: '••••' }, { label: 'Repeat PIN', placeholder: '••••' }], 'Save');
+    const r = await modal(st.hasPin ? 'Change your PIN' : 'Set a PIN (4–12 digits)', [
+      { label: 'New PIN', secret: true }, { label: 'Repeat PIN', secret: true }
+    ], 'Save');
     if (!r) return;
     if (r[0] !== r[1]) return toast('The PINs don’t match', 'err');
+    if (!/^\d{4,12}$/.test(r[0])) return toast('Enter a PIN with 4–12 digits', 'err');
     const res = await api.pw.setPin(r[0]);
     if (res.error) return toast(res.error, 'err');
     toast('PIN set — passwords now lock after 10 minutes', 'ok'); renderInternal('passwords');
@@ -322,9 +350,10 @@ renderSettings = function (el) {
 let nxSugSeq = 0;
 $('#url').addEventListener('input', () => {
   const q = $('#url').value.trim();
-  if (!S.settings.searchSuggest || active?.incognito || active?.google || !q || /^[a-z]+:\/\//i.test(q) || q.length > 120) return;
   const seq = ++nxSugSeq;
+  if (!S.settings.searchSuggest || active?.incognito || active?.google || !q || tabSearchQuery(q) !== null || /^[a-z]+:\/\//i.test(q) || q.length > 120) return;
   debounce('sug', async () => {
+    if (seq !== nxSugSeq || $('#url').value.trim() !== q) return;
     const list = await api.suggest(q, active && active.incognito).catch(() => []);
     if (seq !== nxSugSeq || $('#url').value.trim() !== q || !$('#suggest').classList.contains('show') || !list.length) return;
     const engine = (ENGINES[S.settings.searchEngine] || ENGINES.google);
@@ -406,18 +435,12 @@ updateTab = function (t) { nxUpdateTab2(t); if (t.pinned) nxSavePinned(); };
 
 /* ------------------------------------------------------------ small fixes */
 const nxCloseTabBase = closeTab;
-closeTab = function (t) { hidePreview(); nxCloseTabBase(t); if (t && t.pinned) nxSavePinned(); };
+closeTab = function (t, options) { hidePreview(); nxCloseTabBase(t, options); if (t && t.pinned) nxSavePinned(); };
 reopenClosed = function () {
   let c;
   while ((c = S.closed.pop()) && /^emi:\/\/newtab/.test(c.url)) { /* skip empty new tabs */ }
   if (c) createTab(c.url, { index: c.index });
   else toast('No recently closed tabs');
-};
-const nxActivateBase = activate;
-activate = function (t) {
-  const changed = t && t !== active;
-  nxActivateBase(t);
-  if (changed && t.el && S.settings.perfMode !== 'extreme') { t.el.classList.remove('tab-pop'); void t.el.offsetWidth; t.el.classList.add('tab-pop'); }
 };
 
 /* ------------------------------------------------------------ bookmark star burst */
@@ -441,25 +464,31 @@ toggleBookmark = function () {
   if (!was && active && S.bookmarks.some(b => b.url === active.url)) nxBurst($('#btn-star'));
 };
 
-/* ------------------------------------------------------------ theme switch: circular reveal */
-let nxLastPointer = { x: innerWidth / 2, y: 80 };
-document.addEventListener('pointerdown', e => { nxLastPointer = { x: e.clientX, y: e.clientY }; }, true);
-function nxReveal(change) {
-  const can = document.startViewTransition && active && active.internal && +S.settings.animSpeed > 0 && S.settings.perfMode !== 'extreme';
-  if (!can) return change();
-  const { x, y } = nxLastPointer;
-  const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  document.documentElement.classList.add('vt');
-  const vt = document.startViewTransition(change);
-  vt.ready.then(() => document.documentElement.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] }, { duration: dur(650) + 1, easing: 'cubic-bezier(.3,.8,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => { });
-  vt.finished.finally(() => document.documentElement.classList.remove('vt'));
+/* ------------------------------------------------------------ theme crossfade */
+let nxThemeTransition;
+function nxFadeTheme(change) {
+  if (!document.startViewTransition || !+S.settings.animSpeed || S.settings.perfMode === 'extreme' ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  const root = document.documentElement;
+  nxThemeTransition?.skipTransition();
+  root.style.setProperty('--theme-fade', `${dur(280)}ms`);
+  root.classList.add('theme-fading');
+  const transition = document.startViewTransition(change);
+  nxThemeTransition = transition;
+  transition.ready.catch(() => {});
+  const cleanup = () => {
+    if (nxThemeTransition !== transition) return;
+    nxThemeTransition = null;
+    root.classList.remove('theme-fading');
+  };
+  transition.finished.then(cleanup, cleanup);
 }
 document.addEventListener('click', e => {
   const card = e.target.closest && e.target.closest('#sec-appearance .theme[data-theme]');
   if (!card) return;
   e.stopImmediatePropagation();
   const k = card.dataset.theme, s = S.settings;
-  nxReveal(() => {
+  nxFadeTheme(() => {
     s.theme = k; s.themeCss = '';
     if (THEMES[k]) { s.colors = { ...THEMES[k] }; delete s.colors.name; delete s.colors.style; }
     settingChanged('theme');
@@ -468,7 +497,7 @@ document.addEventListener('click', e => {
   });
 }, true);
 const nxApplyTheme2 = applyTheme;
-applyTheme = function (k) { nxReveal(() => nxApplyTheme2(k)); };
+applyTheme = function (k) { nxFadeTheme(() => nxApplyTheme2(k)); };
 
 /* ------------------------------------------------------------ menu + palette */
 const nxMainMenu2 = mainMenu;
@@ -496,19 +525,18 @@ paletteCommands = function () {
 };
 
 /* ------------------------------------------------------------ boot: restore pinned tabs */
-(function nxBoot2() {
-  const iv = setInterval(() => {
-    if (!S.settings || !tabs.length) return;
-    clearInterval(iv);
-    api.storeGet().then(d => {
-      const urls = Array.isArray(d.pinned) ? d.pinned : [];
-      [...urls].reverse().forEach(u => {
-        let t = tabs.find(x => x.url === u && !x.pinned);
-        if (!t) t = createTab(u, { index: 0, background: true });
-        t.pinned = true; t.el.classList.add('pinned');
-      });
-      if (urls.length) { const pinned = tabs.filter(x => x.pinned), rest = tabs.filter(x => !x.pinned); tabs.splice(0, tabs.length, ...pinned, ...rest); tabs.forEach(x => $('#tabs').appendChild(x.el)); }
-    });
-    if (active && active.internal === 'settings') renderInternal('settings');
-  }, 40);
-})();
+function nxRestorePinnedTabs(urls) {
+  if (!Array.isArray(urls) || !urls.length || S.win.incognito) return;
+  for (let i = urls.length - 1; i >= 0; i--) {
+    const url = urls[i];
+    const t = tabs.find(x => x.url === url && !x.pinned) ||
+      createTab(url, { index: 0, background: true, lazy: S.settings.lazyRestore });
+    t.pinned = true;
+    t.el.classList.add('pinned');
+  }
+  const pinned = tabs.filter(t => t.pinned);
+  const rest = tabs.filter(t => !t.pinned);
+  tabs.splice(0, tabs.length, ...pinned, ...rest);
+  const strip = $('#tabs');
+  for (const t of pinned) strip.insertBefore(t.el, rest[0]?.el || null);
+}

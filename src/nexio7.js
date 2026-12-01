@@ -174,7 +174,7 @@ viewSource = function () {
 };
 SC['ctrl+u'] = () => viewSource();
 const nxNavigate7 = navigate;
-navigate = function (t, input) {
+navigate = function (t, input, deferLoad) {
   const m = /^\s*view-source:(.+)$/i.exec(String(input || ''));
   if (m) {
     const url = resolveInput(m[1]);
@@ -182,7 +182,7 @@ navigate = function (t, input) {
     t.srcUrl = url; t.srcData = null; t.svTop = 0;
     return nxNavigate7(t, 'emi://source');
   }
-  return nxNavigate7(t, input);
+  return nxNavigate7(t, input, deferLoad);
 };
 const nxUpdateOmni7 = updateOmni;
 updateOmni = function () {
@@ -209,7 +209,7 @@ async function nxRenderSource(el, t) {
   nxSvCleanup();
   if (!t.srcUrl) {
     el.innerHTML = `<div class="sv-page"><div class="sv-empty">${nxSvBadge()}<h2>Code viewer</h2><p>Paste a web address to see its source code.</p><form class="sv-go"><input class="inp" placeholder="https://example.com" spellcheck="false"><button class="btn primary">${icon('fwd')}View source</button></form></div></div>`;
-    nxBindDevEgg($('.sv-ic', el), 'source.gif', 'White cartoon cat with a puff of smoke');
+    nxBindDevEgg($('.sv-ic', el), 'assets/slop/deadpan.png', 'slop, a white cartoon cat');
     hydrateIcons(el);
     const f = $('.sv-go', el);
     f.onsubmit = e => { e.preventDefault(); const v = $('input', f).value.trim(); if (v) { t.srcUrl = resolveInput(v); t.srcData = null; nxRenderSource(el, t); updateOmni(); } };
@@ -270,7 +270,7 @@ function nxSvMount(el, t) {
     <div class="sv-find"><span>${icon('search')}</span><input id="sv-q" placeholder="Find in source" spellcheck="false"><button class="sv-case" data-a="case" title="Match case">Aa</button><span id="sv-count">0/0</span><button class="icon-btn" data-a="prev" title="Previous (Shift+Enter)">${icon('up')}</button><button class="icon-btn" data-a="next" title="Next (Enter)">${icon('down')}</button><button class="icon-btn" data-a="closefind" title="Close (Esc)">${icon('x')}</button></div>
     <div class="sv-scroll" tabindex="0"><div class="sv-code" style="--gw:${String(N).length + 1}ch"></div></div>
   </div>`;
-  nxBindDevEgg($('.sv-ic', el), 'source.gif', 'White cartoon cat with a puff of smoke');
+  nxBindDevEgg($('.sv-ic', el), 'assets/slop/deadpan.png', 'slop, a white cartoon cat');
   hydrateIcons(el);
   const page = $('.sv-page', el), scroller = $('.sv-scroll', el), code = $('.sv-code', el);
   const LH = () => Math.round((+S.settings.srcFont || 13) * 1.55);
@@ -440,8 +440,8 @@ goBack = function () {
   return nxGoBack7();
 };
 const nxNavigate7b = navigate;
-navigate = function (t, input) {
+navigate = function (t, input, deferLoad) {
   // typing view-source: on a web page keeps that page one Back press away
   if (/^\s*view-source:/i.test(String(input || '')) && t && !t.internal && t.view) t.srcFromView = true;
-  return nxNavigate7b(t, input);
+  return nxNavigate7b(t, input, deferLoad);
 };

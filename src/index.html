@@ -5,6 +5,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob: file:; media-src file: blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src *; font-src * data: file:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Nexio</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="iced.css">
+  <link rel="stylesheet" href="tab-time-machine.css">
+  <link rel="stylesheet" href="json-compare.css">
   <style id="font-css"></style>
   <style id="theme-css"></style>
   <style id="cursor-css"></style>
@@ -17,8 +20,9 @@
   <div id="splash">
     <div class="splash-inner">
       <div class="splash-logo" data-logo></div>
-      <div class="splash-name"></div>
+      <div class="splash-name">Nexio</div>
       <div class="splash-bar"><i></i></div>
+      <div id="splash-tor-status" role="status"></div>
     </div>
   </div>
 
@@ -39,7 +43,7 @@
     </header>
 
     <!-- Toolbar -->
-    <nav id="toolbar" class="chrome">
+    <nav id="toolbar" class="chrome" aria-label="Browser toolbar">
       <button class="tb-btn" id="btn-back" title="Back (Alt+Left)"><i data-ic="back"></i><span>Back</span></button>
       <button class="tb-btn" id="btn-fwd" title="Forward (Alt+Right)"><i data-ic="fwd"></i><span>Forward</span></button>
       <button class="tb-btn" id="btn-reload" title="Reload (Ctrl+R)"><i data-ic="reload" class="ic-reload"></i><i data-ic="x" class="ic-stop"></i><span>Reload</span></button>
@@ -47,7 +51,7 @@
 
       <div id="omnibox">
         <span id="omni-icon"></span>
-        <input id="url" spellcheck="false" autocomplete="off" placeholder="Search or enter address">
+        <input id="url" aria-label="Search or enter an address" spellcheck="false" autocomplete="off" placeholder="Search or enter address">
         <button id="btn-star" class="omni-btn" title="Bookmark this page (Ctrl+D)"><i data-ic="star"></i></button>
         <div id="suggest"></div>
       </div>
@@ -56,7 +60,7 @@
       <button class="tb-btn" id="btn-downloads" title="Downloads (Ctrl+J)"><i data-ic="download"></i><span>Downloads</span><b class="dl-ring"></b></button>
       <button class="tb-btn icon-only" id="btn-plugins" title="Plugins &amp; extensions"><i data-ic="puzzle"></i></button>
       <button class="tb-btn icon-only" id="btn-profile" title="Google account"><span class="avatar"><i data-ic="user"></i></span></button>
-      <button class="tb-btn icon-only" id="btn-menu" title="Menu"><i data-ic="menu"></i></button>
+      <button class="tb-btn icon-only" id="btn-menu" title="Browser menu" aria-expanded="false"><i data-ic="menu"></i></button>
     </nav>
 
     <div id="bookmarks-bar" class="chrome"></div>
@@ -94,18 +98,10 @@
       <button class="sb-item" id="sb-ads" title="Ad blocker"><i data-ic="shieldcheck"></i><span>0</span></button>
       <button class="sb-item" id="sb-vpn" title="Browser proxy status"><i data-ic="globe"></i><span>Proxy off</span></button>
       <span class="sb-item" id="sb-tabs"><i data-ic="tabs"></i><span>1</span></span>
-      <span class="sb-item sb-brand">Nexio</span>
     </footer>
   </div>
 
   <div id="tab-preview"><img alt=""><div class="tp-t"></div><div class="tp-u"></div></div>
-  <div id="bye">
-    <div class="bye-inner">
-      <div class="bye-logo" data-logo></div>
-      <div class="bye-txt">See you soon</div>
-    </div>
-    <div class="bye-line"></div>
-  </div>
   <div id="layer"></div>
   <div id="toasts"></div>
   <script src="fx.js"></script>
@@ -119,6 +115,19 @@
   <script src="nexio7.js"></script>
   <script src="nexio8.js"></script>
   <script src="nexio9.js"></script>
+  <script src="viewport-preview.js"></script>
+  <script src="bookmarks.js"></script>
+  <script src="site-graph-layout.js"></script>
+  <script src="site-graph-panel.js"></script>
+  <script src="nexio10.js"></script>
+  <script src="nexio11.js"></script>
+  <script src="threats.js"></script>
+  <script src="slop-sites.js"></script>
   <script src="slop.js"></script>
+  <script src="iced.js"></script>
+  <script src="tab-time-machine.js"></script>
+  <script src="json-compare-diff.js"></script>
+  <script src="json-compare-view.js"></script>
+  <script src="json-compare.js"></script>
 </body>
 </html>

@@ -31,24 +31,47 @@ async function run() {
       server.listen(0, '127.0.0.1', resolve);
     });
     const port = server.address().port;
-    const origin = 'https://localhost:' + port;
+    const origin = 'https://127.0.0.1:' + port;
+    const otherOrigin = 'https://localhost:' + port;
 
-    function setup(sourceOrigin, password) {
+    function setup(sourceOrigin, alternateOrigin, password) {
+      document.querySelector('#onb')?.remove();
+      S.settings.sleepWhenLowMemory = false;
       window.credentialMessages = [];
       window.credentialOrigin = sourceOrigin;
+      window.credentialOtherOrigin = alternateOrigin;
       window.credentialPassword = password;
+      window.fillPrompt = () => document.querySelector('#pw-bar.show select[aria-label="Account"]')?.closest('#pw-bar');
+      window.waitForCredentialView = async (tab, reason, expectedOrigin = new URL(tab.url).origin) => {
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline) {
+          const view = tab.view;
+          if (tab.ready && view && !tab.loading && URL.parse(view.getURL())?.origin === expectedOrigin) {
+            const formReady = await view.executeJavaScript("Boolean(document.querySelector('#p'))").catch(() => false);
+            if (formReady) return view;
+          }
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        throw new Error('Credential fixture did not load for ' + reason + ': ' + (tab.error?.desc || tab.view?.getURL() || 'no guest URL'));
+      };
       window.openCredentialTab = (url, options) => {
         const tab = createTab(url, options);
-        tab.view.focus();
-        tab.view.addEventListener('console-message', event => credentialMessages.push(event.message));
+        tab.view?.addEventListener('console-message', event => credentialMessages.push(event.message));
         return tab;
+      };
+      window.pressPasswordField = async view => {
+        document.querySelector('#url').focus();
+        view.focus();
+        const point = await view.executeJavaScript("(() => { const r = document.querySelector('#p').getBoundingClientRect(); return {x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)}; })()");
+        view.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
+        view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
+        await new Promise(resolve => setTimeout(resolve, 300));
       };
       window.credentialLogin = openCredentialTab(sourceOrigin);
     }
 
     async function submit() {
-      const view = credentialLogin.view;
-      if (!view.getURL().startsWith(credentialOrigin)) throw new Error('HTTPS fixture did not load');
+      const view = await waitForCredentialView(credentialLogin, 'initial login', credentialOrigin);
       if (await view.executeJavaScript('typeof window.emi') !== 'undefined') throw new Error('Shell bridge reached HTTPS fixture');
       view.focus();
       await view.executeJavaScript("document.querySelector('#u').value = 'fixture-user'; document.querySelector('#p').focus()");
@@ -60,71 +83,78 @@ async function run() {
       view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
     }
 
-    async function save() {
-      const prompt = nxPwQueue[0];
+    function checkSavePrompt() {
+      const prompt = [...nxPwPrompts.values()].find(item => !item.fill);
       if (!prompt || prompt.origin !== credentialOrigin || prompt.username !== 'fixture-user') throw new Error('Password save prompt missing or misattributed');
-      document.querySelector('#pw-bar [data-a="save"]').click();
+    }
+
+    async function checkSaved() {
       const entries = await api.pw.list();
       if (entries.length !== 1 || await api.pw.reveal(entries[0].id) !== credentialPassword) throw new Error('Vault round-trip failed');
       window.credentialFill = credentialLogin;
     }
 
-    async function fill() {
+    async function checkFillPrompt() {
       const view = credentialFill.view;
-      let point;
-      for (let attempt = 0; attempt < 6 && !point; attempt++) {
-        document.querySelector('#url').focus();
-        view.focus();
-        await view.executeJavaScript("document.querySelector('#p').blur(); document.querySelector('#p').focus()");
-        await new Promise(resolve => setTimeout(resolve, 300));
-        point = await view.executeJavaScript("(() => { const r = document.querySelector('nexio-autofill')?.getBoundingClientRect(); return r?.height ? {x: Math.round(r.left + 25), y: Math.round(r.bottom - 18)} : null; })()");
+      for (let attempt = 0; attempt < 4 && !fillPrompt(); attempt++) {
+        await pressPasswordField(view);
       }
-      if (!point) throw new Error('Autofill menu missing after focusing the password field');
-      view.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
-      view.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
-      await new Promise(resolve => setTimeout(resolve, 400));
+      const menu = fillPrompt();
+      if (!menu || !menu.textContent.includes(credentialOrigin)) throw new Error('Browser password menu missing or misattributed');
+      if (await view.executeJavaScript("Boolean(document.querySelector('nexio-autofill'))")) throw new Error('Browser inserted its account chooser into the page');
+    }
+
+    async function checkFilled() {
+      const view = credentialFill.view;
       if (await view.executeJavaScript("document.querySelector('#p').value") !== credentialPassword) throw new Error('Selected login was not filled');
+
+      for (const next of [credentialOrigin + '/next', credentialOtherOrigin]) {
+        await pressPasswordField(view);
+        if (!fillPrompt()) throw new Error('Password menu missing before navigation');
+        await view.loadURL(next);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (fillPrompt()) throw new Error('Password menu survived document navigation');
+        if (await view.executeJavaScript("document.querySelector('#p').value")) throw new Error('The new document received a password');
+      }
+      await view.loadURL(credentialOrigin + '/next');
     }
 
     async function checkExcluded() {
       for (const [url, options, reason] of [
-        [credentialOrigin.replace('localhost', '127.0.0.1'), {}, 'different HTTPS origin'],
+        [credentialOtherOrigin, {}, 'different HTTPS origin'],
         [credentialOrigin, { incognito: true }, 'incognito tab'],
         [credentialOrigin, { google: true }, 'Google partition']
       ]) {
         const tab = openCredentialTab(url, options);
-        await new Promise(resolve => setTimeout(resolve, 950));
-        tab.view.focus();
-        await tab.view.executeJavaScript("document.querySelector('#p').focus()");
-        await new Promise(resolve => setTimeout(resolve, 400));
-        if (await tab.view.executeJavaScript("Boolean(document.querySelector('nexio-autofill'))")) throw new Error('Autofill appeared on ' + reason);
+        await pressPasswordField(await waitForCredentialView(tab, reason));
+        if (fillPrompt()) throw new Error('Autofill appeared on ' + reason);
       }
       if (!(await api.pw.setPin('4321')).ok) throw new Error('Could not set fixture PIN');
       await api.pw.lock();
-      const view = credentialFill.view;
-      view.focus();
-      await view.executeJavaScript("document.querySelector('#u').focus(); document.querySelector('#p').focus()");
-      await new Promise(resolve => setTimeout(resolve, 400));
-      if (await view.executeJavaScript("document.querySelector('nexio-autofill')?.style.display === 'block'")) throw new Error('Autofill appeared while vault was locked');
+      activate(credentialFill);
+      await pressPasswordField(await waitForCredentialView(credentialFill, 'vault lock'));
+      if (fillPrompt()) throw new Error('Autofill appeared while vault was locked');
       if (credentialMessages.some(message => message.includes(credentialPassword))) throw new Error('Credential appeared in the guest console');
       console.log('NEXIO-CREDENTIAL-TOUR-END');
     }
 
     const steps = [
-      ['open', '(' + setup + ')(' + JSON.stringify(origin) + ',' + JSON.stringify(password) + ')', 1300],
+      ['open', '(' + setup + ')(' + [origin, otherOrigin, password].map(value => JSON.stringify(value)).join(',') + ')', 1300],
       ['submit', '(' + submit + ')()', 1200],
-      ['save', '(' + save + ')()', 1300],
-      ['fill', '(' + fill + ')()', 350],
+      ['save', '(' + checkSavePrompt + ')()', 500, false, '#pw-bar.show [data-a="save"]'],
+      ['saved', '(' + checkSaved + ')()', 350],
+      ['fill', '(' + checkFillPrompt + ')()', 500, false, '#pw-bar.show [data-a="save"]'],
+      ['filled', '(' + checkFilled + ')()', 350],
       ['exclusions', '(' + checkExcluded + ')()', 350]
     ];
 
-    const child = spawn(require('electron'), ['.', '--ignore-certificate-errors-spki-list=' + spki], {
+    const child = spawn(require('electron'), ['.', '--host-resolver-rules=MAP localhost 127.0.0.1', '--ignore-certificate-errors-spki-list=' + spki], {
       cwd: path.resolve(__dirname, '..'),
       env: {
         ...process.env, EMI_PROFILE: path.join(temp, 'profile'), EMI_SHOTS: temp, EMI_DEBUG: '1',
         EMI_STEPS: JSON.stringify(steps)
       },
-      timeout: 40000
+      timeout: 75000
     });
     const output = [];
     child.stdout.on('data', buffer => output.push(buffer));

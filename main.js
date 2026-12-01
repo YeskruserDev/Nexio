@@ -3,28 +3,50 @@
 /* =====================================================================
    Nexio — main process
    ===================================================================== */
-const { app, BrowserWindow, ipcMain, session, clipboard, dialog, shell, webContents, Menu, safeStorage, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, session, net, clipboard, dialog, shell, webContents, Menu, safeStorage, screen, nativeImage, nativeTheme } = require('electron');
 const crypto = require('crypto');
 const { createVault } = require('./lib/passwords');
+const { createProfileBackups, parseProfile, writeAtomic } = require('./lib/profile-backups');
+const { fetchBounded } = require('./lib/bounded-fetch');
+const { parseUntrustedJson, DEFAULT_LIMITS: SAFE_JSON_LIMITS } = require('./lib/safe-json');
 const path = require('path');
 const fs = require('fs');
 const readline = require('node:readline');
 const { pathToFileURL } = require('url');
 const { urlsFromArgv } = require('./lib/open-arguments');
+const { readTorStatus } = require('./lib/tor-control');
+const { trimReferrer } = require('./lib/browsing-privacy');
 const { spawn } = require('child_process');
 const { PLUGINS, settingsCss } = require('./lib/plugins');
 const { createAdblock } = require('./lib/adblock');
+const { createMalwareGuard } = require('./lib/malware');
+const { consentVerdict } = require('./lib/cookie-consent');
+const { memoryStatus } = require('./lib/system-memory');
+const { windowOptions, applyMaterial, resolveMaterial, materialSupported } = require('./lib/window-material');
 const { createExtensions } = require('./lib/extensions');
+const { downloadStorePackage } = require('./lib/store-download');
+const { mediaPermissionNames, isOneTimePermission, savedPermissionDecision, migrateMediaPermissions } = require('./lib/site-permissions');
+const { proxyEndpoint, setFixedProxy } = require('./lib/proxy-settings');
+const { privateSessionLifetime } = require('./lib/private-session');
 
 const APP_NAME = 'Nexio';
+Menu.setApplicationMenu(null);
 const IS_WIN = process.platform === 'win32';
+const HAS_NATIVE_ACRYLIC = IS_WIN && Number(process.getSystemVersion().split('.')[2]) >= 22621;
 const IS_LINUX = process.platform === 'linux';
 app.setName(APP_NAME);
 // dev/test runs use a throwaway profile so they never touch the real one
-if (process.env.EMI_PROFILE) { app.setPath('userData', process.env.EMI_PROFILE); app.setPath('downloads', path.join(process.env.EMI_PROFILE, 'downloads')); }
+const DEV_PROFILE = !app.isPackaged && process.env.EMI_PROFILE;
+const SHOT_DIR = DEV_PROFILE && process.env.EMI_SHOTS;
+const CUSTOM_PROFILE = DEV_PROFILE || app.commandLine.getSwitchValue('user-data-dir');
+if (CUSTOM_PROFILE) {
+  const dir = path.resolve(CUSTOM_PROFILE);
+  app.setPath('userData', dir);
+  app.setPath('downloads', path.join(dir, 'downloads'));
+}
 app.setAppUserModelId('com.emi.broswer'); // same id as before, so the installer upgrades the old install in place
 app.enableSandbox();                       // every renderer runs sandboxed
-const DEBUG = !!process.env.EMI_DEBUG;
+const DEBUG = !app.isPackaged && !!process.env.EMI_DEBUG;
 const log = (...a) => { if (DEBUG) console.log(...a); };
 
 /* ------------------------------------------------------------------ */
@@ -34,89 +56,84 @@ const DATA_FILE = () => path.join(app.getPath('userData'), 'emibroswer-data.json
 const BACKUP_DIR = () => path.join(app.getPath('userData'), 'backups');
 let store = {};
 let saveTimer = null;
+let profileLoaded = false;
+let profileWritable = false;
+const profileBackups = createProfileBackups(BACKUP_DIR(), safeStorage);
 
 function readJson(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-function listBackups() {
-  try {
-    return fs.readdirSync(BACKUP_DIR()).filter(f => /^data-.*\.json$/.test(f)).sort().reverse()
-      .map(f => { const st = fs.statSync(path.join(BACKUP_DIR(), f)); return { file: f, time: st.mtimeMs, size: st.size }; });
-  } catch { return []; }
-}
+
 function loadStore() {
-  try { store = readJson(DATA_FILE()) || {}; return; } catch (e) {
-    if (fs.existsSync(DATA_FILE())) log('data file unreadable, restoring backup', e.message);
+  try {
+    store = parseProfile(fs.readFileSync(DATA_FILE(), 'utf8'));
+    profileLoaded = true;
+  } catch {
+    // Encrypted recovery needs Electron to be ready and the OS keyring to be available.
   }
-  // corrupted or missing: recover from the newest good backup instead of starting empty
-  for (const b of listBackups()) {
-    try { store = readJson(path.join(BACKUP_DIR(), b.file)); log('restored', b.file); return; } catch { }
-  }
-  store = {};
-}
-function writeAtomic(file, text) {
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file); // never leaves a half-written file behind
 }
 
-function forgetCachedGoogleAccount() {
-  if (Object.hasOwn(store, 'googleAccount')) {
-    delete store.googleAccount;
-    saveStore(true);
-  }
-  for (const { file } of listBackups()) {
-    const backup = path.join(BACKUP_DIR(), file);
-    try {
-      const data = readJson(backup);
-      if (!data || !Object.hasOwn(data, 'googleAccount')) continue;
-      delete data.googleAccount;
-      writeAtomic(backup, JSON.stringify(data));
-    } catch (err) { log('could not clean legacy profile backup:', err.code || err.name); }
-  }
-}
 function saveStore(now) {
+  if (!profileWritable) return false;
   clearTimeout(saveTimer);
-  const write = () => { try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeAtomic(DATA_FILE(), JSON.stringify(store)); } catch (e) { console.error(e); } };
-  if (now) write(); else saveTimer = setTimeout(write, 400);
+  const write = () => {
+    try {
+      fs.mkdirSync(app.getPath('userData'), { recursive: true });
+      writeAtomic(DATA_FILE(), JSON.stringify(store));
+      return true;
+    } catch (error) {
+      log('Could not save profile', error.code || error.name);
+      return false;
+    }
+  };
+  if (now) return write();
+  saveTimer = setTimeout(write, 400);
 }
-function backupNow(tag = '') {
+
+function backupNow(tag) {
+  if (!profileWritable) return { error: 'The browsing profile is unavailable.' };
   try {
-    if (!fs.existsSync(DATA_FILE())) return null;
-    fs.mkdirSync(BACKUP_DIR(), { recursive: true });
-    const d = new Date(), p = n => String(n).padStart(2, '0');
-    const name = `data-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}${tag ? '-' + tag : ''}.json`;
-    fs.copyFileSync(DATA_FILE(), path.join(BACKUP_DIR(), name));
-    for (const b of listBackups().slice(10)) fs.rmSync(path.join(BACKUP_DIR(), b.file), { force: true }); // keep 10
-    return name;
-  } catch (e) { log('backup failed', e.message); return null; }
+    return { file: profileBackups.snapshot(store, tag) };
+  } catch (error) {
+    log('Profile backup failed', error.code || error.name);
+    return { error: profileBackups.available()
+      ? 'Could not save the encrypted profile backup.'
+      : 'Secure backup storage is unavailable. Unlock your operating-system keyring and try again.' };
+  }
 }
 const settings = () => store.settings || {};
+const shellBg = () => (settings().colors && settings().colors.bg) || '#0b0b0c';
 
 // Older names of this app: bring their profile (bookmarks, history, settings, sign-ins) along once.
 function migrateFromOldNames() {
-  if (process.env.EMI_SHOTS) return;
+  if (CUSTOM_PROFILE) return;
   try {
-    if (fs.existsSync(DATA_FILE())) return;
+    if (fs.existsSync(DATA_FILE()) || profileBackups.list().length) return;
     for (const oldName of ['EBrowser', 'EMIBroswer']) {
       const old = path.join(app.getPath('appData'), oldName);
       if (!fs.existsSync(path.join(old, 'emibroswer-data.json'))) continue;
       fs.mkdirSync(app.getPath('userData'), { recursive: true });
       fs.cpSync(old, app.getPath('userData'), {
         recursive: true, force: false, errorOnExist: false,
-        filter: src => !/(\\|\/)(Cache|Code Cache|GPUCache|DawnCache|DawnGraphiteCache|DawnWebGPUCache|Crashpad|tor-data|Singleton\w*)(\\|\/|$)/i.test(src) && !/(lockfile|LOCK)$/i.test(src)
+        filter: src => !/(\\|\/)(Cache|Code Cache|GPUCache|DawnCache|DawnGraphiteCache|DawnWebGPUCache|Crashpad|tor-data|Singleton\w*)(\\|\/|$)/i.test(src) &&
+          !/(\\|\/)Partitions(\\|\/)emi-google(\\|\/|$)/i.test(src) && !/(lockfile|LOCK)$/i.test(src)
       });
       return;
     }
   } catch (e) { console.error('migration failed', e); }
 }
 
-migrateFromOldNames();
-loadStore();
-forgetCachedGoogleAccount();
-backupNow();
+const gotLock = app.requestSingleInstanceLock();
+if (gotLock) {
+  migrateFromOldNames();
+  loadStore();
+}
 
 /* ------------------------------------------------------------------ */
 /*  Engine switches (must be set before the app is ready)              */
 /* ------------------------------------------------------------------ */
+const wantedMaterial = () => {
+  const s = settings(), m = s.matWindow || 'mica';
+  return m === 'acrylic' && s.perfMode === 'extreme' ? 'mica' : m;
+};
 const PERF = settings().perfMode || 'balanced';
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
@@ -133,13 +150,38 @@ if (PERF === 'extreme') {
 /* ------------------------------------------------------------------ */
 const PART_MAIN = 'persist:emi';
 const PART_INCOG = 'emi-incognito';
+const privateLifetime = privateSessionLifetime(async () => {
+  const privateSession = session.fromPartition(PART_INCOG);
+  await privateSession.closeAllConnections();
+  await privateSession.clearData();
+  await privateSession.clearAuthCache();
+}, () => log('Could not clear the private browsing session'));
 const PART_GOOGLE = 'persist:emi-google';
 const PAGE_PARTITIONS = [PART_MAIN, PART_INCOG, PART_GOOGLE];
+const GOOGLE_PAGES = new Map([
+  ['signin', 'https://accounts.google.com/ServiceLogin'],
+  ['gmail', 'https://mail.google.com/'],
+  ['youtube', 'https://www.youtube.com/'],
+  ['drive', 'https://drive.google.com/'],
+  ['account', 'https://myaccount.google.com/'],
+  ['signout', 'https://accounts.google.com/Logout']
+]);
+let clearingGoogle = false;
+let googleClearPending = false;
+const googleDownloads = new Set();
+const googleDownloadIds = new Set();
+const clearedGoogleDownloads = new WeakSet();
+function allowedGoogleNavigation(url, subframe = false) {
+  const target = URL.parse(url || '');
+  return !!target && (target.protocol === 'https:' || target.href === 'about:blank' ||
+    (subframe && (target.href === 'about:srcdoc' || target.protocol === 'data:')) ||
+    (target.protocol === 'blob:' && target.origin.startsWith('https://')) ||
+    (DEV_PROFILE && target.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)));
+}
 const SHELL_URL = pathToFileURL(path.join(__dirname, 'src', 'index.html')).href;
-let proxyEnabled = !!settings().vpn?.enabled;
-let proxyBlocked = proxyEnabled;
-let startupProxy;
-let proxyQueue = Promise.resolve();
+let proxyEnabled = false;
+let proxyBlocked = true;
+let proxyQueue = Promise.resolve({ ok: true });
 const ENGINES = {
   google: 'https://www.google.com/search?q=%s', duckduckgo: 'https://duckduckgo.com/?q=%s', bing: 'https://www.bing.com/search?q=%s',
   brave: 'https://search.brave.com/search?q=%s', startpage: 'https://www.startpage.com/do/search?q=%s', ecosia: 'https://www.ecosia.org/search?q=%s',
@@ -151,8 +193,8 @@ const SHORTCUTS = new Set([
   'ctrl+o', 'ctrl+t', 'ctrl+w', 'ctrl+shift+t', 'ctrl+shift+n', 'ctrl+l', 'ctrl+k', 'ctrl+r', 'f5', 'ctrl+shift+r',
   'ctrl+tab', 'ctrl+shift+tab', 'ctrl+f', 'ctrl+h', 'ctrl+j', 'ctrl+d', 'ctrl+shift+b', 'ctrl+=',
   'ctrl+shift+=', 'ctrl+-', 'ctrl+0', 'f11', 'f12', 'alt+left', 'alt+right', 'ctrl+p', 'ctrl+,',
-  'alt+home', 'ctrl+shift+delete', 'ctrl+u', 'ctrl+shift+i', 'ctrl+shift+p', 'ctrl+shift+s', 'f9', 'ctrl+shift+x', 'ctrl+shift+e', 'f7', 'ctrl+/',
-  'shift+escape', 'ctrl+shift+a', 'alt+r', 'ctrl+shift+g', 'ctrl+n', 'ctrl+shift+f', 'ctrl+shift+l', 'alt+f'
+  'alt+home', 'ctrl+shift+delete', 'ctrl+u', 'ctrl+shift+i', 'ctrl+shift+o', 'ctrl+shift+p', 'ctrl+shift+s', 'f9', 'ctrl+shift+x', 'ctrl+shift+e', 'f7', 'ctrl+/',
+  'shift+escape', 'ctrl+shift+a', 'alt+r', 'ctrl+shift+g', 'ctrl+n', 'ctrl+shift+f', 'ctrl+shift+l', 'ctrl+shift+m', 'ctrl+alt+g', 'alt+f', 'ctrl+shift+d', 'ctrl+shift+f5', 'ctrl+shift+left', 'ctrl+shift+right'
 ]);
 function comboFromInput(i) {
   const parts = [];
@@ -181,36 +223,59 @@ const extraWins = new Set();
 const winInit = new Map(); // webContents id -> what a new window should open
 const shellWins = () => [win, ...extraWins].filter(w => w && !w.isDestroyed());
 const isShell = wc => shellWins().some(w => w.webContents === wc);
-function ownGuest(sender, id) {
-  if (!Number.isSafeInteger(id) || id < 1) return null;
-  const guest = webContents.fromId(id);
-  return guest && !guest.isDestroyed() && guest.getType() === 'webview' &&
-    guest.hostWebContents === sender ? guest : null;
+const popupOwners = new WeakMap();
+function guestOwner(wc) {
+  if (!wc || wc.isDestroyed()) return null;
+  const host = wc.getType() === 'webview' ? wc.hostWebContents : popupOwners.get(wc);
+  return shellWins().find(w => w.webContents === host) || null;
+}
+function ownedGuest(sender, id) {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const wc = webContents.fromId(id);
+  return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.hostWebContents === sender ? wc : null;
 }
 const sendTo = (w, ch, ...a) => { if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
 /** The Nexio window that hosts a page (webview) — events about that page go only there. */
-const ownerOf = wc => { const host = wc && !wc.isDestroyed() && wc.hostWebContents; return shellWins().find(w => w.webContents === host) || (BrowserWindow.getFocusedWindow() && isShell(BrowserWindow.getFocusedWindow().webContents) ? BrowserWindow.getFocusedWindow() : win); };
+const ownerOf = wc => { return guestOwner(wc) || (BrowserWindow.getFocusedWindow() && isShell(BrowserWindow.getFocusedWindow().webContents) ? BrowserWindow.getFocusedWindow() : win); };
 const send = (ch, ...a) => { for (const w of shellWins()) sendTo(w, ch, ...a); };
 const ICON = path.join(__dirname, 'build', 'icon.png');
 
-function finishClose() {
+function finishClose(fade = false) {
   if (allowClose || !alive()) return;
   allowClose = true;
-  let o = 1;
+  const closingWindow = win;
+  if (!fade || !IS_WIN) { closingWindow.close(); return; }
+  let frames = 5;
   const t = setInterval(() => {
-    o -= 0.2;
-    if (!alive()) return clearInterval(t);
-    if (o <= 0) { clearInterval(t); win.close(); } else win.setOpacity(o);
+    if (closingWindow.isDestroyed()) { clearInterval(t); return; }
+    frames--;
+    if (frames === 0) { clearInterval(t); closingWindow.close(); }
+    else closingWindow.setOpacity(frames / 5);
   }, 16);
 }
 
-/** Make absolutely sure nothing keeps running once the main window is gone. */
 function shutdown() {
+  if (privateLifetime.downloading) return;
   for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch { } }
+  torShuttingDown = true;
   stopTor();
   saveStore(true);
   app.quit();
   setTimeout(() => app.exit(0), 2500).unref();
+}
+
+function showShell(w, focus = false) {
+  const show = () => {
+    if (w.isDestroyed() || w.isVisible()) return;
+    w.show();
+    if (focus) w.focus();
+  };
+  const ozone = app.commandLine.getSwitchValue('ozone-platform');
+  const wayland = IS_LINUX && (ozone === 'wayland' ||
+    ((!ozone || ozone === 'auto') && process.env.XDG_SESSION_TYPE === 'wayland'));
+  w.once('ready-to-show', show);
+  // A Wayland compositor may wait for a mapped surface before sending its first frame.
+  if (wayland) w.webContents.once('did-finish-load', show);
 }
 
 function createWindow() {
@@ -220,7 +285,7 @@ function createWindow() {
     ...b,
     minWidth: 760, minHeight: 480,
     frame: false, show: false,
-    backgroundColor: (settings().colors && settings().colors.bg) || '#0b0b0c',
+    ...windowOptions(wantedMaterial(), shellBg()),
     icon: ICON, title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -229,10 +294,13 @@ function createWindow() {
     }
   });
   if (store.maximized) win.maximize();
+  showShell(win);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
-  win.once('ready-to-show', () => win.show());
   if (DEBUG) win.webContents.on('console-message', e => console.log('[renderer]', e.level, e.message, e.lineNumber));
-  if (process.env.EMI_SHOTS) runShots();
+  if (SHOT_DIR) require('./tests/run-shots')(win, SHOT_DIR, {
+    extraWindow: () => [...extraWins].find(w => !w.isDestroyed()),
+    processMemory
+  });
 
   hardenShell(win);
   const me = win;
@@ -242,7 +310,7 @@ function createWindow() {
     if (!me.isMaximized() && !me.isFullScreen()) store.bounds = me.getBounds();
     saveStore(true);
     // with other windows still open, the primary just closes and the next one takes over
-    if (!allowClose && !process.env.EMI_SHOTS && !extraWins.size) {
+    if (!allowClose && !SHOT_DIR && !extraWins.size) {
       e.preventDefault();
       if (closeRequested) return;
       closeRequested = true;
@@ -257,9 +325,23 @@ function createWindow() {
 function hardenShell(w) {
   const state = () => sendTo(w, 'win-state', { maximized: w.isMaximized(), fullscreen: w.isFullScreen() });
   ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'].forEach(ev => w.on(ev, state));
+  // Frameless windows can lose their acrylic/mica after maximize or restore (electron#46753); set it again.
+  ['maximize', 'unmaximize', 'restore'].forEach(ev => w.on(ev, () => {
+    const m = resolveMaterial(wantedMaterial());
+    if (m !== 'solid' && !w.isDestroyed()) try { w.setBackgroundMaterial(m); } catch { }
+  }));
   w.webContents.on('did-finish-load', state); // so the maximize/restore icon is right from the start
+  const ownerId = w.webContents.id;
+  const releasePrivateTabs = () => {
+    privateLifetime.reportTabs(ownerId, false);
+    cancelPermissions(null, w);
+  };
+  w.webContents.once('destroyed', releasePrivateTabs);
+  w.webContents.on('render-process-gone', releasePrivateTabs);
   w.webContents.on('will-attach-webview', (event, wp, params) => {
-    if (!PAGE_PARTITIONS.includes(params.partition)) return event.preventDefault();
+    if (!PAGE_PARTITIONS.includes(params.partition) ||
+        (params.partition === PART_INCOG && privateLifetime.blocked)) return event.preventDefault();
+    if (params.partition === PART_GOOGLE && (clearingGoogle || !allowedGoogleNavigation(params.src))) return event.preventDefault();
     delete wp.preload;
     if (params.partition === PART_MAIN) wp.preload = path.join(__dirname, 'lib', 'password-preload.js');
     wp.nodeIntegration = false; wp.nodeIntegrationInSubFrames = false;
@@ -273,7 +355,9 @@ function hardenShell(w) {
 
 function onShellClosed(w) {
   for (const [id, record] of downloads) {
-    if (record.owner === w && record.privateSession) downloads.delete(id);
+    if (record.owner !== w) continue;
+    downloads.delete(id);
+    googleDownloadIds.delete(id);
   }
   if (w === win) {
     const next = [...extraWins].find(x => !x.isDestroyed());
@@ -289,7 +373,7 @@ function createExtraWindow({ urls = [], incognito = false, x, y, width, height }
     width: width || Math.max(900, Math.round(b.width * .8)), height: height || Math.max(600, Math.round(b.height * .8)),
     ...(Number.isFinite(x) && Number.isFinite(y) ? { x: Math.round(x), y: Math.round(y) } : {}),
     minWidth: 760, minHeight: 480, frame: false, show: false,
-    backgroundColor: (settings().colors && settings().colors.bg) || '#0b0b0c', icon: ICON, title: APP_NAME,
+    ...windowOptions(wantedMaterial(), shellBg()), icon: ICON, title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       webviewTag: true, contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -299,39 +383,48 @@ function createExtraWindow({ urls = [], incognito = false, x, y, width, height }
   extraWins.add(w);
   winInit.set(w.webContents.id, { urls: urls.filter(u => typeof u === 'string' && /^(https?:|emi:|file:)/.test(u)).slice(0, 50), incognito: !!incognito });
   hardenShell(w);
+  showShell(w, true);
   w.loadFile(path.join(__dirname, 'src', 'index.html'));
-  w.once('ready-to-show', () => { w.show(); w.focus(); });
   w.on('closed', () => onShellClosed(w));
   return w;
 }
 
-function runShots() {
-  const dir = process.env.EMI_SHOTS;
-  const steps = JSON.parse(process.env.EMI_STEPS || '[]');
-  if (process.env.EMI_SIZE) { const [w, h] = process.env.EMI_SIZE.split('x').map(Number); win.unmaximize(); win.setSize(w, h); }
-  win.webContents.once('did-finish-load', async () => {
-    const wait = ms => new Promise(r => setTimeout(r, ms));
-    await wait(+process.env.EMI_SHOT_DELAY || 2600);
-    for (const [name, js, ms, extraWindow] of steps) {
-      try {
-        const target = extraWindow === true && !app.isPackaged ? [...extraWins].find(w => !w.isDestroyed()) : win;
-        if (js) await target.webContents.executeJavaScript(js);
-      } catch (e) { console.log('step error', name, e.message); }
-      await wait(ms || 1200);
-      const img = await win.webContents.capturePage();
-      fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG());
-      console.log('shot', name);
-    }
-    app.quit();
-  });
+// Test harness only: memory per process, labelled with what each renderer hosts.
+// privateKB is Windows' private bytes; on Linux it's Private_Clean + Private_Dirty from smaps_rollup.
+function processMemory() {
+  const hosts = new Map();
+  for (const wc of webContents.getAllWebContents()) {
+    if (wc.isDestroyed()) continue;
+    const pid = wc.getOSProcessId();
+    const u = wc.getURL();
+    const label = isShell(wc) ? 'shell' : wc.getType() + ':' + (u.startsWith('file:') ? path.basename(u) : (URL.parse(u)?.host || u.slice(0, 40)));
+    hosts.set(pid, [...(hosts.get(pid) || []), label]);
+  }
+  const linuxPrivate = pid => {
+    try {
+      const t = fs.readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
+      return ['Private_Clean', 'Private_Dirty'].reduce((a, k) => a + +(t.match(new RegExp(k + ':\\s+(\\d+)')) || [0, 0])[1], 0);
+    } catch { return 0; }
+  };
+  return app.getAppMetrics().map(m => ({
+    pid: m.pid, type: m.type, name: m.serviceName || m.name || '',
+    privateKB: process.platform === 'linux' ? linuxPrivate(m.pid) : m.memory.privateBytes || 0,
+    workingSetKB: m.memory.workingSetSize,
+    hosts: hosts.get(m.pid) || []
+  }));
 }
+
 
 /* ------------------------------------------------------------------ */
 /*  Ad blocking, HTTPS-only, plugins                                   */
 /* ------------------------------------------------------------------ */
 const adblock = createAdblock({ cacheFile: path.join(app.getPath('userData'), 'adblock-uassets.bin'), log });
+const malware = createMalwareGuard({ cacheFile: path.join(app.getPath('userData'), 'malware-lists.json'), log });
 let blockedCount = 0, blockedTimer = null;
-const httpAllowed = new Set(); // hosts the user chose to open over plain http
+const pageBlocked = new Map(); // guest webContents id -> ads blocked since its last page load
+const AD_MILESTONES = [10, 25, 50, 100, 250, 500];
+const TOTAL_MILESTONES = [100, 1000, 5000, 10000, 50000, 100000];
+const httpAllowed = new WeakMap();
 const isLocalHost = h => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(h) || /\.(local|lan|internal|test|localhost)$/.test(h);
 const adblockOn = srcUrl => {
   const s = settings();
@@ -351,6 +444,26 @@ const cleanUA = ua => ua.replace(/\sElectron\/\S+/i, '').replace(/\s(emibroswer|
 let vault = null;
 let pwSeq = 0;
 const pendingSaves = new Map();
+const pendingFills = new Map();
+function finishPasswordPrompt(prompts, id, result = null) {
+  const pending = prompts.get(id);
+  if (!pending) return;
+  prompts.delete(id);
+  clearTimeout(pending.timer);
+  pending.reply?.(result);
+  sendTo(pending.owner, 'pw-cancel', id);
+}
+function clearPasswordPrompts(wc, nextUrl) {
+  for (const [id, pending] of pendingFills) {
+    if (!wc || pending.wc === wc) finishPasswordPrompt(pendingFills, id);
+  }
+  const next = nextUrl && URL.parse(nextUrl);
+  for (const [id, pending] of pendingSaves) {
+    if ((!wc || pending.wc === wc) && (next?.protocol !== 'https:' || next.origin !== pending.origin)) {
+      finishPasswordPrompt(pendingSaves, id);
+    }
+  }
+}
 let clipTimer = null;
 function copySecret(text) {
   clipboard.writeText(text);
@@ -368,21 +481,31 @@ function passwordOrigin(event, expected) {
   return origin === expected && frame.origin === origin ? origin : null;
 }
 
-ipcMain.handle('guest-password:accounts', (event, expected) => {
+ipcMain.handle('guest-password:choose', (event, expected, sequence, generate) => {
   const origin = passwordOrigin(event, expected);
-  return origin ? vault.forOrigin(origin).map(item => ({ id: item.id, u: item.username })) : null;
+  if (!origin || !Number.isSafeInteger(sequence) || typeof generate !== 'boolean') return null;
+  const wc = event.sender;
+  const owner = guestOwner(wc);
+  if (!owner) return null;
+  for (const [id, pending] of pendingFills) {
+    if (pending.wc === wc) finishPasswordPrompt(pendingFills, id);
+  }
+  const accounts = generate ? [] : vault.forOrigin(origin).slice(0, 30).map(item => ({ id: item.id, username: item.username }));
+  if (!generate && !accounts.length) return null;
+  const id = ++pwSeq;
+  return new Promise(reply => {
+    const timer = setTimeout(() => finishPasswordPrompt(pendingFills, id), 20000);
+    pendingFills.set(id, { wc, owner, origin, frame: event.senderFrame, sequence, accounts, generate, reply, timer });
+    sendTo(owner, 'pw-fill', { id, wcId: wc.id, origin, accounts, generate });
+  });
 });
 
-ipcMain.handle('guest-password:fill', (event, expected, id) => {
-  const origin = passwordOrigin(event, expected);
-  if (!origin) return null;
-  // An invoke reply returns to the calling document, including across same-origin navigations.
-  if (id === null) return { password: vault.generate(18, true) };
-  if (typeof id !== 'string' || !/^[a-f0-9]{16}$/.test(id)) return null;
-  const item = vault.get(id);
-  if (!item || item.origin !== origin) return null;
-  try { vault.markUsed(id); } catch { /* The saved login remains readable if usage tracking fails. */ }
-  return { username: item.username, password: item.password };
+ipcMain.on('guest-password:cancel-choose', (event, sequence) => {
+  for (const [id, pending] of pendingFills) {
+    if (pending.wc === event.sender && pending.frame === event.senderFrame && pending.sequence === sequence) {
+      finishPasswordPrompt(pendingFills, id);
+    }
+  }
 });
 
 ipcMain.on('guest-password:save', (event, expected, username, password) => {
@@ -390,14 +513,18 @@ ipcMain.on('guest-password:save', (event, expected, username, password) => {
   if (!origin || typeof username !== 'string' || username.length > 300 ||
       typeof password !== 'string' || password.length < 1 || password.length > 1024 ||
       vault.isNever(origin) || vault.same(origin, username, password)) return;
-  const owner = shellWins().find(w => w.webContents === event.sender.hostWebContents);
-  for (const p of pendingSaves.values()) {
-    if (p.owner === owner && p.origin === origin && p.username === username && p.password === password) return;
+  const wc = event.sender;
+  const owner = guestOwner(wc);
+  if (!owner) return;
+  for (const [id, pending] of pendingSaves) {
+    if (pending.wc !== wc) continue;
+    if (pending.origin === origin && pending.username === username && pending.password === password) return;
+    finishPasswordPrompt(pendingSaves, id);
   }
   const id = ++pwSeq;
-  pendingSaves.set(id, { origin, username, password, owner });
-  setTimeout(() => pendingSaves.delete(id), 5 * 60000).unref();
-  sendTo(owner, 'pw-save', { id, origin, username, update: vault.exists(origin, username) });
+  const timer = setTimeout(() => finishPasswordPrompt(pendingSaves, id), 60000);
+  pendingSaves.set(id, { wc, origin, username, password, owner, timer });
+  sendTo(owner, 'pw-save', { id, wcId: wc.id, origin, username, update: vault.exists(origin, username) });
 });
 
 function pluginOn(p) { const m = settings().plugins || {}; return p.id in m ? !!m[p.id] : !!p.defaultOn; }
@@ -429,13 +556,44 @@ const PERM_LABEL = {
   media: 'use your camera and microphone', geolocation: 'know your location', notifications: 'show notifications',
   midi: 'use MIDI devices', midiSysex: 'use MIDI devices', 'clipboard-read': 'read your clipboard', openExternal: 'open an app on your PC',
   hid: 'use HID devices', serial: 'use serial ports', usb: 'use USB devices', 'idle-detection': 'know when you are idle',
-  'display-capture': 'share your screen', 'storage-access': 'use cookies on other sites', 'top-level-storage-access': 'use cookies on other sites'
+  'display-capture': 'share your screen', 'storage-access': 'use cookies on other sites', 'top-level-storage-access': 'use cookies on other sites',
+  'speaker-selection': 'choose an audio output device'
 };
 // sensible defaults so sites stop nagging: things nobody wants are blocked silently
-const PERM_DEFAULTS = { media: 'ask', geolocation: 'block', notifications: 'block', 'clipboard-read': 'ask', midi: 'block', midiSysex: 'block', openExternal: 'ask', 'display-capture': 'ask', 'storage-access': 'allow', 'top-level-storage-access': 'allow', other: 'ask' };
-const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock', 'window-management', 'speaker-selection']);
+const PERM_DEFAULTS = { media: 'ask', geolocation: 'block', notifications: 'block', 'clipboard-read': 'ask', midi: 'block', midiSysex: 'block', openExternal: 'ask', 'display-capture': 'ask', 'storage-access': 'block', 'top-level-storage-access': 'block', other: 'ask' };
+const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
+const DEVICE_PERMS = new Set(['hid', 'usb', 'serial', 'bluetooth', 'window-management', 'keyboardLock', 'keyboard-lock']);
 let permSeq = 0;
 const pendingPerms = new Map();
+function permissionDocument(wc, details, permission) {
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' ||
+      details?.isMainFrame !== true || wc.isLoadingMainFrame()) return null;
+  const owner = shellWins().find(w => w.webContents === wc.hostWebContents);
+  const frame = wc.mainFrame;
+  const origin = siteOrigin(details.requestingUrl);
+  if (!owner || !origin || !frame || frame.origin !== origin) return null;
+  // Chromium reports only the initiating origin on some external protocol requests.
+  const originOnly = permission === 'openExternal' && details.requestingUrl === origin + '/';
+  if (frame.url !== details.requestingUrl && !originOnly) return null;
+  if (details.securityOrigin !== undefined && siteOrigin(details.securityOrigin) !== origin) return null;
+  return { wc, owner, frame, url: frame.url, origin };
+}
+
+function finishPermission(id, allow, canceled = false) {
+  const request = pendingPerms.get(id);
+  if (!request) return;
+  pendingPerms.delete(id);
+  clearTimeout(request.timer);
+  if (canceled) sendTo(request.owner, 'perm-cancel', id);
+  request.callback(allow);
+}
+
+function cancelPermissions(wc, owner) {
+  for (const [id, request] of pendingPerms) {
+    if (request.wc === wc || request.owner === owner) finishPermission(id, false, true);
+  }
+}
+
 const permPolicy = p => {
   const pol = settings().permissions || {};
   const related = p === 'top-level-storage-access' ? pol['storage-access'] : undefined;
@@ -443,44 +601,94 @@ const permPolicy = p => {
 };
 
 const slopLastReaction = new WeakMap();
+const consentSeen = new Set(); // host|answer pairs slop already reacted to this run
+// every blocked ad gets the quick shield; a page that racks up 10, 25, 50... and the
+// all-time totals get slop to say something
+function slopAdBlocked(wc, src) {
+  const owner = ownerOf(wc);
+  const n = (pageBlocked.get(wc.id) || 0) + 1;
+  pageBlocked.set(wc.id, n);
+  if (TOTAL_MILESTONES.includes(blockedCount)) return slopReact(owner, 'ads-total', { count: blockedCount }, true);
+  if (AD_MILESTONES.includes(n)) return slopReact(owner, 'ads-page', { count: n, host: (URL.parse(wc.getURL() || src) || {}).hostname || '' }, true);
+  slopReact(owner, 'ads');
+}
 const isCookiePermission = perm => perm === 'storage-access' || perm === 'top-level-storage-access';
-function slopReact(w, reaction) {
+// detail goes along to the renderer (a host, a count, a file name). Milestones and threats skip the throttle.
+function slopReact(w, reaction, detail = null, always = false) {
   if (settings().slop !== true || !w || w.isDestroyed() || !isShell(w.webContents)) return;
   const last = slopLastReaction.get(w) || {};
   const now = Date.now();
-  if (now - (last[reaction] || 0) < (reaction === 'vault' ? 1000 : 5000)) return;
+  if (!always && now - (last[reaction] || 0) < (reaction === 'vault' ? 1000 : 5000)) return;
   last[reaction] = now;
   slopLastReaction.set(w, last);
-  sendTo(w, 'slop:reaction', reaction);
+  sendTo(w, 'slop:reaction', reaction, detail);
+}
+// a page hit the malware/phishing lists: tell the window (for the warning page) and slop
+function reportThreat(wc, kind, url, resourceType) {
+  const owner = ownerOf(wc);
+  const host = (URL.parse(url) || {}).hostname || '';
+  const page = resourceType === 'mainFrame' || resourceType === 'subFrame';
+  if (resourceType === 'mainFrame' && owner && !owner.isDestroyed()) sendTo(owner, 'threat', { wcId: wc?.id, url, host, kind });
+  slopReact(owner, page ? kind : 'threat-part', { host, kind }, true);
 }
 
 function setupSession(ses, { privateSession = false, google = false } = {}) {
+  const incognito = privateSession && !google;
   if (!google) ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'lib', 'gesture-preload.js') });
-  if (!privateSession) ses.cookies.on('changed', (_event, { domain }, cause, removed) => {
+  // slop reacts to your answer on a cookie banner (the consent platform's own cookie), not to every cookie
+  if (!privateSession) ses.cookies.on('changed', (_event, { domain, name, value }, cause, removed) => {
     if (settings().slop !== true || removed || cause !== 'inserted' || !domain) return;
+    const answer = consentVerdict(name, value);
+    if (!answer) return;
     const wc = webContents.getFocusedWebContents();
     if (!wc || wc.getType() !== 'webview' || wc.session !== ses) return;
     const host = URL.parse(wc.getURL())?.hostname;
-    if (host && domainMatches(host, domain.replace(/^\./, ''))) slopReact(ownerOf(wc), 'cookie');
+    if (!host || !domainMatches(host, domain.replace(/^\./, ''))) return;
+    const key = `${host}|${answer}`;
+    if (consentSeen.has(key)) return; // banners rewrite their cookie on every page
+    consentSeen.add(key);
+    slopReact(ownerOf(wc), 'cookies-' + answer, { host }, true);
   });
   ses.setUserAgent(cleanUA(ses.getUserAgent()));
   try { ses.setSpellCheckerEnabled(PERF !== 'extreme'); } catch { }
 
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (d, cb) => {
-    if (proxyBlocked) return cb({ cancel: true });
-    // HTTPS-only: quietly upgrade plain-http page loads
-    if (d.resourceType === 'mainFrame' && settings().httpsOnly !== false && d.url.startsWith('http://')) {
+    if (proxyBlocked || (google && clearingGoogle) || (incognito && privateLifetime.blocked)) return cb({ cancel: true });
+    if (google && (d.resourceType === 'mainFrame' || d.resourceType === 'subFrame') &&
+        d.url.startsWith('http:') && !allowedGoogleNavigation(d.url)) {
+      const target = new URL(d.url);
+      target.protocol = 'https:';
+      return cb({ redirectURL: target.href });
+    }
+    if ((d.resourceType === 'mainFrame' || d.resourceType === 'subFrame') && settings().httpsOnly !== false && d.url.startsWith('http://')) {
       try {
         const u = new URL(d.url);
-        if (!isLocalHost(u.hostname) && !httpAllowed.has(u.hostname)) { u.protocol = 'https:'; return cb({ redirectURL: u.href }); }
+        const exception = d.resourceType === 'mainFrame' && d.webContents && httpAllowed.get(d.webContents);
+        if (!isLocalHost(u.hostname) && !(exception?.origin === u.origin && Date.now() < exception.expires)) {
+          u.protocol = 'https:';
+          return cb({ redirectURL: u.href });
+        }
       } catch { }
     }
+    // known malware and phishing hosts: whole pages too, not just page parts
+    if (settings().malwareBlock !== false) {
+      const threat = malware.check(d.url);
+      if (threat) {
+        log(`blocked ${threat} host ${(URL.parse(d.url) || {}).hostname} (${d.resourceType})`);
+        if (d.webContents?.hostWebContents) {
+          if (privateSession) { if (d.resourceType === 'mainFrame') sendTo(ownerOf(d.webContents), 'threat', { wcId: d.webContents.id, url: d.url, host: (URL.parse(d.url) || {}).hostname, kind: threat }); }
+          else reportThreat(d.webContents, threat, d.url, d.resourceType);
+        }
+        return cb({ cancel: true });
+      }
+    }
+    if (d.resourceType === 'mainFrame' && d.webContentsId) pageBlocked.delete(d.webContentsId);
     const src = (d.frame && d.frame.url) || d.referrer || '';
     if (d.resourceType !== 'mainFrame' && adblockOn(src || d.url)) {
       const r = adblock.check(d);
       if (r) {
         blockedCount++;
-        if (!privateSession && settings().slop === true && d.webContents?.hostWebContents) slopReact(ownerOf(d.webContents), 'ads');
+        if (!privateSession && settings().slop === true && d.webContents?.hostWebContents) slopAdBlocked(d.webContents, src);
         if (!blockedTimer) blockedTimer = setTimeout(() => { blockedTimer = null; send('adblock', blockedCount); }, 500);
         return cb(r);
       }
@@ -490,56 +698,83 @@ function setupSession(ses, { privateSession = false, google = false } = {}) {
 
   ses.webRequest.onBeforeSendHeaders((d, cb) => {
     const h = d.requestHeaders;
+    for (const name of Object.keys(h)) {
+      if (name.toLowerCase() !== 'referer') continue;
+      const referrer = trimReferrer(h[name], d.url);
+      if (referrer) h[name] = referrer;
+      else delete h[name];
+    }
     if (settings().dnt !== false) { h.DNT = '1'; h['Sec-GPC'] = '1'; }
     cb({ requestHeaders: h });
   });
 
-  ses.on('will-download', (_event, item, owner) => onDownload(item, privateSession, owner));
+  ses.on('will-download', (event, item, owner) => {
+    if ((google && clearingGoogle) || (incognito && privateLifetime.blocked)) return event.preventDefault();
+    const threat = settings().malwareBlock !== false && (malware.check(item.getURL()) || malware.check(item.getURLChain?.()[0] || ''));
+    if (threat) {
+      event.preventDefault();
+      if (!privateSession) slopReact(ownerOf(owner), 'threat-download', { name: item.getFilename(), kind: threat }, true);
+      return;
+    }
+    if (incognito) {
+      privateLifetime.startDownload();
+      item.once('done', () => privateLifetime.finishDownload());
+    }
+    if (google) {
+      googleDownloads.add(item);
+      item.once('done', () => googleDownloads.delete(item));
+    }
+    onDownload(item, privateSession, owner, google);
+  });
+
+  function permissionDecision(permission, document, names) {
+    if (SAFE_PERMS.has(permission)) return true;
+    if (DEVICE_PERMS.has(permission) ||
+        (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) ||
+        (google && permission === 'clipboard-read')) return false;
+
+    // Storage Access also runs in embedded frames. Only the global cookie policy applies there.
+    if (!document && !isCookiePermission(permission)) return false;
+    const rules = !privateSession && document ? store.perms : undefined;
+    const decision = savedPermissionDecision(rules, document ? document.origin + '|' : '', names, permPolicy(permission));
+    return !document && decision === null ? false : decision;
+  }
 
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
-    if (SAFE_PERMS.has(permission)) return cb(true);
-    if (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return cb(false);
-    if (google && permission === 'clipboard-read') return cb(false);
-    let origin = 'This site';
-    try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch { }
-    const key = origin + '|' + permission;
-    store.perms = store.perms || {};
-    if (!privateSession && key in store.perms) {
-      const allowed = store.perms[key];
-      if (!allowed && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
+    if ((google && (clearingGoogle || permission === 'openExternal')) ||
+        (incognito && privateLifetime.blocked)) return cb(false);
+    const document = permissionDocument(wc, details, permission);
+    const names = permission === 'media' ? mediaPermissionNames(details?.mediaTypes) : [permission];
+    const allowed = permissionDecision(permission, document, names);
+    if (allowed !== null) {
+      if (!allowed && !privateSession && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
       return cb(allowed);
     }
-    const pol = permPolicy(permission);
-    if (pol === 'allow') return cb(true);
-    if (pol === 'block') {
-      if (!privateSession && isCookiePermission(permission)) slopReact(ownerOf(wc), 'treat');
-      return cb(false);
-    }
-    // ask — with Nexio's own themed prompt instead of a Windows dialog
     const id = ++permSeq;
-    const timer = setTimeout(() => { if (pendingPerms.has(id)) { pendingPerms.delete(id); cb(false); } }, 60000);
-    pendingPerms.set(id, { cb, key, permission, privateSession, timer, owner: ownerOf(wc) });
-    sendTo(ownerOf(wc), 'perm-request', {
-      id, origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
-      media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id, privateSession
+    const timer = setTimeout(() => finishPermission(id, false, true), 60000);
+    timer.unref();
+    pendingPerms.set(id, { ...document, callback: cb, names, permission, privateSession, timer });
+    sendTo(document.owner, 'perm-request', {
+      id, origin: document.origin, permission, label: PERM_LABEL[permission] || permission.replace(/-/g, ' '),
+      media: details.mediaTypes || [], external: details.externalURL || null, wcId: wc.id,
+      canRemember: !privateSession && !isOneTimePermission(permission)
     });
   });
-  ses.setPermissionCheckHandler((wc, permission, origin) => {
-    if (SAFE_PERMS.has(permission)) return true;
-    if (permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return false;
-    if (google && permission === 'clipboard-read') return false;
-    const key = origin + '|' + permission;
-    if (!privateSession && store.perms && key in store.perms) return store.perms[key];
-    return permPolicy(permission) === 'allow';
+  ses.setPermissionCheckHandler((wc, permission, origin, details) => {
+    if ((google && (clearingGoogle || permission === 'openExternal')) ||
+        (incognito && privateLifetime.blocked)) return false;
+    const document = permissionDocument(wc, details);
+    const requester = document?.origin === siteOrigin(origin) ? document : null;
+    const names = permission === 'media' ? mediaPermissionNames([details?.mediaType]) : [permission];
+    return permissionDecision(permission, requester, names) === true;
   });
 }
 
 /* ------------------------------------------------------------------ */
 /*  Downloads                                                          */
 /* ------------------------------------------------------------------ */
-let dlSeq = 0;
 const downloads = new Map();
-// This record is written by the download session, separately from imported history.
+// Imported history cannot authorize opening a file.
 const downloadPathFile = () => path.join(app.getPath('userData'), 'completed-downloads.json');
 const completedDownloadPaths = new Set();
 try {
@@ -556,23 +791,38 @@ function rememberDownloadPath(file) {
     log('could not record completed download:', err.code || err.name);
   }
 }
-const RISKY = /\.(exe|msi|bat|cmd|com|scr|ps1|vbs|vbe|js|jse|wsf|jar|hta|lnk|reg|dll|appimage|sh|run|deb|rpm)$/i;
+const RISKY = /\.(exe|msi|msp|bat|cmd|com|scr|ps1|vbs|vbe|js|jse|wsf|wsh|jar|hta|lnk|url|reg|dll|cpl|appimage|desktop|sh|run|deb|rpm)$/i;
 function uniquePath(p) {
   if (!fs.existsSync(p)) return p;
   const ext = path.extname(p), base = p.slice(0, p.length - ext.length);
   for (let i = 1; i < 10000; i++) { const c = `${base} (${i})${ext}`; if (!fs.existsSync(c)) return c; }
   return p;
 }
-function onDownload(item, privateSession, wc) {
-  const id = ++dlSeq;
-  const host = wc?.hostWebContents;
-  const owner = shellWins().find(w => w.webContents === wc || w.webContents === host);
-  downloads.set(id, { item, owner, privateSession, completed: false });
-  const report = data => data.done && !privateSession ? send('download', data) : sendTo(owner, 'download', data);
+function onDownload(item, privateSession, wc, googleSession = false) {
+  const id = crypto.randomUUID();
+  const owner = privateSession ? guestOwner(wc) : null;
+  if (privateSession && !owner) { item.cancel(); return; }
+  const record = { owner, source: wc, item, data: null };
+  const report = data => {
+    if (downloads.get(id) !== record || (googleSession && clearedGoogleDownloads.has(item))) return;
+    record.data = data;
+    if (!privateSession && (data.done || !Array.isArray(store.downloads) || !store.downloads.some(d => d?.id === id))) {
+      const history = Array.isArray(store.downloads) ? store.downloads : [];
+      const previous = history.findIndex(d => d?.id === id);
+      if (previous < 0) history.unshift(data);
+      else history[previous] = data;
+      store.downloads = history.slice(0, 300);
+      saveStore();
+    }
+    if (privateSession) sendTo(owner, 'download', data);
+    else send('download', data);
+  };
+  downloads.set(id, record);
+  if (googleSession) googleDownloadIds.add(id);
   if (!settings().askDownload) item.setSavePath(uniquePath(path.join(app.getPath('downloads'), item.getFilename())));
   const started = Date.now();
   const info = state => ({
-    id, state, started, privateSession, risky: RISKY.test(item.getFilename()),
+    id, state, started, privateSession, googleSession, risky: RISKY.test(item.getFilename()),
     name: path.basename(item.getSavePath() || item.getFilename()),
     url: item.getURL(), path: item.getSavePath(),
     received: item.getReceivedBytes(), total: item.getTotalBytes(), paused: item.isPaused()
@@ -580,20 +830,29 @@ function onDownload(item, privateSession, wc) {
   report(info('progressing'));
   item.on('updated', (_ev, st) => report(info(st === 'interrupted' ? 'interrupted' : 'progressing')));
   item.once('done', (_ev, st) => {
-    const record = downloads.get(id);
-    if (st === 'completed') {
-      if (record) { record.completed = true; record.file = item.getSavePath(); }
-      if (!privateSession && item.getSavePath()) rememberDownloadPath(item.getSavePath());
-    }
+    if (!privateSession && st === 'completed' && path.isAbsolute(item.getSavePath())) rememberDownloadPath(item.getSavePath());
     report({ ...info(st), done: true });
-    if (st !== 'completed' || !privateSession || !owner || owner.isDestroyed()) downloads.delete(id);
+    record.item = null;
+    if (!privateSession) downloads.delete(id);
   });
 }
 
 /* ------------------------------------------------------------------ */
-/*  Browser proxy                                                      */
+/*  Browser proxy                                                       */
 /* ------------------------------------------------------------------ */
-let torProc = null, torPort = null;
+let torProc = null, torPort = null, torRoute = null, torStatus = null, torMode = 'auto';
+let torStopped = Promise.resolve();
+let torShuttingDown = false;
+const TOR_DIRECT_MS = 30000;
+const TOR_BRIDGE_MS = 90000;
+const TOR_BRIDGE = 'Snowflake bridge';
+const TOR_DIRECT = 'Direct Tor';
+
+function reportTor(status) {
+  torStatus = status;
+  send('tor', status);
+}
+
 function bundledTor() {
   const exe = IS_WIN ? 'tor.exe' : 'tor';
   const c = [
@@ -603,67 +862,146 @@ function bundledTor() {
   if (IS_LINUX) c.push('/usr/bin/tor', '/usr/local/bin/tor', '/usr/sbin/tor'); // use the system Tor package on Linux
   return c.find(p => { try { return fs.existsSync(p); } catch { return false; } });
 }
-async function startTor() {
-  if (torProc && torPort) return { port: torPort, child: torProc };
+const snowflakeBridges = require('./lib/snowflake-bridges.json');
+function lyrebird() {
+  const exe = IS_WIN ? 'lyrebird.exe' : 'lyrebird';
+  const candidates = [
+    path.join(process.resourcesPath || __dirname, 'tor', 'pluggable_transports', exe),
+    path.join(__dirname, 'tor', 'pluggable_transports', exe)
+  ];
+  if (IS_LINUX) candidates.push('/usr/bin/lyrebird', '/usr/local/bin/lyrebird');
+  return candidates.find(file => fs.existsSync(file));
+}
+
+async function startTor(mode) {
+  const stopping = { error: 'Tor startup was cancelled. Web requests are blocked.' };
+  if (torShuttingDown) return stopping;
+  if (torProc && torPort && !torProc.killed && torProc.exitCode === null
+    && torProc.signalCode === null && mode === torMode) {
+    return { port: torPort, child: torProc, route: torRoute };
+  }
+  await stopTor();
+  if (torShuttingDown) return stopping;
+  torMode = mode;
   const exe = bundledTor();
   if (!exe) {
-    return { error: IS_LINUX ? 'Install Tor with your package manager and try again.' :
-      'The Nexio Tor client is missing. Reinstall Nexio or configure a custom proxy.' };
+    return { error: IS_LINUX ? 'Install Tor with your package manager and try again. Web requests are blocked.' :
+      'The Nexio Tor client is missing. Reinstall Nexio or configure a custom proxy. Web requests are blocked.' };
   }
 
-  const dataDir = path.join(app.getPath('userData'), 'tor-data');
+  let reason;
+  if (mode !== 'bridge') {
+    reportTor({ route: TOR_DIRECT, progress: 0, text: 'Trying a direct connection first.' });
+    const direct = await launchTor(exe, null, TOR_DIRECT_MS);
+    if (direct.port) return direct;
+    if (torShuttingDown) return stopping;
+    reason = direct.failure;
+  }
+
+  if (mode === 'direct') return { error: 'Could not connect directly to Tor. Web requests are blocked.' };
+  const transport = lyrebird();
+  const prefix = reason ? `Direct Tor ${reason}. ` : '';
+  if (!transport) {
+    return { error: prefix + 'Snowflake bridge unavailable. ' + (IS_LINUX
+      ? 'Install Lyrebird in /usr/bin or /usr/local/bin and try again.'
+      : 'Reinstall Nexio to restore Lyrebird.') + ' Web requests are blocked.' };
+  }
+  reportTor({
+    route: TOR_BRIDGE, progress: 0,
+    text: mode === 'bridge' ? 'Starting bridge-only mode with Lyrebird.' : 'Starting Lyrebird.',
+    fallbackReason: reason
+  });
+  const bridge = await launchTor(exe, transport, TOR_BRIDGE_MS, reason);
+  if (bridge.port) return bridge;
+  return { error: prefix + `Snowflake bridge ${bridge.failure}. Web requests are blocked.` };
+}
+
+function launchTor(exe, transport, timeout, fallbackReason) {
+  const route = transport ? TOR_BRIDGE : TOR_DIRECT;
+  const dataDir = path.join(app.getPath('userData'), 'tor-data', ...(transport ? ['snowflake'] : []));
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const config = path.join(dataDir, 'nexio.torrc');
   fs.writeFileSync(config, '', { mode: 0o600 });
+  const controlDir = fs.mkdtempSync(path.join(dataDir, 'control-'));
+  const portFile = path.join(controlDir, 'port');
+  const cookieFile = path.join(controlDir, 'cookie');
   const args = ['-f', config, 'SocksPort', 'auto', 'DataDirectory', dataDir,
+    'ControlPort', 'auto', 'ControlPortWriteToFile', portFile,
+    'CookieAuthentication', '1', 'CookieAuthFile', cookieFile,
     'Log', 'notice stdout', 'ClientOnly', '1', 'SafeSocks', '1'];
+  if (transport) {
+    args.push('UseBridges', '1', 'ClientTransportPlugin', `snowflake exec ./${path.basename(transport)}`);
+    for (const bridge of snowflakeBridges) args.push('Bridge', bridge);
+  }
   const geo = path.join(path.dirname(exe), '..', 'data');
   if (fs.existsSync(path.join(geo, 'geoip'))) {
     args.push('GeoIPFile', path.join(geo, 'geoip'), 'GeoIPv6File', path.join(geo, 'geoip6'));
   }
 
-  const child = spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = spawn(exe, args, {
+    windowsHide: true, cwd: path.dirname(transport || exe), stdio: ['ignore', 'pipe', 'ignore']
+  });
   torProc = child;
+  child.once('close', () => {
+    try { fs.rmSync(controlDir, { recursive: true, force: true }); } catch { }
+  });
+  torStopped = new Promise(resolve => child.once('close', resolve));
   return new Promise(resolve => {
     const output = readline.createInterface({ input: child.stdout });
-    let port, bootstrapped = false;
+    let port, bootstrapped = false, checking = false, settled = false, failure = 'stopped before connecting';
     const finish = result => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       output.close();
       child.stdout.resume();
       resolve(result);
     };
-    const failed = () => {
+    child.once('error', () => { failure = 'could not start'; });
+    child.once('exit', () => {
+      if (torProc === child && torPort) {
+        proxyBlocked = true;
+        const error = `${route} stopped. Web requests are blocked.`;
+        reportTor({ route, progress: 0, error });
+        void invalidateProxyConnections().catch(() => {});
+      }
+    });
+    child.once('close', () => {
       if (torProc === child) {
         torProc = null;
-        if (torPort) {
-          torPort = null;
-          proxyBlocked = true;
-          send('tor', { progress: 0, error: 'Tor stopped. Web requests are blocked.' });
-        }
+        torPort = null;
+        torRoute = null;
       }
-      finish({ error: 'The Nexio Tor client stopped before connecting.' });
-    };
+      finish({ failure });
+    });
     const timer = setTimeout(() => {
-      stopTor();
-      finish({ error: 'Tor took too long to connect. Web requests are blocked.' });
-    }, 90000);
-    child.once('exit', failed);
-    child.once('error', failed);
+      failure = 'timed out';
+      output.close();
+      child.kill('SIGKILL');
+    }, timeout);
     output.on('line', line => {
+      if (torProc !== child || child.exitCode !== null || child.signalCode !== null) return;
       // Trust only the listener and bootstrap reported by the child we launched.
       const listener = /Opened Socks listener connection \(ready\) on 127\.0\.0\.1:(\d+)$/.exec(line);
       if (listener) port = Number(listener[1]);
       const bootstrap = /Bootstrapped (\d+)%.*?: (.*)$/.exec(line);
       if (bootstrap) {
         const progress = Number(bootstrap[1]);
-        send('tor', { progress, text: bootstrap[2] });
+        reportTor({ route, progress, text: bootstrap[2], fallbackReason });
         bootstrapped = progress === 100;
       }
-      if (port && bootstrapped) {
+      if (!port || !bootstrapped || checking) return;
+      checking = true;
+      void readTorStatus(portFile, cookieFile).then(status => {
+        if (torProc !== child || child.exitCode !== null || child.signalCode !== null) return;
+        if (status.progress !== 100 || status.socksPort !== port) throw new Error('Unexpected Tor status');
         torPort = port;
-        finish({ port, child });
-      }
+        torRoute = route;
+        finish({ port, child, route });
+      }).catch(() => {
+        failure = 'could not be verified';
+        if (torProc === child) child.kill();
+      });
     });
   });
 }
@@ -672,67 +1010,89 @@ function stopTor() {
   const child = torProc;
   torProc = null;
   torPort = null;
+  torRoute = null;
+  torStatus = null;
   child?.kill();
+  return torStopped;
 }
+
+const proxySessions = () => [...PAGE_PARTITIONS.map(p => session.fromPartition(p)), session.defaultSession];
+const invalidateProxyConnections = () => Promise.all(proxySessions().map(s => s.closeAllConnections()));
 
 function configureProxy(cfg) {
   proxyEnabled = !!cfg?.enabled;
   proxyBlocked = true;
   const next = proxyQueue.then(async () => {
-    try { return await applyProxy(cfg); }
+    try {
+      await invalidateProxyConnections();
+      return await applyProxy(cfg);
+    }
     catch { return { error: 'Could not apply proxy settings. Web requests are blocked.' }; }
   });
   proxyQueue = next;
   next.then(result => {
     if (next !== proxyQueue) return;
-    proxyBlocked = !!result.error;
-    if (!proxyBlocked) refreshAdblock();
+    proxyBlocked = !!result.error || (!!result.torRoute && (!torProc || torProc.exitCode !== null || torProc.signalCode !== null));
+    if (!proxyBlocked) initProtection();
   });
   return next;
 }
 
-function refreshAdblock() {
-  return adblock.init(url => session.fromPartition(PART_MAIN).fetch(url, {
-    credentials: 'omit',
-    signal: AbortSignal.timeout(10000)
-  }));
+function initProtection(previous) {
+  const current = settings();
+  const fetchList = timeout => proxyBlocked ? undefined : (url, init = {}) => session.fromPartition(PART_MAIN).fetch(url, {
+    ...init, credentials: 'omit', signal: init.signal || AbortSignal.timeout(timeout)
+  });
+  if (current.malwareBlock !== false && (!previous || previous.malwareBlock === false)) {
+    void malware.init(fetchList(15000));
+  }
+  if (current.adblock !== false && (!previous || previous.adblock === false)) {
+    void adblock.init(fetchList(10000));
+  }
 }
 
 async function applyProxy(cfg) {
-  let conf = { mode: 'direct' };
-  let torChild;
+  const sessions = proxySessions();
   if (cfg && cfg.enabled) {
-    let rules;
-    if (cfg.mode === 'tor') {
-      const r = await startTor();
-      if (r.error) return { error: r.error };
-      torChild = r.child;
-      rules = `socks5://127.0.0.1:${r.port}`;
-    } else {
-      stopTor();
-      if (!cfg.host || !cfg.port) return { error: 'Enter a proxy host and port first.' };
-      if (!/^[\w.-]+$/.test(cfg.host) || !/^\d{1,5}$/.test(String(cfg.port)) || cfg.port < 1 || cfg.port > 65535) return { error: 'That proxy address does not look right.' };
-      rules = `${['http', 'https', 'socks4', 'socks5'].includes(cfg.type) ? cfg.type : 'http'}://${cfg.host}:${cfg.port}`;
+    // Close connections using the old route before starting Tor.
+    const closed = await Promise.allSettled(sessions.map(s => s.closeAllConnections()));
+    if (closed.some(result => result.status === 'rejected')) {
+      return { error: 'Could not close existing connections. New web requests are blocked.' };
     }
-    conf = {
-      mode: 'fixed_servers',
-      proxyRules: rules,
-      // Remove Chromium's implicit localhost and link-local bypasses.
-      proxyBypassRules: torChild ? '<-loopback>' : '<-loopback>;' + (cfg.bypass || '')
-    };
-  } else stopTor();
-  for (const s of [...PAGE_PARTITIONS.map(p => session.fromPartition(p)), session.defaultSession]) {
-    await s.setProxy(conf);
+    let endpoint, torChild, route;
+    let bypass = '';
+    if (cfg.mode === 'tor') {
+      const mode = ['direct', 'bridge'].includes(cfg.torConnection) ? cfg.torConnection : 'auto';
+      const r = await startTor(mode);
+      if (r.error) return { error: r.error };
+      route = r.route;
+      torChild = r.child;
+      endpoint = proxyEndpoint('socks5', '127.0.0.1', r.port);
+    } else {
+      await stopTor();
+      if (!cfg.host || !cfg.port) return { error: 'Enter a proxy host and port first.' };
+      endpoint = proxyEndpoint(cfg.type ?? 'http', cfg.host, cfg.port);
+      if (typeof cfg.bypass === 'string') bypass = cfg.bypass.trim();
+    }
+    if (!endpoint) return { error: 'That proxy protocol or address does not look right.' };
+    await setFixedProxy(sessions, endpoint, bypass);
+    if (torChild && (torProc !== torChild || torChild.exitCode !== null || torChild.signalCode !== null)) {
+      return { error: 'Tor stopped. Web requests are blocked.' };
+    }
+    return { ok: true, rules: endpoint.rules, torRoute: route, torFallbackReason: route && torStatus?.fallbackReason };
+  }
+  await stopTor();
+  for (const s of sessions) {
+    await s.setProxy({ mode: 'direct' });
     await s.closeAllConnections();
   }
-  if (torChild && torProc !== torChild) return { error: 'Tor stopped. Web requests are blocked.' };
-  return { ok: true, rules: conf.proxyRules || 'direct' };
+  return { ok: true, rules: 'direct' };
 }
 
 /* ------------------------------------------------------------------ */
 /*  Page webviews                                                      */
 /* ------------------------------------------------------------------ */
-function openTab(url, opts = {}, wc = null) { sendTo(wc ? ownerOf(wc) : win, 'open-tab', { url, ...opts }); }
+function openTab(url, opts = {}, wc = null) { sendTo(wc ? guestOwner(wc) : win, 'open-tab', { url, ...opts }); }
 function isPdfUrl(url) {
   try { return /\.pdf$/i.test(new URL(url).pathname); } catch { return false; }
 }
@@ -744,18 +1104,67 @@ function gestureOwner(event) {
       isGoogleTab(wc) || isPdfUrl(wc.getURL())) return null;
   return shellWins().find(w => w.webContents === wc.hostWebContents) ?? null;
 }
-ipcMain.handle('guest-gesture:enabled', event => !!gestureOwner(event));
-ipcMain.on('guest-gesture', (event, stroke) => {
-  if (!GESTURE_STROKES.has(stroke)) return;
+const gesturePresses = new WeakMap();
+function clearGesturePress(wc) {
+  const press = gesturePresses.get(wc);
+  if (press) clearTimeout(press.timer);
+  gesturePresses.delete(wc);
+  return press;
+}
+
+ipcMain.on('guest-gesture:begin', event => {
   const owner = gestureOwner(event);
-  if (owner) sendTo(owner, 'guest-gesture', { id: event.sender.id, stroke });
+  event.returnValue = !!owner;
+  if (!owner) return;
+  const wc = event.sender;
+  clearGesturePress(wc);
+  const timer = setTimeout(() => clearGesturePress(wc), 15_000);
+  timer.unref();
+  gesturePresses.set(wc, { frame: event.senderFrame, timer });
+});
+
+ipcMain.on('guest-gesture:end', (event, stroke) => {
+  const wc = event.sender;
+  const press = gesturePresses.get(wc);
+  if (!press || press.frame !== event.senderFrame) return;
+  clearGesturePress(wc);
+  const owner = gestureOwner(event);
+  if (!owner) return;
+  if (GESTURE_STROKES.has(stroke)) sendTo(owner, 'guest-gesture', { id: wc.id, stroke });
+  else press.showMenu?.();
+});
+
+ipcMain.on('guest-gesture:cancel', event => {
+  if (gesturePresses.get(event.sender)?.frame === event.senderFrame) clearGesturePress(event.sender);
 });
 
 app.on('web-contents-created', (_e, wc) => {
-  if (wc.getType() !== 'webview') return;
+  const type = wc.getType();
+  if (app.isReady() && wc.session === session.fromPartition(PART_INCOG)) privateLifetime.trackPage(wc);
+  if (app.isReady() && isGoogleTab(wc)) {
+    const protect = event => {
+      if (clearingGoogle || !allowedGoogleNavigation(event.url, event.isMainFrame === false)) event.preventDefault();
+    };
+    wc.on('will-frame-navigate', protect);
+    wc.on('will-redirect', protect);
+    if (type !== 'webview') wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  }
+  if (type !== 'webview') return;
+  const checkPasswordNavigation = event => {
+    if (event.isMainFrame && !event.isSameDocument) clearPasswordPrompts(wc, event.url);
+  };
+  wc.on('did-start-navigation', checkPasswordNavigation);
+  wc.on('will-redirect', checkPasswordNavigation);
+  wc.on('render-process-gone', () => clearPasswordPrompts(wc));
+  wc.once('destroyed', () => clearPasswordPrompts(wc));
   const incog = () => wc.session === session.fromPartition(PART_INCOG);
+  wc.on('did-create-window', child => {
+    const owner = guestOwner(wc);
+    if (owner) popupOwners.set(child.webContents, owner.webContents);
+  });
   wc.setWindowOpenHandler(({ url, disposition }) => {
     if (!/^(https?|about|blob|data):/i.test(url)) return { action: 'deny' };
+    if (isGoogleTab(wc) && (clearingGoogle || !allowedGoogleNavigation(url))) return { action: 'deny' };
     if (disposition === 'new-window') {
       return {
         action: 'allow',
@@ -770,20 +1179,37 @@ app.on('web-contents-created', (_e, wc) => {
   });
   // themed right-click menu: hand the details to the shell, which draws it
   wc.on('context-menu', (_ev, p) => {
-    sendTo(ownerOf(wc), 'ctx', {
+    const menu = {
       wcId: wc.id, x: p.x, y: p.y, linkURL: p.linkURL, linkText: p.linkText, srcURL: p.srcURL, mediaType: p.mediaType,
       isEditable: p.isEditable, editFlags: p.editFlags, selectionText: p.selectionText, misspelledWord: p.misspelledWord,
       suggestions: (p.dictionarySuggestions || []).slice(0, 4), pageURL: wc.getURL(), incognito: incog(), google: isGoogleTab(wc),
       canBack: wc.navigationHistory.canGoBack(), canFwd: wc.navigationHistory.canGoForward()
-    });
+    };
+    const show = () => sendTo(ownerOf(wc), 'ctx', menu);
+    const press = gesturePresses.get(wc);
+    // Linux can request the menu before mouse-up.
+    if (press && p.menuSourceType === 'mouse') press.showMenu = show;
+    else show();
   });
+  wc.on('blur', () => clearGesturePress(wc));
+  wc.on('did-start-navigation', details => {
+    if (!details.isMainFrame) return;
+    clearGesturePress(wc);
+    cancelPermissions(wc);
+  });
+  wc.on('did-navigate-in-page', details => {
+    if (details.isMainFrame) cancelPermissions(wc);
+  });
+  wc.on('destroyed', () => cancelPermissions(wc));
+  wc.on('render-process-gone', () => cancelPermissions(wc));
   wc.on('dom-ready', () => injectIntoPage(wc));
   // Ctrl + mouse wheel zoom
-  wc.on('zoom-changed', (_ev, dir) => sendTo(ownerOf(wc), 'zoom-wheel', { wcId: wc.id, dir }));
+  wc.on('zoom-changed', (_ev, dir) => sendTo(guestOwner(wc), 'zoom-wheel', { wcId: wc.id, dir }));
   wc.on('before-input-event', (ev, input) => {
     if (input.type !== 'keyDown') return;
     const c = comboFromInput(input);
-    if (SHORTCUTS.has(c) || /^ctrl\+[1-9]$/.test(c)) { ev.preventDefault(); sendTo(ownerOf(wc), 'shortcut', c); }
+    const owner = guestOwner(wc);
+    if (owner && (SHORTCUTS.has(c) || /^ctrl\+[1-9]$/.test(c))) { ev.preventDefault(); sendTo(owner, 'shortcut', c); }
   });
 });
 
@@ -792,8 +1218,73 @@ app.on('web-contents-created', (_e, wc) => {
 /* ------------------------------------------------------------------ */
 const trusted = e => isShell(e.sender) && e.senderFrame === e.sender.mainFrame && e.senderFrame.url === SHELL_URL;
 const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!trusted(e)) throw new Error('blocked'); return fn(e, ...a); });
+
+handle('google:open', (e, action) => {
+  const url = GOOGLE_PAGES.get(action);
+  if (!url || clearingGoogle) return false;
+  e.sender.send('open-tab', { url, google: true });
+  return true;
+});
+
+async function clearGoogleSession() {
+  clearingGoogle = true;
+  try {
+    const google = session.fromPartition(PART_GOOGLE);
+    const pages = webContents.getAllWebContents().filter(wc => !wc.isDestroyed() && wc.session === google);
+    for (const id of googleDownloadIds) downloads.delete(id);
+    googleDownloadIds.clear();
+    for (const item of googleDownloads) {
+      clearedGoogleDownloads.add(item);
+      item.cancel();
+    }
+    for (const [id, pending] of pendingPerms) if (isGoogleTab(pending.wc)) finishPermission(id, false, true);
+    await Promise.all(pages.map(wc => {
+      if (wc.isDestroyed()) return;
+      return new Promise(resolve => {
+        wc.once('destroyed', resolve);
+        wc.close({ waitForBeforeUnload: false });
+      });
+    }));
+    send('google:cleared');
+    await google.closeAllConnections();
+    await google.clearData();
+    await google.clearAuthCache();
+    await google.cookies.flushStore();
+  } finally {
+    clearingGoogle = false;
+  }
+}
+
+handle('google:clear', async e => {
+  if (googleClearPending) return { error: 'Google session clearing is already in progress.' };
+  const window = shellWins().find(w => w.webContents === e.sender);
+  if (!window) return null;
+  googleClearPending = true;
+  try {
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning',
+      buttons: ['Cancel', 'Clear Google session'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'Clear the Google session on this device?',
+      detail: 'Nexio will close its Google tabs and popups, cancel their downloads, and remove that session’s cookies and site data.'
+    });
+    if (response !== 1 || window.isDestroyed()) return null;
+    await clearGoogleSession();
+    return { ok: true };
+  } catch {
+    return { error: 'Nexio could not finish clearing the Google session.' };
+  } finally {
+    googleClearPending = false;
+  }
+});
 const on = (ch, fn) => ipcMain.on(ch, (e, ...a) => { if (trusted(e)) fn(e, ...a); });
-const STORE_KEYS = new Set(['settings', 'bookmarks', 'history', 'downloads', 'session', 'favs', 'pinned']);
+on('private:tabs', (e, open) => {
+  if (typeof open === 'boolean') privateLifetime.reportTabs(e.sender.id, open);
+});
+handle('private:ready', () => privateLifetime.ready());
+
+const STORE_KEYS = new Set(['settings', 'bookmarks', 'history', 'session', 'favs', 'pinned']);
 
 // password manager IPC (the vault itself stays in this process)
 function pwGuard() {
@@ -808,8 +1299,15 @@ handle('pw:add', (_e, origin, username, password) => { pwGuard(); if (!/^https?:
 handle('pw:edit', (_e, id, fields) => { pwGuard(); return vault.edit(id, fields || {}); });
 handle('pw:remove', (_e, id) => { pwGuard(); vault.remove(id); return true; });
 handle('pw:unlock', (_e, pin) => vault.unlock(pin));
-handle('pw:lock', () => { vault.lock(); pendingSaves.clear(); return true; });
-handle('pw:set-pin', (_e, pin) => { pwGuard(); try { return { ok: vault.setPin(pin) }; } catch (e) { return { error: e.message }; } });
+handle('pw:lock', () => { vault.lock(); clearPasswordPrompts(); return true; });
+handle('pw:set-pin', (_e, pin) => {
+  pwGuard();
+  try {
+    const ok = vault.setPin(pin);
+    clearPasswordPrompts();
+    return { ok };
+  } catch (e) { return { error: e.message }; }
+});
 handle('pw:generate', (_e, len, sym) => vault.generate(Math.max(8, Math.min(64, len | 0 || 18)), sym !== false));
 handle('pw:copy-text', (_e, text) => { copySecret(String(text || '')); return true; });
 handle('pw:never', () => { pwGuard(); return vault.neverList(); });
@@ -821,31 +1319,62 @@ handle('pw:import', async () => {
   pwGuard();
   try { return { count: vault.importCsv(fs.readFileSync(r.filePaths[0], 'utf8')) }; } catch (e) { return { error: e.message }; }
 });
-handle('pw:export', async () => {
+handle('pw:export', async e => {
   pwGuard();
-  const r = await dialog.showSaveDialog(win, { defaultPath: 'nexio-passwords.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
+  const window = shellWins().find(w => w.webContents === e.sender);
+  if (!window) return false;
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'warning',
+    buttons: ['Cancel', 'Export unencrypted CSV'],
+    defaultId: 0, cancelId: 0,
+    message: 'Export passwords as an unencrypted file?',
+    detail: 'Anyone who can open this CSV can read the saved usernames and passwords.'
+  });
+  if (response !== 1 || window.isDestroyed()) return false;
+  pwGuard();
+  const r = await dialog.showSaveDialog(window, { defaultPath: 'nexio-passwords.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
   if (r.canceled || !r.filePath) return false;
   pwGuard();
   fs.writeFileSync(r.filePath, vault.exportCsv(), { mode: 0o600 });
   return true;
 });
-on('pw:answer', (e, id, action) => {
-  const p = pendingSaves.get(id);
-  if (!p || !vault.available() || vault.broken || vault.locked() ||
-      settings().passwordManager === false || p.owner?.webContents !== e.sender) return;
-  pendingSaves.delete(id);
+handle('pw:answer-fill', (e, id, account) => {
+  const pending = pendingFills.get(id);
+  if (!pending || pending.owner.isDestroyed() || pending.owner.webContents !== e.sender) return false;
+  let result = null;
   try {
-    if (action === 'save') vault.upsert(p.origin, p.username, p.password);
-    else if (action === 'never') vault.addNever(p.origin);
+    if (account !== false && passwordOrigin({ sender: pending.wc, senderFrame: pending.frame }, pending.origin)) {
+      if (pending.generate && account === null) result = { password: vault.generate(18, true) };
+      if (pending.accounts.some(item => item.id === account)) {
+        const item = vault.get(account);
+        if (item?.origin === pending.origin) {
+          result = { username: item.username, password: item.password };
+          try { vault.markUsed(account); } catch { }
+        }
+      }
+    }
+  } catch { }
+  finishPasswordPrompt(pendingFills, id, result);
+  return !!result;
+});
+handle('pw:answer', (e, id, action) => {
+  const pending = pendingSaves.get(id);
+  if (!pending || pending.owner.isDestroyed() || pending.owner.webContents !== e.sender) return false;
+  finishPasswordPrompt(pendingSaves, id);
+  try {
+    if (!passwordOrigin({ sender: pending.wc, senderFrame: pending.wc.mainFrame }, pending.origin)) return false;
+    if (action === 'save') vault.upsert(pending.origin, pending.username, pending.password);
+    else if (action === 'never') vault.addNever(pending.origin);
+    return true;
   } catch {
-    sendTo(p.owner, 'toast', { msg: 'Could not update the password vault', kind: 'err' });
+    return false;
   }
 });
 
 // reader mode, QR codes, default browser, links/files Nexio was opened with
 const { READER } = require('./lib/reader');
 handle('page:reader', async (e, wcId) => {
-  const wc = ownGuest(e.sender, wcId);
+  const wc = ownedGuest(e.sender, wcId);
   if (!wc) return 'none';
   try { const r = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: READER }]); return r; } catch { return 'none'; }
 });
@@ -855,7 +1384,13 @@ handle('page:qr', async (_e, text) => {
 });
 handle('app:default', () => ({ isDefault: app.isDefaultProtocolClient('https'), platform: process.platform }));
 handle('app:make-default', () => {
-  if (IS_WIN) { app.setAsDefaultProtocolClient('http'); app.setAsDefaultProtocolClient('https'); return shell.openExternal('ms-settings:defaultapps?registeredAppUser=Nexio'); }
+  if (IS_WIN) {
+    if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) {
+      app.setAsDefaultProtocolClient('http');
+      app.setAsDefaultProtocolClient('https');
+    }
+    return shell.openExternal('ms-settings:defaultapps');
+  }
   if (IS_LINUX) {
     return new Promise(resolve => {
       const child = spawn('xdg-settings', ['set', 'default-web-browser', 'nexio.desktop'], { stdio: 'ignore' });
@@ -878,7 +1413,6 @@ handle('file:open-pdfs', async e => {
     .map(file => pathToFileURL(file).href);
 });
 
-// search suggestions as you type (through the same session, so the browser proxy applies)
 const SUGGEST = {
   google: q => `https://suggestqueries.google.com/complete/search?client=firefox&q=${q}`,
   youtube: q => `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${q}`,
@@ -889,6 +1423,7 @@ const SUGGEST = {
   startpage: q => `https://duckduckgo.com/ac/?type=list&q=${q}`
 };
 handle('net:suggest', async (_e, q, incognito) => {
+  if (incognito && (!privateLifetime.inUse || privateLifetime.blocked)) return [];
   if (typeof q !== 'string' || !q.trim() || q.length > 200) return [];
   const mk = SUGGEST[settings().searchEngine] || SUGGEST.google;
   const ctl = new AbortController();
@@ -901,17 +1436,59 @@ handle('net:suggest', async (_e, q, incognito) => {
 });
 
 handle('store:get', () => {
-  const { perms, googleAccount, extensions, bounds, maximized, ...rest } = store;
+  const { perms, googleAccount, extensions, bounds, maximized, siteGraph, ...rest } = store;
   return rest;
 });
-on('store:set', (e, key, value) => {
-  if (!STORE_KEYS.has(key)) return;
-  if (key === 'downloads') {
-    if (!Array.isArray(value)) return;
-    value = value.filter(item => item && !item.privateSession);
+
+const { newGraph, newContext, recordVisit, graphView, editGraph } = require('./lib/site-graph');
+let graphContexts = new WeakMap();
+let graphChangeTimer;
+const graphState = () => store.siteGraph ||= newGraph();
+const announceGraphChange = () => {
+  if (graphChangeTimer) return;
+  graphChangeTimer = setTimeout(() => { graphChangeTimer = null; send('site-graph:changed'); }, 1400);
+  graphChangeTimer.unref();
+};
+on('site-graph:visit', (e, id, mode) => {
+  if (!profileWritable || (mode !== 'active' && mode !== 'open')) return;
+  const graph = graphState();
+  if (!graph.learning) return;
+  if (id === null && mode === 'active') {
+    const context = graphContexts.get(e.sender);
+    if (context) context.active = null;
+    return;
   }
+  const wc = ownedGuest(e.sender, id);
+  if (!wc || wc.session !== session.fromPartition(PART_MAIN)) return;
+  let context = graphContexts.get(e.sender);
+  if (!context) { context = newContext(); graphContexts.set(e.sender, context); }
+  if (recordVisit(graph, context, wc.getURL(), wc.getTitle(), mode, Date.now(), wc.id)) {
+    saveStore();
+    announceGraphChange();
+  }
+});
+// Options are clamped in viewOptions(); bookmarks feed the bookmark graph tabs
+// and the "same folder" signal.
+handle('site-graph:view', (_e, boardId, options) => graphView(graphState(), typeof boardId === 'string' ? boardId.slice(0, 64) : '', Date.now(), options, store.bookmarks));
+handle('site-graph:edit', (_e, boardId, action, option, options) => {
+  if (!profileWritable || typeof boardId !== 'string' || boardId.length > 64 || typeof action !== 'string') return null;
+  const graph = graphState();
+  const next = editGraph(graph, boardId, action, option);
+  if (next === null) return null;
+  if (action === 'learning' || action === 'clear') graphContexts = new WeakMap();
+  saveStore();
+  announceGraphChange();
+  return graphView(graph, next, Date.now(), options, store.bookmarks);
+});
+on('store:set', (e, key, value) => {
+  if (!profileWritable || !STORE_KEYS.has(key)) return;
+  if (key === 'settings' && (!value || typeof value !== 'object' || Array.isArray(value))) return;
   if ((key === 'session' || key === 'pinned') && !(alive() && e.sender === win.webContents)) return; // the primary window owns these
+  const previousSettings = key === 'settings' ? settings() : null;
   store[key] = value; saveStore();
+  if (previousSettings) initProtection(previousSettings);
+  if (key === 'bookmarks') announceGraphChange();
+  if (key === 'settings' && value?.passwordManager === false) clearPasswordPrompts();
   if (key !== 'session' && key !== 'pinned') for (const w of shellWins()) if (w.webContents !== e.sender) sendTo(w, 'store-sync', { key, value });
 });
 
@@ -922,8 +1499,16 @@ handle('win:list', e => shellWins().filter(w => w.webContents !== e.sender).map(
 // drop a dragged tab onto another Nexio window
 handle('win:send-tab', (_e, targetId, url, incognito) => { const w = shellWins().find(x => x.webContents.id === targetId); if (!w || typeof url !== 'string') return false; sendTo(w, 'open-tab', { url, incognito: !!incognito }); w.focus(); return true; });
 handle('win:cursor', () => { const p = screen.getCursorScreenPoint(); return { x: p.x, y: p.y }; });
+handle('win:acrylic', (e, enabled) => {
+  if (!HAS_NATIVE_ACRYLIC || typeof enabled !== 'boolean') return false;
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed()) return false;
+  w.setBackgroundMaterial(enabled ? 'acrylic' : 'none');
+  if (!enabled) w.setBackgroundColor('#0b0b0c');
+  return enabled;
+});
 
-on('win', (e, a) => {
+on('win', (e, a, fade) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (w && w !== win) {
     if (a === 'min') w.minimize();
@@ -939,7 +1524,7 @@ on('win', (e, a) => {
   if (a === 'min') win.minimize();
   else if (a === 'max') win.isMaximized() ? win.unmaximize() : win.maximize();
   else if (a === 'close') win.close();
-  else if (a === 'close-now') finishClose();
+  else if (a === 'close-now') finishClose(fade === true);
   else if (a === 'fullscreen') win.setFullScreen(!win.isFullScreen());
   // a video (or any page) asked for full screen: make the whole window full screen, then restore
   else if (a === 'html-fs-on') { if (htmlFsPrev === null) htmlFsPrev = win.isFullScreen(); win.setFullScreen(true); }
@@ -949,8 +1534,12 @@ on('win', (e, a) => {
 });
 
 handle('proxy:set', (_e, cfg) => configureProxy(cfg));
-handle('proxy:startup', () => startupProxy);
-handle('tor:available', () => ({ bundled: !!bundledTor() }));
+handle('proxy:startup', async e => {
+  if (torStatus) e.sender.send('tor', torStatus);
+  const result = await proxyQueue;
+  return torStatus?.error ? { error: torStatus.error } : result;
+});
+handle('tor:available', () => ({ bundled: !!bundledTor(), bridge: !!lyrebird() }));
 handle('net:ip', async () => {
   const s = session.fromPartition(PART_MAIN);
   let tor = null;
@@ -958,12 +1547,21 @@ handle('net:ip', async () => {
   try { const r = await s.fetch('https://ipinfo.io/json', { cache: 'no-store' }); const j = await r.json(); if (j && j.ip) return { ...j, tor: tor ? tor.tor : false }; } catch { }
   return tor || { error: 'Could not reach the IP check service' };
 });
-// open the TCP/TLS connection early when the user is about to visit a site
+handle('net:allow-http', (e, id, url) => {
+  const wc = ownedGuest(e.sender, id);
+  const target = typeof url === 'string' && URL.parse(url);
+  if (!wc || isGoogleTab(wc) ||
+      target?.protocol !== 'http:' || target.username || target.password) return false;
+  httpAllowed.set(wc, { origin: target.origin, expires: Date.now() + 5 * 60 * 1000 });
+  return true;
+});
+
 on('net:preconnect', (_e, url, incognito) => {
-  if (proxyBlocked || settings().vpn?.enabled) return;
+  if (proxyBlocked || proxyEnabled || (incognito && (!privateLifetime.inUse || privateLifetime.blocked))) return;
   try { if (/^https?:\/\//.test(url)) session.fromPartition(incognito ? PART_INCOG : PART_MAIN).preconnect({ url, numSockets: 1 }); } catch { }
 });
-on('net:allow-http', (_e, host) => { if (typeof host === 'string') httpAllowed.add(host); });
+// "Open anyway" on the dangerous-site warning: this host, until Nexio restarts
+on('net:allow-threat', (_e, host) => malware.allow(host));
 
 handle('data:clear', async (_e, what) => {
   for (const p of PAGE_PARTITIONS) {
@@ -976,22 +1574,63 @@ handle('data:clear', async (_e, what) => {
   return true;
 });
 
-handle('dl', (e, action, id, file) => {
+handle('dl', async (e, action, id, started, retryTab) => {
   if (action === 'folder') return shell.openPath(app.getPath('downloads'));
-  const record = Number.isSafeInteger(id) ? downloads.get(id) : null;
-  const ownsDownload = record?.owner && !record.owner.isDestroyed() && record.owner.webContents === e.sender;
-  if (action === 'open' || action === 'show') {
-    if (typeof file !== 'string' || file.length > 32768 || !path.isAbsolute(file)) return false;
-    const completedHere = ownsDownload && record.completed && record.file === file;
-    const inHistory = completedDownloadPaths.has(file) &&
-      Array.isArray(store.downloads) && store.downloads.some(item => item?.state === 'completed' && item.path === file);
-    if (!completedHere && !inHistory) return false;
-    return action === 'open' ? shell.openPath(file) : shell.showItemInFolder(file);
+  if (action === 'clear') {
+    store.downloads = (Array.isArray(store.downloads) ? store.downloads : []).filter(d => d && downloads.get(d.id)?.item);
+    for (const [key, record] of downloads) {
+      if (!record.item && record.owner?.webContents === e.sender) {
+        downloads.delete(key);
+        googleDownloadIds.delete(key);
+      }
+    }
+    saveStore();
+    for (const w of shellWins()) sendTo(w, 'download:clear', w.webContents === e.sender);
+    return true;
   }
-  if (!ownsDownload || record.completed) return false;
-  if (action === 'cancel') record.item.cancel();
-  if (action === 'pause') record.item.pause();
-  if (action === 'resume' && record.item.canResume()) record.item.resume();
+  if (!Number.isInteger(id) && (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))) return false;
+  const record = downloads.get(id);
+  if (record?.owner && record.owner.webContents !== e.sender) return false;
+  const stored = Array.isArray(store.downloads) ? store.downloads : [];
+  const data = record?.data || stored.find(d => d?.id === id && d.started === started && !d.privateSession && !d.googleSession);
+  if (!data || data.started !== started) return false;
+  if (action === 'retry') {
+    if (!['interrupted', 'cancelled', 'progressing'].includes(data.state) || record?.item || typeof data.url !== 'string' || !/^https?:\/\//i.test(data.url)) return false;
+    const source = record?.owner ? record.source : ownedGuest(e.sender, retryTab);
+    if (!source || source.isDestroyed() ||
+        (record?.owner ? guestOwner(source)?.webContents !== e.sender : source.session !== session.fromPartition(PART_MAIN))) return false;
+    source.downloadURL(data.url);
+    return true;
+  }
+  if (action === 'open' || action === 'show') {
+    if (!record?.owner && !completedDownloadPaths.has(data.path)) return false;
+    if (data.state !== 'completed' || typeof data.path !== 'string' || !path.isAbsolute(data.path)) return false;
+    try {
+      const file = data.path;
+      const before = fs.lstatSync(file);
+      if (!before.isFile()) return false;
+      if (action === 'show') return shell.showItemInFolder(file);
+      if (RISKY.test(path.basename(file).replace(/[. ]+$/, '')) || (IS_LINUX && (before.mode & 0o111))) {
+        const owner = BrowserWindow.fromWebContents(e.sender);
+        if (!owner || owner.isDestroyed()) return false;
+        const choice = await dialog.showMessageBox(owner, {
+          type: 'warning', message: 'Open this downloaded file?',
+          detail: `${path.basename(file)} can run code. Open it only if you trust its source.`,
+          buttons: ['Cancel', 'Open'], defaultId: 0, cancelId: 0
+        });
+        if (choice.response !== 1 || owner.isDestroyed() || !trusted(e) ||
+            (record ? downloads.get(id) !== record : !store.downloads?.includes(data))) return false;
+        const after = fs.lstatSync(file);
+        if (!after.isFile() || ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'mode'].some(key => before[key] !== after[key])) return false;
+      }
+      return shell.openPath(file);
+    } catch { return false; }
+  }
+  const item = record?.item;
+  if (!item) return;
+  if (action === 'cancel') item.cancel();
+  if (action === 'pause') item.pause();
+  if (action === 'resume' && item.canResume()) item.resume();
 });
 
 handle('settings:export', async (_e, json) => {
@@ -1003,27 +1642,50 @@ handle('settings:export', async (_e, json) => {
 handle('settings:import', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
-  try { return JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { __error: 'Not a valid settings file' }; }
+  // bounded before reading, prototype keys dropped, nesting and list sizes limited (NX-08)
+  try {
+    if (fs.statSync(r.filePaths[0]).size > SAFE_JSON_LIMITS.maxBytes) return { __error: 'That settings file is too large' };
+    return parseUntrustedJson(fs.readFileSync(r.filePaths[0]));
+  } catch { return { __error: 'Not a valid settings file' }; }
 });
 
 // backups
-handle('backup:list', () => listBackups());
+handle('backup:list', () => profileBackups.list());
 handle('backup:now', () => backupNow('manual'));
 handle('backup:restore', (_e, file) => {
-  if (!/^data-[\w-]+\.json$/.test(file)) return false;
-  const src = path.join(BACKUP_DIR(), file);
+  if (!profileWritable) return { error: 'The browsing profile is unavailable.' };
   try {
-    const data = readJson(src);
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
-    delete data.googleAccount;
-    data.extensions = store.extensions;
-    backupNow('before-restore');
+    const data = profileBackups.read(file);
+    if (backupNow('before-restore').error) return { error: 'Could not encrypt a copy of the current profile. Restore was cancelled.' };
+    const previous = store;
     store = data;
-    saveStore(true);
-    return true;
-  } catch { return false; }
+    if (saveStore(true)) {
+      profileWritable = false;
+      app.relaunch();
+      allowClose = true;
+      setImmediate(() => app.quit());
+      return { ok: true };
+    }
+    store = previous;
+  } catch { }
+  return { error: 'Could not restore the backup. Check that it is readable and the operating-system keyring is unlocked.' };
 });
-handle('backup:folder', () => shell.openPath(BACKUP_DIR()));
+handle('backup:folder', () => {
+  fs.mkdirSync(BACKUP_DIR(), { recursive: true, mode: 0o700 });
+  return shell.openPath(BACKUP_DIR());
+});
+handle('backup:purge', async e => {
+  const owner = shellWins().find(w => w.webContents === e.sender);
+  if (!owner) return null;
+  const { response } = await dialog.showMessageBox(owner, {
+    type: 'warning', buttons: ['Cancel', 'Delete backups'], defaultId: 0, cancelId: 0,
+    message: 'Delete all existing Nexio profile backups?',
+    detail: 'This removes the profile backups in Nexio’s backup folder. Your current profile and password vault stay in place.'
+  });
+  if (response !== 1 || owner.isDestroyed()) return null;
+  try { profileBackups.purge(); return { ok: true }; }
+  catch { return { error: 'Nexio could not delete all profile backups.' }; }
+});
 
 // files the user picks for customization
 const IMG_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'];
@@ -1055,18 +1717,23 @@ handle('pick:font', async () => {
   return { url: pathToFileURL(dst).href, family: path.basename(dst).replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') };
 });
 
+const previewCaptures = new WeakSet();
 handle('tab:preview', async (e, id) => {
+  const sender = e.sender;
+  if (!Number.isInteger(id) || previewCaptures.has(sender)) return null;
+  previewCaptures.add(sender);
   try {
-    const wc = ownGuest(e.sender, id);
+    const wc = ownedGuest(sender, id);
     if (!wc) return null;
     const img = await wc.capturePage();
     if (img.isEmpty()) return null;
     return img.resize({ width: 300, quality: 'good' }).toJPEG(70).toString('base64');
   } catch { return null; }
+  finally { previewCaptures.delete(sender); }
 });
 handle('tab:screenshot', async (e, id) => {
   try {
-    const wc = id == null ? e.sender : ownGuest(e.sender, id);
+    const wc = id == null ? e.sender : ownedGuest(e.sender, id);
     if (!wc) return { error: 'Nothing to capture' };
     const img = await wc.capturePage();
     if (img.isEmpty()) return { error: 'Nothing to capture' };
@@ -1083,7 +1750,7 @@ handle('tab:screenshot', async (e, id) => {
 // screenshot editor: grab the visible page as an image, then copy or save what the user drew on it
 handle('tab:capture', async (e, id) => {
   try {
-    const wc = id == null ? e.sender : ownGuest(e.sender, id);
+    const wc = id == null ? e.sender : ownedGuest(e.sender, id);
     if (!wc) return { error: 'Nothing to capture' };
     const img = await wc.capturePage();
     if (img.isEmpty()) return { error: 'Nothing to capture' };
@@ -1110,9 +1777,9 @@ handle('file:show', (_e, file) => { const dir = path.join(app.getPath('pictures'
 
 // right-click menu actions that need the page's own webContents
 handle('ctx', async (e, action, wcId, data = {}) => {
-  const wc = ownGuest(e.sender, wcId);
+  const wc = ownedGuest(e.sender, wcId);
   if (!wc || !data || typeof data !== 'object') return;
-  const okHttp = u => typeof u === 'string' && u.length <= 2 * 1024 * 1024 && /^(https?|data|blob):/i.test(u);
+  const okHttp = u => typeof u === 'string' && /^(https?|data|blob):/i.test(u);
   switch (action) {
     case 'copy-text': if (typeof data.text === 'string' && data.text.length <= 1024 * 1024) clipboard.writeText(data.text); break;
     case 'save-url': if (okHttp(data.url)) wc.downloadURL(data.url); break;
@@ -1127,8 +1794,10 @@ handle('ctx', async (e, action, wcId, data = {}) => {
     case 'print': wc.print(); break;
     case 'inspect': wc.inspectElement(data.x | 0, data.y | 0); break;
     case 'save-page': {
-      const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { defaultPath: (wc.getTitle() || 'page').replace(/[\\/:*?"<>|]/g, '_') + '.html' });
-      if (!r.canceled && r.filePath && ownGuest(e.sender, wcId) === wc) wc.savePage(r.filePath, 'HTMLComplete').catch(() => { });
+      const owner = guestOwner(wc);
+      if (!owner) return;
+      const r = await dialog.showSaveDialog(owner, { defaultPath: (wc.getTitle() || 'page').replace(/[\\/:*?"<>|]/g, '_') + '.html' });
+      if (!r.canceled && r.filePath && ownedGuest(e.sender, wcId) === wc) wc.savePage(r.filePath, 'HTMLComplete').catch(() => { });
       break;
     }
   }
@@ -1136,43 +1805,63 @@ handle('ctx', async (e, action, wcId, data = {}) => {
 
 // themed permission prompt answers
 on('perm:answer', (e, id, allow, remember) => {
-  const p = pendingPerms.get(id);
-  if (!p || p.owner?.webContents !== e.sender) return;
-  pendingPerms.delete(id);
-  clearTimeout(p.timer);
-  if (p.permission === 'openExternal' && (proxyEnabled || proxyBlocked)) return p.cb(false);
-  if (remember && !p.privateSession) { store.perms = store.perms || {}; store.perms[p.key] = !!allow; saveStore(); }
-  if (!allow && !p.privateSession && isCookiePermission(p.key.split('|').at(-1))) slopReact(p.owner, 'treat');
-  p.cb(!!allow);
+  const request = pendingPerms.get(id);
+  if (!request || request.owner.isDestroyed() || request.owner.webContents !== e.sender) return;
+  const { wc, frame, url, origin, permission, privateSession, names } = request;
+  const oneTime = isOneTimePermission(permission);
+  if (typeof allow !== 'boolean' || wc.isDestroyed() || wc.isLoadingMainFrame() ||
+      wc.hostWebContents !== e.sender || wc.mainFrame !== frame || frame.url !== url || frame.origin !== origin ||
+      (allow && oneTime && savedPermissionDecision(privateSession ? undefined : store.perms, origin + '|', names, permPolicy(permission)) === false) ||
+      (permission === 'openExternal' && (proxyEnabled || proxyBlocked))) {
+    return finishPermission(id, false, true);
+  }
+  if (remember === true && !privateSession && !oneTime) {
+    store.perms = store.perms || {};
+    for (const name of names) store.perms[origin + '|' + name] = allow;
+    saveStore();
+  }
+  if (!allow && !privateSession && isCookiePermission(permission)) slopReact(request.owner, 'treat');
+  finishPermission(id, allow);
 });
-handle('perm:list', () => Object.entries(store.perms || {}).map(([k, v]) => { const i = k.lastIndexOf('|'); return { origin: k.slice(0, i), permission: k.slice(i + 1), allow: v }; }));
+handle('perm:list', () => Object.entries(store.perms || {}).flatMap(([key, allow]) => {
+  const delimiter = key.lastIndexOf('|');
+  const origin = key.slice(0, delimiter);
+  const permission = key.slice(delimiter + 1);
+  if (origin !== siteOrigin(origin) || typeof allow !== 'boolean' || DEVICE_PERMS.has(permission) ||
+      (allow && isOneTimePermission(permission))) return [];
+  return [{ origin, permission, allow, canAllow: !isOneTimePermission(permission) }];
+}));
 handle('perm:forget', (_e, origin, permission) => { if (store.perms) { delete store.perms[origin + '|' + permission]; saveStore(); } return true; });
 handle('perm:set', (_e, origin, permission, allow) => {
-  if (!/^https?:\/\/[^/]+$/.test(String(origin)) || !/^[\w-]+$/.test(String(permission))) return false;
+  if (typeof origin !== 'string' || origin !== siteOrigin(origin) || typeof permission !== 'string' ||
+      !/^[\w-]{1,80}$/.test(permission) || permission === 'media' || DEVICE_PERMS.has(permission) ||
+      typeof allow !== 'boolean' || (allow && isOneTimePermission(permission))) return false;
   store.perms = store.perms || {};
-  store.perms[origin + '|' + permission] = !!allow; saveStore();
+  store.perms[origin + '|' + permission] = allow; saveStore();
   return true;
 });
 
 // site info: cookie count + clear one site's data
 const siteOrigin = o => { try { const u = new URL(o); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
-const browsingPartition = (incognito, google) => incognito ? PART_INCOG : google ? PART_GOOGLE : PART_MAIN;
 const domainMatches = (domain, host) => domain === host || domain.endsWith('.' + host);
-handle('site:info', async (_e, origin, incognito, google) => {
-  const o = siteOrigin(origin); if (!o) return null;
+handle('site:info', async (e, origin, id) => {
+  const wc = ownedGuest(e.sender, id);
+  const o = siteOrigin(origin);
+  if (!o || !wc || siteOrigin(wc.getURL()) !== o) return null;
   const host = new URL(o).hostname.replace(/^www\./, '');
   let cookies = 0;
   try {
-    const s = session.fromPartition(browsingPartition(incognito, google));
-    cookies = (await s.cookies.get({})).filter(c => domainMatches((c.domain || '').replace(/^\./, ''), host)).length;
+    cookies = (await wc.session.cookies.get({})).filter(c => domainMatches((c.domain || '').replace(/^\./, ''), host)).length;
   } catch { }
   return { origin: o, cookies };
 });
-handle('site:clear', async (e, origin, incognito, google) => {
-  const o = siteOrigin(origin); if (!o) return false;
-  const s = session.fromPartition(browsingPartition(incognito, google));
+handle('site:clear', async (e, origin, id) => {
+  const wc = ownedGuest(e.sender, id);
+  const o = siteOrigin(origin);
+  if (!o || !wc || siteOrigin(wc.getURL()) !== o) return false;
+  const s = wc.session;
   const host = new URL(o).hostname.replace(/^www\./, '');
-  const hadCookies = !incognito && !google && settings().slop === true && (await s.cookies.get({ domain: host }).catch(() => [])).length > 0;
+  const hadCookies = s === session.fromPartition(PART_MAIN) && settings().slop === true && (await s.cookies.get({ domain: host }).catch(() => [])).length > 0;
   await s.clearStorageData({ origin: o });
   try {
     for (const c of await s.cookies.get({})) {
@@ -1186,13 +1875,17 @@ handle('site:clear', async (e, origin, incognito, google) => {
 
 // code viewer: the raw source of a page or file, fetched in the same session (so signed-in pages work)
 handle('page:source', async (_e, url, incognito) => {
+  if (incognito && (!privateLifetime.inUse || privateLifetime.blocked)) return { error: 'The private session is not ready' };
   let u; try { u = new URL(String(url)); } catch { return { error: 'That isn’t a web address' }; }
   if (!/^https?:$/.test(u.protocol)) return { error: 'Only web pages (http/https) can be shown here' };
   try {
-    const r = await session.fromPartition(incognito ? PART_INCOG : PART_MAIN).fetch(u.href, { cache: 'force-cache' });
-    const buf = Buffer.from(await r.arrayBuffer());
-    const MAX = 8 * 1024 * 1024;
-    return { status: r.status, type: (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase(), size: buf.length, truncated: buf.length > MAX, text: buf.subarray(0, MAX).toString('utf8'), url: r.url || u.href };
+    // streamed with an 8 MB decoded-byte cap and a 30 s deadline (NX-09); Chromium caps redirects at 20
+    const ses = session.fromPartition(incognito ? PART_INCOG : PART_MAIN);
+    const { response: r, bytes, size, truncated } = await fetchBounded((url, init) => ses.fetch(url, init), u.href,
+      { max: 8 * 1024 * 1024, timeoutMs: 30000, init: { cache: 'force-cache' } });
+    const finalUrl = URL.parse(r.url || u.href);
+    if (!finalUrl || !/^https?:$/.test(finalUrl.protocol)) return { error: 'The page redirected somewhere that isn’t a web address' };
+    return { status: r.status, type: (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase(), size, truncated, text: bytes.toString('utf8'), url: finalUrl.href };
   } catch (e) { return { error: 'Couldn’t load the source: ' + (e.message || e) }; }
 });
 handle('file:save', async (e, name, text) => {
@@ -1203,12 +1896,28 @@ handle('file:save', async (e, name, text) => {
   return true;
 });
 
+// window material (acrylic/mica on Windows 11 22H2+). With no argument, just report the current state.
+handle('win:material', (e, choice) => {
+  const supported = materialSupported();
+  const osDark = nativeTheme.shouldUseDarkColors;
+  if (choice === undefined) return { material: resolveMaterial(wantedMaterial()), supported, osDark };
+  let material = 'solid';
+  for (const w of shellWins()) material = applyMaterial(w, choice, shellBg());
+  return { material, supported, osDark };
+});
+
+// the backdrop is drawn in the Windows light/dark mode, not Nexio's theme; the renderer evens out a mismatch
+nativeTheme.on('updated', () => { for (const w of shellWins()) sendTo(w, 'os-theme', { osDark: nativeTheme.shouldUseDarkColors }); });
+
+// how much RAM the computer has left (drives sleeping tabs under memory pressure)
+handle('app:memory', () => memoryStatus());
+
 // task manager: memory + CPU per process, mapped onto tabs by webContents id
 handle('app:metrics', (e, wcIds) => {
   const byPid = new Map(app.getAppMetrics().map(m => [m.pid, m]));
   const tabs = {};
-  for (const id of Array.isArray(wcIds) ? wcIds.slice(0, 500) : []) {
-    const wc = ownGuest(e.sender, id);
+  for (const id of Array.isArray(wcIds) ? wcIds.slice(0, 512) : []) {
+    const wc = ownedGuest(e.sender, id);
     if (wc) tabs[id] = wc.getOSProcessId();
   }
   return {
@@ -1217,14 +1926,16 @@ handle('app:metrics', (e, wcIds) => {
   };
 });
 handle('tab:kill', (e, id) => {
-  const wc = ownGuest(e.sender, id);
-  if (!wc) return false;
-  const pid = wc.getOSProcessId();
-  if (!pid || webContents.getAllWebContents().some(other =>
-    other !== wc && !other.isDestroyed() && other.getOSProcessId() === pid &&
-    other.hostWebContents !== e.sender)) return false;
-  wc.forcefullyCrashRenderer();
-  return true;
+  try {
+    const wc = ownedGuest(e.sender, id);
+    const pid = wc?.getOSProcessId();
+    if (pid > 0 && !webContents.getAllWebContents().some(other => other !== wc &&
+        !other.isDestroyed() && other.getOSProcessId() === pid && !ownedGuest(e.sender, other.id))) {
+      wc.forcefullyCrashRenderer();
+      return true;
+    }
+  } catch { }
+  return false;
 });
 
 // plugins + extensions
@@ -1237,7 +1948,38 @@ handle('plugins:set', (_e, id, value) => {
 });
 let extensions = null;
 handle('ext:list', () => extensions ? extensions.installed() : []);
-handle('ext:install-store', () => ({ error: 'Chrome Web Store installation is paused while Nexio adds signature verification.' }));
+handle('ext:install-store', async (event, input) => {
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  const download = id => downloadStorePackage(net, session.fromPartition(PART_MAIN), id, process.versions.chrome);
+  async function authorize(manifest, id) {
+    if (!owner || owner.isDestroyed()) return false;
+    const access = [
+      ...[manifest.permissions, manifest.host_permissions, manifest.optional_permissions, manifest.optional_host_permissions]
+        .flatMap(value => Array.isArray(value) ? value : []),
+      ...(Array.isArray(manifest.content_scripts) ? manifest.content_scripts.flatMap(script => script?.matches || []) : [])
+    ].filter(value => typeof value === 'string');
+    const permissions = [...new Set(access)].sort((a, b) =>
+      Number(b === '<all_urls>') - Number(a === '<all_urls>') || a.localeCompare(b));
+    const shown = permissions.slice(0, 15).map(value => value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 180));
+    if (permissions.length > shown.length) shown.push('… and ' + (permissions.length - shown.length) + ' more');
+    const decision = await dialog.showMessageBox(owner, {
+      type: 'question',
+      message: 'Install the verified Chrome Web Store extension?',
+      detail: manifest.name.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 180) + '\n' + id + '\n\n' +
+        (shown.length ? 'Declared permissions and site access:\n' + shown.join('\n') : 'No declared permissions or site access.'),
+      buttons: ['Cancel', 'Install'],
+      defaultId: 0,
+      cancelId: 0
+    });
+    return decision.response === 1 && !owner.isDestroyed();
+  }
+  try {
+    const extension = await extensions.installFromStore(input, download, authorize);
+    return extension ? { ok: true, ext: extension } : null;
+  } catch (error) {
+    return { error: error.message };
+  }
+});
 handle('ext:install-folder', async (e) => {
   const owner = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(owner, { title: 'Choose an unpacked extension folder', properties: ['openDirectory'] });
@@ -1254,9 +1996,76 @@ handle('ext:install-folder', async (e) => {
   if (decision.response !== 1 || owner.isDestroyed()) return null;
   try { return { ok: true, ext: await extensions.installUnpacked(r.filePaths[0]) }; } catch (e) { return { error: e.message }; }
 });
-handle('ext:remove', async (_e, id) => { await extensions.remove(id); return true; });
+handle('ext:remove', (_e, id) => extensions.remove(id));
 
 handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: process.platform, perf: PERF }));
+const linuxUpdateTargets = [['linux-appimage-x64', 'AppImage'], ['linux-tar-x64', 'Tar archive']];
+const updateTargets = process.arch !== 'x64' ? [] : IS_WIN ? [['windows-nsis-x64', 'Windows installer']] :
+  IS_LINUX ? (process.env.APPIMAGE ? linuxUpdateTargets : linuxUpdateTargets.slice().reverse()) : [];
+let availableUpdate;
+let updateCheckInFlight;
+let downloadingUpdate = false;
+
+async function checkLatestUpdate() {
+  if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
+  try {
+    const keyFile = path.join(__dirname, 'lib', 'update-public-key.json');
+    const trust = app.isPackaged && fs.existsSync(keyFile) ? require(keyFile) : null;
+    const { checkForUpdate } = require('./lib/update-check');
+    const update = await checkForUpdate(net, session.fromPartition(PART_MAIN), app.getVersion(), trust);
+    availableUpdate = update.assets ? update : null;
+    if (update.upToDate) return update;
+    const packages = update.assets ? updateTargets.map(([target, label]) => ({ target, label })) : [];
+    return { version: update.version, packages, releaseUrl: update.releaseUrl };
+  } catch {
+    availableUpdate = null;
+    return { error: 'Could not verify the latest release.' };
+  }
+}
+
+function requestUpdateCheck() {
+  if (!updateCheckInFlight) {
+    updateCheckInFlight = checkLatestUpdate().finally(() => { updateCheckInFlight = null; });
+  }
+  return updateCheckInFlight;
+}
+
+async function notifyStartupUpdate() {
+  // Use the browsing session only after its startup proxy policy has settled.
+  const pendingProxy = proxyQueue;
+  await pendingProxy;
+  if (pendingProxy !== proxyQueue || !alive() || proxyBlocked) return;
+  const update = await requestUpdateCheck();
+  if (update.releaseUrl && !proxyBlocked) sendTo(win, 'app:update-available', update);
+}
+
+handle('app:check-update', requestUpdateCheck);
+handle('app:download-update', async (e, target) => {
+  const update = availableUpdate;
+  if (!update || !updateTargets.some(([id]) => id === target)) return { error: 'Check for updates again first.' };
+  if (downloadingUpdate) return { error: 'An update download is already in progress.' };
+  if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
+  downloadingUpdate = true;
+  try {
+    const owner = BrowserWindow.fromWebContents(e.sender);
+    const name = update.assets[target].name;
+    const result = await dialog.showSaveDialog(owner, {
+      title: 'Save verified Nexio update',
+      defaultPath: path.join(app.getPath('downloads'), name),
+      filters: [{ name: 'Nexio update package', extensions: [path.extname(name).slice(1)] }]
+    });
+    if (result.canceled || !result.filePath || !trusted(e) || availableUpdate !== update) return { canceled: true };
+    if (proxyBlocked) return { error: 'Web requests are blocked until the proxy is ready.' };
+    const { downloadUpdate } = require('./lib/update-check');
+    await downloadUpdate(net, session.fromPartition(PART_MAIN), update, target, result.filePath);
+    return { saved: true };
+  } catch (error) {
+    if (error.code === 'EEXIST') return { error: 'That file already exists. Choose a different name.' };
+    return { error: 'Could not download and verify the update. Choose a local folder and try again.' };
+  } finally {
+    downloadingUpdate = false;
+  }
+});
 
 /* ------------------------------------------------------------------ */
 /*  Import from other browsers (Windows + Linux)                       */
@@ -1315,7 +2124,7 @@ function withDbCopy(file, fn) {
     try { return fn(db); } finally { db.close(); }
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { } }
 }
-const okUrl = u => /^https?:\/\//i.test(u || '');
+const { isWebBookmark: okUrl, readChromiumBookmarks, readBookmarkHtml } = require('./lib/bookmark-import');
 let importSources = [];
 handle('import:detect', () => {
   const out = [];
@@ -1333,8 +2142,7 @@ handle('import:run', (_e, idx, what) => {
       if (what.bookmarks) {
         try {
           const j = JSON.parse(fs.readFileSync(path.join(src.dir, 'Bookmarks'), 'utf8'));
-          const walk = n => { if (!n) return; if (n.type === 'url' && okUrl(n.url)) res.bookmarks.push({ title: n.name || n.url, url: n.url }); (n.children || []).forEach(walk); };
-          Object.values(j.roots || {}).forEach(walk);
+          res.bookmarks = readChromiumBookmarks(j);
         } catch (e) { res.errors.push('Bookmarks: ' + e.message); }
       }
       if (what.history) {
@@ -1346,7 +2154,18 @@ handle('import:run', (_e, idx, what) => {
       }
     } else if (src.kind === 'firefox') {
       withDbCopy(path.join(src.dir, 'places.sqlite'), db => {
-        if (what.bookmarks) res.bookmarks = db.prepare("SELECT b.title AS title, p.url AS url FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id WHERE b.type = 1 AND p.url LIKE 'http%' ORDER BY b.position").all().map(r => ({ title: r.title || r.url, url: r.url }));
+        if (what.bookmarks) {
+          const folders = new Map(db.prepare('SELECT id, title, parent FROM moz_bookmarks WHERE type = 2').all().map(folder => [folder.id, folder]));
+          res.bookmarks = db.prepare("SELECT b.title AS title, b.parent AS parent, p.url AS url FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id WHERE b.type = 1 AND p.url LIKE 'http%' ORDER BY b.position").all().filter(r => okUrl(r.url)).map(r => {
+            const folderPath = [];
+            const seen = new Set();
+            for (let folder = folders.get(r.parent); folder && !seen.has(folder.id) && seen.size < 50; folder = folders.get(folder.parent)) {
+              seen.add(folder.id);
+              if (folder.title) folderPath.unshift(folder.title);
+            }
+            return { title: r.title || r.url, url: r.url, folderPath };
+          });
+        }
         if (what.history) res.history = db.prepare('SELECT url, title, CAST(last_visit_date / 1000 AS INTEGER) AS t FROM moz_places WHERE last_visit_date IS NOT NULL ORDER BY last_visit_date DESC LIMIT 5000').all().filter(r => okUrl(r.url)).map(r => ({ url: r.url, title: r.title || r.url, time: Number(r.t) }));
       });
     }
@@ -1357,18 +2176,12 @@ handle('import:html', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Import bookmarks file', properties: ['openFile'], filters: [{ name: 'Bookmarks HTML', extensions: ['html', 'htm'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
   const html = fs.readFileSync(r.filePaths[0], 'utf8');
-  const out = [];
-  const re = /<A\s[^>]*HREF="([^"]+)"[^>]*>([\s\S]*?)<\/A>/gi;
-  const dec = s => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
-  let m;
-  while ((m = re.exec(html))) if (okUrl(m[1])) out.push({ url: dec(m[1]), title: dec(m[2]) || m[1] });
-  return { bookmarks: out, history: [], errors: [] };
+  return { bookmarks: readBookmarkHtml(html), history: [], errors: [] };
 });
 
 /* ------------------------------------------------------------------ */
 /*  Boot                                                               */
 /* ------------------------------------------------------------------ */
-const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
@@ -1376,7 +2189,7 @@ if (!gotLock) {
     const urls = urlsFromArgv(argv.slice(app.isPackaged ? 1 : 2), cwd);
     if (!alive() || win.webContents.isLoadingMainFrame()) {
       pendingOpen.push(...urls);
-      if (!alive() && app.isReady()) createWindow();
+      if (!alive() && profileWritable) createWindow();
       return;
     } // never leave a launch with nothing on screen
     if (win.isMinimized()) win.restore();
@@ -1385,12 +2198,37 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    try {
+      const recovered = !profileLoaded && profileBackups.recover();
+      if (!profileLoaded && !recovered && fs.existsSync(DATA_FILE())) throw new Error('The active profile could not be read');
+      if (recovered) store = recovered;
+      const legacyGoogle = Object.hasOwn(store, 'googleAccount');
+      delete store.googleAccount;
+      profileWritable = true;
+      if ((recovered || legacyGoogle) && !saveStore(true)) throw new Error('Could not save the recovered profile');
+    } catch {
+      profileWritable = false;
+      await dialog.showMessageBox({
+        type: 'error', message: 'Nexio could not open the browsing profile.',
+        detail: 'Your files were kept. A readable profile or backup is needed. If your operating-system keyring is locked, unlock it and reopen Nexio.'
+      });
+      app.exit(1);
+      return;
+    }
+    try {
+      profileBackups.migrateLegacy(error => log('Could not encrypt an older backup', error.code || error.name));
+      if (profileLoaded || fs.existsSync(DATA_FILE())) backupNow();
+    } catch (error) {
+      log('Could not inspect the profile backup folder', error.code || error.name);
+    }
+    migrateMediaPermissions(store.perms);
+    proxyEnabled = !!settings().vpn?.enabled;
+    proxyBlocked = proxyEnabled;
     app.userAgentFallback = cleanUA(app.userAgentFallback);
-    Menu.setApplicationMenu(null);
     // the Nexio window itself only gets the permissions it needs (installed fonts for the font picker)
     const SHELL_PERMS = new Set(['local-fonts', 'clipboard-sanitized-write', 'clipboard-read']);
-    session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(SHELL_PERMS.has(perm) && isShell(wc)));
-    session.defaultSession.setPermissionCheckHandler((wc, perm) => SHELL_PERMS.has(perm));
+    session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => cb(SHELL_PERMS.has(perm) && isShell(wc) && details?.isMainFrame !== false));
+    session.defaultSession.setPermissionCheckHandler((wc, perm, _origin, details) => SHELL_PERMS.has(perm) && isShell(wc) && details?.isMainFrame !== false);
     vault = createVault({
       file: path.join(app.getPath('userData'), 'vault.bin'), safeStorage, log,
       onProtected: () => slopReact(BrowserWindow.getFocusedWindow() || win, 'vault')
@@ -1399,11 +2237,17 @@ if (!gotLock) {
     setupSession(session.fromPartition(PART_INCOG), { privateSession: true });
     setupSession(session.fromPartition(PART_GOOGLE), { privateSession: true, google: true });
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (_details, cb) => cb({ cancel: proxyBlocked }));
-    void adblock.init();
-    startupProxy = proxyBlocked ? configureProxy(settings().vpn) : Promise.resolve({ ok: true });
-    if (!proxyBlocked) refreshAdblock();
     createWindow();
+    if (!DEV_PROFILE) {
+      win.webContents.once('did-finish-load', () => {
+        setTimeout(() => { void notifyStartupUpdate(); }, 2500).unref();
+      });
+    }
+    // after the window: the cache loads asynchronously and a list refresh parses on a worker thread
+    initProtection();
+    if (proxyEnabled) configureProxy(settings().vpn);
     extensions = createExtensions({
+      dir: path.join(app.getPath('userData'), 'verified-extensions'),
       getSession: () => session.fromPartition(PART_MAIN),
       getStore: () => store, save: () => saveStore(), log
     });
@@ -1411,5 +2255,5 @@ if (!gotLock) {
   });
 
   app.on('window-all-closed', () => shutdown());
-  app.on('before-quit', () => { stopTor(); saveStore(true); });
+  app.on('before-quit', () => { torShuttingDown = true; stopTor(); extensions?.close(); saveStore(true); });
 }

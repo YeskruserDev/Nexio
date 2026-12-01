@@ -1,0 +1,188 @@
+/* =====================================================================
+   Iced look (see iced.js for where each number comes from).
+   Loaded after styles.css and before theme/custom CSS, so user CSS still wins.
+   ===================================================================== */
+
+/* ------------------------------------------------------------ motion
+   Ease out without overshoot. The old spring bounced every button, tab and
+   popup slightly past its target. */
+:root {
+  --spring: cubic-bezier(.22, .8, .3, 1);
+  --glow: 0 0 0 1px rgba(var(--accent-rgb), .3);
+  --mat-grain: none;
+  --mat-grain-size: 32px;
+  --mat-tint: 72%;
+  --mat-body-tint: 45%;   /* the window over mica/acrylic; iced.js sets it per material */
+}
+
+/* ------------------------------------------------------------ header
+   Iced paints its 94 px header as one gradient from the soft surface (tinted
+   toward the accent) down to the background. Nexio's title bar + toolbar are
+   about the same height, so they share one band. */
+body.mat-header #app, body.mat-dots #app { position: relative; }
+body.mat-header #app::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: var(--hdr-h, 92px);
+  z-index: -1; pointer-events: none;
+  background: linear-gradient(var(--hdr-top), var(--hdr-bottom));
+}
+body.mat-window.mat-header #app::before { opacity: .6; }
+/* the hairline under the header, inset 24 px like Iced's */
+body.mat-header #toolbar { position: relative; }
+body.mat-header #toolbar::before {
+  content: ''; position: absolute; left: 24px; right: 24px; bottom: 0; height: 1px;
+  background: var(--border); pointer-events: none;
+}
+
+/* Staggered dot grid: 14 px pitch, 2.5 px dots, every other row shifted half
+   a pitch. Fades in toward the bottom (depth squared); in Silky mode it breathes ±13% over 5 s. */
+body.mat-dots #app::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: var(--hdr-h, 92px);
+  z-index: -1; pointer-events: none;
+  background: var(--dot-ink);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='28'%3E%3Ccircle cx='7' cy='7' r='2.5'/%3E%3Ccircle cx='0' cy='21' r='2.5'/%3E%3Ccircle cx='14' cy='21' r='2.5'/%3E%3C/svg%3E") 0 0 / 14px 28px repeat,
+    linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.04) 20%, rgba(0,0,0,.16) 40%, rgba(0,0,0,.36) 60%, rgba(0,0,0,.64) 80%, #000);
+  mask-composite: intersect;
+  opacity: var(--hdr-dots);
+}
+/* the breathing keeps the compositor busy forever, so only in Silky mode */
+body.silky.mat-dots #app::after { animation: mat-breathe 5s ease-in-out infinite; }
+@keyframes mat-breathe {
+  0%, 50%, 100% { opacity: var(--hdr-dots); }
+  25% { opacity: calc(var(--hdr-dots) * 1.13); }
+  75% { opacity: calc(var(--hdr-dots) * .87); }
+}
+body.idle.mat-dots #app::after, body.no-anim.mat-dots #app::after { animation: none; }
+
+/* Opening shine: a 60 px dim tail, then eleven 5 px steps getting brighter
+   (grey 41 up to 78), crossing the header edge in 650 ms. */
+#toolbar.mat-shine::after {
+  content: ''; position: absolute; left: 0; bottom: 0; width: 115px; height: 1px; pointer-events: none; z-index: 1;
+  background: linear-gradient(90deg,
+    rgb(41,41,41) 0 60px, rgb(45,45,45) 60px 65px, rgb(48,48,48) 65px 70px, rgb(51,51,51) 70px 75px,
+    rgb(55,55,55) 75px 80px, rgb(58,58,58) 80px 85px, rgb(61,61,61) 85px 90px, rgb(65,65,65) 90px 95px,
+    rgb(68,68,68) 95px 100px, rgb(71,71,71) 100px 105px, rgb(75,75,75) 105px 110px, rgb(78,78,78) 110px 115px);
+  animation: mat-shine 650ms linear forwards;
+}
+@keyframes mat-shine { from { transform: translateX(-115px); } to { transform: translateX(100vw); } }
+
+/* ------------------------------------------------------------ new tab
+   The moving square grid becomes Iced's wallpaper dots: 18 px pitch, 2 px dots,
+   32% visible at the top rising to full at the bottom, never moving. */
+body .nt-grid { opacity: 1; mask-image: none; }
+body .nt-grid::before {
+  inset: 0; animation: none;
+  background: var(--dot-ink, var(--text));
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='36'%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Ccircle cx='0' cy='27' r='2'/%3E%3Ccircle cx='18' cy='27' r='2'/%3E%3C/svg%3E") 0 0 / 18px 36px repeat,
+    linear-gradient(rgba(0,0,0,.32), rgba(0,0,0,.36) 25%, rgba(0,0,0,.49) 50%, rgba(0,0,0,.7) 75%, #000);
+  mask-composite: intersect;
+  opacity: var(--nt-dots, .08);
+}
+body.mat-header .nt { background: linear-gradient(var(--field-top), var(--bg)); }
+body.mat-header .nt-blobs { display: none; }
+/* an animated scene already moves; three screen-sized blob layers under it only cost GPU memory */
+.nt:has(.nt-live) .nt-blobs { display: none; }
+
+/* ------------------------------------------------------------ grain
+   One 64 px tile at screen resolution. Not background-attachment: fixed, which
+   would repaint every card and tile on each scroll step. */
+#titlebar, #toolbar, #statusbar, .card, .tile, .nt-search, #sidebar {
+  background-image: var(--mat-grain);
+  background-size: var(--mat-grain-size);
+}
+
+/* ------------------------------------------------------------ acrylic: menus, dialogs, dropdowns
+   Iced's recipe: blur 28, saturation 125%, theme tint at 72%, plus grain. */
+/* Only short-lived surfaces: a blur that stays open (like the sidebar panel) is redone every frame a video plays under it. */
+body.mat-acrylic :is(.pop, .modal, .toast, #suggest) {
+  background-color: color-mix(in srgb, var(--panel) var(--mat-tint), transparent);
+  background-image: var(--mat-grain);
+  background-size: var(--mat-grain-size);
+  backdrop-filter: blur(28px) saturate(125%);
+}
+body.mat-acrylic .modal-wrap { background: rgba(0, 0, 0, .3); }
+
+/* ------------------------------------------------------------ acrylic: the window itself
+   The main process turned on the Windows backdrop; the page has to let it through. */
+html:has(body.mat-window) { background: transparent; }
+body.mat-window {
+  background-color: color-mix(in srgb, var(--bg) var(--mat-body-tint), transparent);
+  background-image: var(--mat-grain);
+  background-size: var(--mat-grain-size);
+}
+body.mat-window #internal { background: transparent; }
+body.mat-window.mat-header .nt { background: linear-gradient(color-mix(in srgb, var(--field-top) 50%, transparent), transparent); }
+body.mat-window #omnibox { background-color: color-mix(in srgb, var(--bg) 55%, transparent); }
+body.mat-window .tab { background-color: color-mix(in srgb, var(--panel) 70%, transparent); }
+body.mat-window :is(.tab.active, .tab:hover, .tb-btn:hover) { background-color: color-mix(in srgb, var(--panel2) 80%, transparent); }
+body.mat-window .card { background-color: color-mix(in srgb, var(--panel) 85%, transparent); }
+/* The content frame was a solid panel, so the new tab, settings and every other internal page
+   hid the glass completely. Web pages paint their own background over it anyway. */
+body.mat-window #content { background: color-mix(in srgb, var(--panel) calc(var(--mat-body-tint) * .5), transparent); }
+body.mat-window #errpage { background: color-mix(in srgb, var(--bg) var(--mat-body-tint), transparent); }
+/* side surfaces: one step more solid than the window, so they still read as panels */
+body.mat-window #sb-panel { background-color: color-mix(in srgb, var(--panel) min(100%, calc(var(--mat-body-tint) + 10%)), transparent); }
+body.mat-window .sbr-btn { background-color: color-mix(in srgb, var(--panel) 60%, transparent); }
+body.mat-window :is(.set-nav button:hover, .set-nav button.on, .bm:hover, button.sb-item:hover) { background-color: color-mix(in srgb, var(--panel) 65%, transparent); }
+body.mat-window .inp { background-color: color-mix(in srgb, var(--bg) 70%, transparent); }
+/* the find bar floats over the page like a menu */
+body.mat-acrylic #findbar {
+  background-color: color-mix(in srgb, var(--panel) var(--mat-tint), transparent);
+  background-image: var(--mat-grain);
+  background-size: var(--mat-grain-size);
+  backdrop-filter: blur(28px) saturate(125%);
+}
+
+/* Windows "Transparency effects" off (or the same setting on other systems): solid surfaces.
+   Windows already drops the mica/acrylic backdrop then; this stops our own blur and tint. */
+@media (prefers-reduced-transparency: reduce) {
+  body.mat-acrylic :is(.pop, .modal, .toast, #suggest, #findbar) { backdrop-filter: none; background-color: var(--panel); }
+  body.mat-window { --mat-body-tint: 100%; }
+}
+
+/* ------------------------------------------------------------ less "generated"
+   Small changes, each removing one stock effect. */
+
+/* gradient-filled headings: plain text */
+.nt-greet, .grad, .ig-title, .th-daylight .nt-greet, #splash.cine.fx-formed .splash-name {
+  background: none; -webkit-background-clip: border-box; background-clip: border-box;
+  color: inherit; animation: none;
+}
+.nt-greet { color: var(--muted); font-weight: 500; font-size: 15px; }
+.ig-title { color: var(--text); }
+
+/* the logo doesn't float or glow */
+.nt-logo { animation: none; filter: none; }
+
+/* hovering lifts by a pixel, not a bounce and a zoom */
+.tile:hover { transform: translateY(-1px); }
+.nt-search:focus-within { transform: none; }
+.glow .nt-search:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+.btn:hover, .tb-btn:hover { transform: none; }
+.btn:active { transform: scale(.98); }
+.tb-btn:hover .ic { animation: none; }
+.mi:hover { padding-left: 10px; }
+.glow .tab.active { box-shadow: none; }
+.glow .btn.primary:hover { box-shadow: none; filter: brightness(1.08); }
+
+/* settings sections: small caps labels, like Iced's WORKSPACE / APPEARANCE */
+.card > h2 {
+  font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); margin: 16px 0 6px;
+}
+.card > h2 .ic { width: 13px; height: 13px; color: var(--muted); }
+.card .mat-h {
+  font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); margin: 18px 0 2px; padding-top: 14px; border-top: 1px solid var(--border);
+}
+
+/* setup wizard: the theme's own background instead of an accent glow */
+#onb { background: linear-gradient(var(--field-top, var(--bg)), var(--bg)); }
+
+/* ------------------------------------------------------------ cheaper Silky blobs
+   A live blur(70px) on three screen-sized moving layers is redrawn every frame.
+   A radial gradient gives nearly the same soft circle and is drawn once. */
+.silky .nt-blobs i { filter: none; background: radial-gradient(circle, rgba(var(--accent-rgb), .5), rgba(var(--accent-rgb), 0) 62%); }
+.silky .nt-blobs i:nth-child(2) { background: radial-gradient(circle, rgba(109, 91, 255, .5), rgba(109, 91, 255, 0) 62%); }
+.silky .nt-blobs i:nth-child(3) { background: radial-gradient(circle, rgba(0, 194, 255, .45), rgba(0, 194, 255, 0) 62%); }

@@ -34,6 +34,14 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="private-fixture.txt"' });
     return res.end('Nexio private download test');
   }
+  if (req.url === '/active-download') {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="active-fixture.exe"' });
+    return res.end('Inert fixture for the download confirmation');
+  }
+  if (req.url.startsWith('/api/json')) {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    return res.end(JSON.stringify({ name: 'nexio', version: '2.9.0', pet: { name: 'slop', species: 'cat', likes: ['cookies', 'blocked ads'] }, links: { repo: 'https://github.com/YeskruserDev/Nexio' }, items: Array.from({ length: 450 }, (_, i) => ({ id: i, ok: i % 3 !== 0, score: i / 7 })), nothing: null }));
+  }
   if (req.url.startsWith('/login')) { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(LOGIN); }
   if (req.url.startsWith('/article')) {
     const p = 'Neon lights flicker across the bay as the sun dips below the horizon, painting the water in shades of pink and gold. ';
@@ -53,7 +61,7 @@ http.createServer((req, res) => {
   res.writeHead(404); res.end();
 }).listen(port, '127.0.0.1', () => console.log('test server ready'));
 
-// A controlled proxy replies locally and never forwards traffic to the internet.
+// The fixture never forwards traffic.
 const proxy = http.createServer((req, res) => {
   if (req.url === 'http://127.0.0.1:' + port + '/proxy-route') return res.end('proxied');
   if (req.url === 'http://127.0.0.1:' + port + '/stop-proxy') {

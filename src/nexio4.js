@@ -1,5 +1,5 @@
 'use strict';
-// made by ur local weird furry tech dude — coded by kaffein (fork changes)
+// made by ur localfurry t ech dude
 /* =====================================================================
    Nexio 2.4 — full screen, split view, peek, workspaces, calculator,
    paste chip, per-site zoom, gliding tab indicator, close poof, load sweep
@@ -88,6 +88,7 @@ function nxLayoutSplit() {
   $$('#views webview').forEach(v => v.classList.remove('split-l', 'split-r', 'split-focus'));
   const on = !!(sp && (active === sp.a || active === sp.b) && sp.a.view && sp.b.view && !sp.a.closing && !sp.b.closing);
   document.body.classList.toggle('split-on', on);
+  syncViewportPreview();
   let div = $('#split-div');
   if (!on) { if (div) div.remove(); tabs.forEach(t => t.el.classList.remove('in-split')); return; }
   views.style.setProperty('--split', (sp.ratio * 100).toFixed(2) + '%');
@@ -119,10 +120,9 @@ showActive = function () {
   requestAnimationFrame(nxMoveTabIndicator);
 };
 const nxCloseTab4 = closeTab;
-closeTab = function (t) {
-  if (t && t.el && !t.closing && S.settings.perfMode !== 'extreme') nxPoof(t.el);
+closeTab = function (t, options) {
   if (nxSplit && (t === nxSplit.a || t === nxSplit.b)) nxSplit = null;
-  nxCloseTab4(t);
+  nxCloseTab4(t, options);
   nxLayoutSplit();
   setTimeout(nxMoveTabIndicator, dur(280) + 30);
 };
@@ -149,7 +149,7 @@ function nxWorkspaces() {
   const s = S.settings;
   const list = s.workspaces || [];
   const el = popover($('#btn-menu'), `<div class="ws"><h4>${icon('layers')}Workspaces</h4>
-    <div class="ws-list">${list.length ? list.map((w, i) => `<div class="ws-row" data-i="${i}"><span class="ws-ic">${esc((w.name || '?')[0].toUpperCase())}</span><span class="ws-t"><b>${esc(w.name)}</b><small>${w.urls.length} tabs · ${new Date(w.time).toLocaleDateString()}</small></span><button class="btn sm" data-w="open">Open</button><button class="icon-btn" data-w="del" title="Delete">${icon('trash')}</button></div>`).join('') : '<div class="ws-none">Save your open tabs as a workspace and bring them all back in one click.</div>'}</div>
+    <div class="ws-list">${list.length ? list.map((w, i) => `<div class="ws-row" data-i="${i}"><span class="ws-ic">${esc((w.name || '?')[0].toUpperCase())}</span><span class="ws-t"><b>${esc(w.name)}</b><small>${w.urls.length} tabs · ${new Date(w.time).toLocaleDateString()}</small></span><button class="btn sm" data-w="open">Open</button><button class="icon-btn" data-w="bookmark" title="Save workspace to bookmarks" aria-label="Save ${esc(w.name)} to bookmarks">${icon('bookmark')}</button><button class="icon-btn" data-w="del" title="Delete">${icon('trash')}</button></div>`).join('') : '<div class="ws-none">Save your open tabs as a workspace and bring them all back in one click.</div>'}</div>
     <button class="btn primary wide" id="ws-save">${icon('plus')}Save these ${tabs.filter(t => !t.internal && !t.incognito && !t.google).length} tabs</button></div>`, { cls: 'wspop' });
   $('#ws-save', el).onclick = async () => {
     const urls = tabs.filter(t => !t.internal && !t.incognito && !t.google && t.url).map(t => t.url);
@@ -163,6 +163,7 @@ function nxWorkspaces() {
   $$('.ws-row', el).forEach(row => {
     const w = list[+row.dataset.i];
     $('[data-w=open]', row).onclick = () => { closePop(); w.urls.forEach((u, k) => createTab(u, { background: k > 0 })); toast(`Opened “${w.name}”`, 'ok'); };
+    $('[data-w=bookmark]', row).onclick = () => { closePop(); saveFolderFromTabs(w.urls.map(url => ({ url, title: hostOf(url) || url })), w.name || 'Workspace', false); };
     $('[data-w=del]', row).onclick = () => { s.workspaces = list.filter(x => x !== w); saveSettings(); row.classList.add('out'); setTimeout(() => row.remove(), dur(220)); };
   });
 }
@@ -237,20 +238,6 @@ const nxFlip4 = flipTabs;
 flipTabs = function (fn) { nxFlip4(fn); setTimeout(nxMoveTabIndicator, dur(300)); };
 
 /* ------------------------------------------------------------ close "poof" */
-function nxPoof(el) {
-  if (+S.settings.animSpeed === 0) return;
-  const r = el.getBoundingClientRect();
-  for (let k = 0; k < 14; k++) {
-    const p = document.createElement('i');
-    p.className = 'nx-poof';
-    p.style.left = (r.left + r.width / 2 + (Math.random() - .5) * r.width * .7) + 'px';
-    p.style.top = (r.top + r.height / 2) + 'px';
-    document.body.appendChild(p);
-    const a = Math.random() * Math.PI * 2, d = 14 + Math.random() * 26;
-    p.animate([{ transform: 'translate(-50%,-50%) scale(1)', opacity: .9 }, { transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d - 10}px)) scale(.1)`, opacity: 0 }],
-      { duration: dur(520) + 1, easing: 'cubic-bezier(.2,.9,.25,1)' }).onfinish = () => p.remove();
-  }
-}
 
 /* ------------------------------------------------------------ menus + palette + tab menu */
 const nxTabMenu4 = tabMenu;

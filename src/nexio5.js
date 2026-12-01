@@ -18,23 +18,29 @@ Object.assign(I, {
   cookie: '<path d="M12 3a9 9 0 1 0 9 9 3 3 0 0 1-3.5-3.5A3 3 0 0 1 14 5a2 2 0 0 1-2-2z"/><circle cx="8.5" cy="11" r="1"/><circle cx="12" cy="15.5" r="1"/><circle cx="15.5" cy="12.5" r="1"/>',
   next: '<path d="M6 5l9 7-9 7zM18 5v14"/>'
 });
-Object.assign(DEFAULT_SETTINGS, { verticalTabs: false, vtabsWidth: 240, boosts: {}, weatherCity: '', weatherUnit: 'c', memorySaver: 0, tabGroupState: null });
+Object.assign(DEFAULT_SETTINGS, { verticalTabs: false, vtabsWidth: 240, boosts: {}, weatherCity: '', weatherUnit: 'c', memorySaver: 0, sleepWhenLowMemory: true, tabGroupState: null });
 
 /* ------------------------------------------------------------ tab groups */
 const NX_GCOLORS = { grey: '#9aa0a6', blue: '#5b9cff', red: '#ff5f6d', yellow: '#ffd24a', green: '#3ddc84', pink: '#ff6ec7', purple: '#a98bff', cyan: '#3fd6e8', orange: '#ff9a3c' };
 let nxGroups = [];
 let nxGroupSeq = 0;
 const nxGroupOf = t => t && t.group ? nxGroups.find(g => g.id === t.group) : null;
-function nxNewGroup(t, name) {
+function nxMakeGroup(name) {
   const used = new Set(nxGroups.map(g => g.color));
   const color = Object.keys(NX_GCOLORS).find(c => !used.has(c)) || 'blue';
   const g = { id: ++nxGroupSeq, name: name || '', color, collapsed: false };
   nxGroups.push(g);
+  return g;
+}
+function nxNewGroup(t, name) {
+  if (!t || t.incognito || t.google) return null;
+  const g = nxMakeGroup(name);
   nxAddToGroup(t, g);
   setTimeout(() => nxGroupMenu(g), 60);
   return g;
 }
 function nxAddToGroup(t, g) {
+  if (!t || t.incognito || t.google) return;
   t.group = g.id;
   const members = tabs.filter(x => x.group === g.id && x !== t);
   if (members.length) {
@@ -80,7 +86,7 @@ function nxGroupMenu(g, e) {
   const z = S.settings.uiScale / 100;
   const el = popover(null, `<div class="tgm"><input class="inp" id="tg-name" placeholder="Name this group" value="${esc(g.name)}" spellcheck="false">
     <div class="tg-colors">${Object.entries(NX_GCOLORS).map(([k, c]) => `<button data-c="${k}" class="${g.color === k ? 'on' : ''}" style="--c:${c}" title="${k}"></button>`).join('')}</div>
-    <div class="tg-acts"><button class="mi" data-a="new">${icon('plus')}<span>New tab in group</span></button><button class="mi" data-a="ungroup">${icon('tabs')}<span>Ungroup</span></button><button class="mi" data-a="close">${icon('x')}<span>Close group</span></button></div></div>`,
+    <div class="tg-acts"><button class="mi" data-a="new">${icon('plus')}<span>New tab in group</span></button><button class="mi" data-a="save">${icon('bookmark')}<span>Save group to bookmarks…</span></button><button class="mi" data-a="ungroup">${icon('tabs')}<span>Ungroup</span></button><button class="mi" data-a="close">${icon('x')}<span>Close group</span></button></div></div>`,
     { cls: 'tgpop', at: e ? { x: e.clientX, y: e.clientY } : { x: r.left / z, y: r.bottom / z + 6 } });
   const name = $('#tg-name', el);
   setTimeout(() => { name.focus(); name.select(); }, 30);
@@ -88,12 +94,13 @@ function nxGroupMenu(g, e) {
   name.onkeydown = ev => { if (ev.key === 'Enter') closePop(); };
   $$('[data-c]', el).forEach(b => b.onclick = () => { g.color = b.dataset.c; $$('[data-c]', el).forEach(x => x.classList.toggle('on', x === b)); nxRenderGroups(); nxSaveGroups(); });
   $('[data-a=new]', el).onclick = () => { closePop(); const last = tabs.filter(t => t.group === g.id).pop(); const t = createTab('emi://newtab', { index: tabs.indexOf(last) + 1 }); t.group = g.id; g.collapsed = false; nxRenderGroups(); nxSaveGroups(); };
+  $('[data-a=save]', el).onclick = () => { closePop(); saveFolderFromTabs(tabs.filter(t => t.group === g.id), g.name || 'Tab group', false); };
   $('[data-a=ungroup]', el).onclick = () => { closePop(); tabs.forEach(t => { if (t.group === g.id) t.group = null; }); nxRenderGroups(); nxSaveGroups(); };
   $('[data-a=close]', el).onclick = () => { closePop(); tabs.filter(t => t.group === g.id).forEach(closeTab); };
 }
 function nxSaveGroups() {
   debounce('groups', () => {
-    S.settings.tabGroupState = { groups: nxGroups.map(({ id, name, color, collapsed }) => ({ id, name, color, collapsed })), members: tabs.filter(t => t.group && !t.incognito && t.url).map(t => [t.url, t.group]) };
+    S.settings.tabGroupState = { groups: nxGroups.map(({ id, name, color, collapsed }) => ({ id, name, color, collapsed })), members: tabs.filter(t => t.group && !t.incognito && !t.google && t.url).map(t => [t.url, t.group]) };
     saveSettings();
   }, 400);
 }
@@ -104,6 +111,7 @@ function nxRestoreGroups() {
   nxGroupSeq = Math.max(0, ...nxGroups.map(g => g.id));
   const pool = [...(st.members || [])];
   for (const t of tabs) {
+    if (t.incognito || t.google) continue;
     const k = pool.findIndex(([u]) => u === t.url);
     if (k >= 0) { t.group = pool[k][1]; pool.splice(k, 1); }
   }
@@ -115,13 +123,13 @@ const nxCreateTab5 = createTab;
 createTab = function (url, o = {}) {
   const t = nxCreateTab5(url, o);
   // a tab opened from a grouped tab joins its group
-  if (o.afterActive && !o.incognito) { const prev = tabs[tabs.indexOf(t) - 1]; if (prev && prev.group && prev !== t) t.group = prev.group; }
+  if (o.afterActive && !t.incognito && !t.google) { const prev = tabs[tabs.indexOf(t) - 1]; if (prev && prev.group && prev !== t) t.group = prev.group; }
   if (nxGroups.length) nxRenderGroups();
   nxMemorySaver();
   return t;
 };
 const nxCloseTab5 = closeTab;
-closeTab = function (t) { nxCloseTab5(t); if (t && t.group) setTimeout(() => { nxRenderGroups(); nxSaveGroups(); }, dur(280) + 40); };
+closeTab = function (t, options) { nxCloseTab5(t, options); if (t && t.group) setTimeout(() => { nxRenderGroups(); nxSaveGroups(); }, dur(280) + 40); };
 const nxActivate5 = activate;
 activate = function (t) {
   if (t && t.group) { const g = nxGroupOf(t); if (g && g.collapsed) g.collapsed = false; }
@@ -135,7 +143,7 @@ flipTabs = function (fn) {
   if (nxGroups.length) setTimeout(() => {
     // a tab dragged out of its group's run leaves the group; one dropped inside a group joins it
     for (const t of tabs) {
-      if (!dragTab || t !== dragTab) continue;
+      if (!dragTab || t !== dragTab || t.incognito || t.google) continue;
       const i = tabs.indexOf(t), L = tabs[i - 1], R = tabs[i + 1];
       if (L && R && L.group && L.group === R.group) t.group = L.group;
       else if (t.group && !(L && L.group === t.group) && !(R && R.group === t.group)) t.group = null;
@@ -152,8 +160,8 @@ tabMenu = function (t, e) {
   const first = $('.mi', m);
   const items = [];
   if (t.group) items.push(mk('tabs', 'Remove from group', () => nxUngroup(t)));
-  else if (!t.incognito) items.push(mk('group', 'Add to new group', () => nxNewGroup(t)));
-  for (const g of nxGroups) if (g.id !== t.group && !t.incognito) items.push(mk('group', `Move to “${g.name || 'Unnamed'}”`, () => nxAddToGroup(t, g)));
+  else if (!t.incognito && !t.google) items.push(mk('group', 'Add to new group', () => nxNewGroup(t)));
+  for (const g of nxGroups) if (g.id !== t.group && !t.incognito && !t.google) items.push(mk('group', `Move to “${g.name || 'Unnamed'}”`, () => nxAddToGroup(t, g)));
   if (!t.internal && t.view) items.push(mk('cpu', 'Task manager', nxTaskManager));
   items.reverse().forEach(b => first.before(b));
   const sep = document.createElement('div'); sep.className = 'msep'; first.before(sep);
@@ -214,15 +222,15 @@ document.addEventListener('dragover', e => {
 }, true);
 
 /* ------------------------------------------------------------ site info (click the lock) */
-const NX_PERM_NAMES = { media: 'Camera & microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard', midi: 'MIDI devices', midiSysex: 'MIDI devices', pointerLock: 'Mouse lock', 'display-capture': 'Screen sharing', openExternal: 'Open other apps', fullscreen: 'Full screen', 'idle-detection': 'Idle detection', hid: 'HID devices', serial: 'Serial ports', usb: 'USB devices' };
 async function nxSiteInfo() {
   const t = active;
-  if (!t || t.internal || !/^https?:/.test(t.url)) return;
+  if (!t || !t.ready || t.internal || !/^https?:/.test(t.url)) return;
   const origin = new URL(t.url).origin, host = hostOf(t.url);
+  const guestId = t.view.getWebContentsId();
   const secure = /^https:/.test(t.url);
   const s = S.settings;
   const [info, perms] = await Promise.all([
-    api.siteInfo(origin, t.incognito, t.google).catch(() => null),
+    api.siteInfo(origin, guestId).catch(() => null),
     t.incognito || t.google ? [] : api.permList().catch(() => [])
   ]);
   const mine = perms.filter(p => p.origin === origin);
@@ -230,7 +238,7 @@ async function nxSiteInfo() {
   const boosted = !!(s.boosts || {})[host];
   const el = popover($('#omni-icon'), `<div class="si">
     <div class="si-head ${secure ? 'ok' : 'warn'}"><span class="si-ic">${icon(secure ? 'lock' : 'unlock')}</span><div><b>${esc(host)}</b><small>${secure ? 'Connection is secure' : 'Connection is not secure: don’t enter passwords here'}</small></div></div>
-    <div class="si-sec"><h5>Permissions</h5>${mine.length ? mine.map(p => `<div class="si-row" data-p="${esc(p.permission)}"><span>${esc(NX_PERM_NAMES[p.permission] || p.permission)}</span><select class="inp sm"><option value="1" ${p.allow ? 'selected' : ''}>Allow</option><option value="0" ${!p.allow ? 'selected' : ''}>Block</option><option value="ask">Ask</option></select></div>`).join('') : '<div class="si-none">This site hasn’t asked for anything.</div>'}</div>
+    <div class="si-sec"><h5>Permissions</h5>${mine.length ? mine.map(p => `<div class="si-row" data-p="${esc(p.permission)}"><span>${esc(NX_PERM_NAMES[p.permission] || p.permission)}</span><select class="inp sm">${p.canAllow ? `<option value="1" ${p.allow ? 'selected' : ''}>Allow</option>` : ''}<option value="0" ${!p.allow ? 'selected' : ''}>Block</option><option value="ask">Ask</option></select></div>`).join('') : '<div class="si-none">This site hasn’t asked for anything.</div>'}</div>
     <div class="si-sec">
       <label class="si-row"><span>${icon('shield')}Ad blocker on this site</span><label class="switch"><input type="checkbox" id="si-ab" ${!paused ? 'checked' : ''}><b></b></label></label>
       <div class="si-row"><span>${icon('zoomin')}Zoom ${Math.round((t.zoom || 1) * 100)}%</span>${Math.abs((t.zoom || 1) - 1) > .01 ? '<button class="btn sm" id="si-zoom">Reset</button>' : ''}</div>
@@ -251,18 +259,20 @@ async function nxSiteInfo() {
   const zb = $('#si-zoom', el); if (zb) zb.onclick = () => { closePop(); zoomReset(); };
   $('#si-clear', el).onclick = async () => {
     closePop();
-    await api.siteClear(origin, t.incognito, t.google);
+    if (!await api.siteClear(origin, guestId)) return toast('Could not clear site data', 'err');
     toast(`Cleared cookies and storage for ${host}`, 'ok');
-    reload();
+    if (active === t) reload();
   };
-  $('#si-boost', el).onclick = () => { closePop(); nxBoostEditor(host); };
+  const boost = $('#si-boost', el);
+  if (t.google || t.incognito) boost.remove();
+  else boost.onclick = () => { closePop(); nxBoostEditor(host); };
   $('#si-tm', el).onclick = () => { closePop(); nxTaskManager(); };
 }
 $('#omni-icon').addEventListener('click', e => { e.stopPropagation(); openPop && openPop.anchor === $('#omni-icon') ? closePop() : nxSiteInfo(); });
 
 /* ------------------------------------------------------------ Boosts: your own CSS for any site */
 function nxApplyBoost(t) {
-  if (!t || !t.view || !t.ready || t.internal) return;
+  if (!t || !t.view || !t.ready || t.internal || t.google) return;
   const css = (S.settings.boosts || {})[hostOf(t.url)];
   const prev = t.boostKey;
   t.boostKey = null;
@@ -423,10 +433,10 @@ function nxTaskManager() {
   w.className = 'modal-wrap tm-wrap';
   w.innerHTML = `<div class="modal tm"><div class="tm-head"><h3><button type="button" class="tm-egg dev-egg-trigger" title="Task manager" aria-label="Show the task manager easter egg">${icon('cpu')}</button>Task manager</h3><span class="grow"></span><small id="tm-total"></small><button class="icon-btn" data-x title="Close (Esc)">${icon('x')}</button></div>
     <div class="tm-cols"><span>Task</span><span>Memory</span><span>CPU</span><span></span></div><div class="tm-list"></div>
-    <p class="d">Sleeping tabs use no memory and wake up when you click them. Memory saver can sleep tabs for you (Settings → Performance).</p></div>`;
+    <p class="d">Sleeping tabs release their web pages and reload when selected. Tabs sharing a process show the same memory and CPU figures. The total counts each process once.</p></div>`;
   hydrateIcons(w);
   document.body.appendChild(w);
-  nxBindDevEgg($('.tm-egg', w), 'tasks-cutout.png', 'Cat illustration');
+  nxBindDevEgg($('.tm-egg', w), 'assets/dev/tasks-cutout.png', 'Cat illustration');
   let timer = null;
   const close = () => { clearInterval(timer); w.classList.add('out'); setTimeout(() => w.remove(), dur(240)); };
   $('[data-x]', w).onclick = close;
@@ -457,7 +467,7 @@ function nxTaskManager() {
     const max = Math.max(1, ...rows.map(r => r.mem), bm);
     $('.tm-list', w).innerHTML = `<div class="tm-row sys"><span class="tm-n">${icon('settings')}<b>Nexio (browser, GPU & helpers)</b></span><span class="tm-m">${mb(bm)}<i style="width:${(bm / max * 100).toFixed(0)}%"></i></span><span class="tm-c">${bc.toFixed(1)}%</span><span></span></div>` +
       rows.map((r, i) => `<div class="tm-row k-${r.kind}" data-i="${i}"><span class="tm-n">${r.t.favicon ? `<img src="${esc(r.t.favicon)}" alt="">` : icon('globe')}<b>${esc(r.name)}</b>${r.kind === 'sleep' ? '<em>sleeping</em>' : ''}${r.t === active ? '<em>open</em>' : ''}</span><span class="tm-m">${r.kind === 'sleep' ? '—' : mb(r.mem)}<i style="width:${(r.mem / max * 100).toFixed(0)}%"></i></span><span class="tm-c">${r.kind === 'sleep' ? '—' : r.cpu.toFixed(1) + '%'}</span>
-        <span class="tm-a">${r.kind === 'tab' && r.t !== active ? `<button class="btn sm" data-a="sleep">${icon('moon')}Sleep</button>` : ''}${r.kind === 'tab' ? `<button class="btn sm danger" data-a="end">End</button>` : ''}</span></div>`).join('');
+        <span class="tm-a">${canSleepTab(r.t) ? `<button class="btn sm" data-a="sleep">${icon('moon')}Sleep</button>` : ''}${r.kind === 'tab' ? `<button class="btn sm danger" data-a="end">End</button>` : ''}</span></div>`).join('');
     fixImgFallbacks(w);
     $$('.tm-row[data-i]', w).forEach(row => {
       const r = rows[+row.dataset.i];
@@ -476,12 +486,34 @@ function nxMemorySaver() {
   if (!n) return;
   const awake = tabs.filter(t => t.view && !t.internal && !t.sleeping && !t.closing);
   if (awake.length <= n) return;
-  awake.filter(t => t !== active && !t.audible && !t.loading && !(typeof nxSplit !== 'undefined' && nxSplit && (t === nxSplit.a || t === nxSplit.b)))
+  awake.filter(canAutoSleepTab)
     .sort((a, b) => a.lastActive - b.lastActive)
     .slice(0, awake.length - n)
     .forEach(sleepTab);
 }
 setInterval(nxMemorySaver, 20000);
+
+// When the computer itself is short on RAM, put the least recently used background tab to sleep,
+// one every 15 s until there's room again. Works the same on Windows and Linux (see lib/system-memory.js).
+let nxPressureBusy = false;
+async function nxSleepUnderPressure() {
+  if (!S.settings || S.settings.sleepWhenLowMemory === false || nxPressureBusy || !api.systemMemory) return;
+  if (!tabs.some(canAutoSleepTab)) return;
+  nxPressureBusy = true;
+  try {
+    const m = await api.systemMemory();
+    if (!m || !m.low) return;
+    let t = null;
+    for (const candidate of tabs) {
+      if ((!t || candidate.lastActive < t.lastActive) && canAutoSleepTab(candidate)) t = candidate;
+    }
+    if (t) {
+      sleepTab(t);
+      console.log(`memory: ${m.availableMB} MB of ${m.totalMB} MB free, put "${hostOf(t.url)}" to sleep`);
+    }
+  } catch { } finally { nxPressureBusy = false; }
+}
+setInterval(nxSleepUnderPressure, 15000);
 
 /* ------------------------------------------------------------ tab search (Ctrl+Shift+A) */
 function nxTabSearch() {
@@ -585,11 +617,23 @@ renderSettings = function (el) {
   }
   const pf = $('#sec-performance', el);
   if (pf) {
-    pf.insertAdjacentHTML('beforeend', opt('Memory saver', 'Keep only this many tabs awake; the ones you used least recently go to sleep.', `<select class="inp" id="nx-ms">${[[0, 'Off'], [4, '4 tabs'], [6, '6 tabs'], [8, '8 tabs'], [12, '12 tabs'], [20, '20 tabs']].map(([v, l]) => `<option value="${v}" ${+s.memorySaver === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
-      opt('Task manager', 'See how much memory and CPU each tab uses (Shift+Esc).', `<button class="btn sm" id="nx-tm">${icon('cpu')}Open</button>`));
+    pf.insertAdjacentHTML('beforeend', opt('Memory saver', 'Set a target for awake tabs. Eligible background tabs sleep in order of least recent use.', `<select class="inp" id="nx-ms" aria-label="Target number of awake tabs">${[[0, 'Off'], [4, '4 tabs'], [6, '6 tabs'], [8, '8 tabs'], [12, '12 tabs'], [20, '20 tabs']].map(([v, l]) => `<option value="${v}" ${+s.memorySaver === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
+      opt('Sleep tabs when memory is low', 'If your computer starts running out of RAM, the tabs you used least recently go to sleep first.', `<label class="switch"><input type="checkbox" id="nx-lowmem" ${s.sleepWhenLowMemory !== false ? 'checked' : ''}><b></b></label>`) +
+      opt('Always keep sites awake', 'Enter domains separated by commas. Subdomains and pinned tabs stay awake during automatic sleeping.', `<input class="inp" id="nx-keep-awake" aria-label="Always keep sites awake" spellcheck="false" placeholder="example.com" value="${esc(Array.isArray(s.keepAwakeHosts) ? s.keepAwakeHosts.join(', ') : '')}">`) +
+      opt('Task manager', 'See memory and CPU use by browser process (Shift+Esc).', `<button class="btn sm" id="nx-tm">${icon('cpu')}Open</button>`));
     hydrateIcons(pf);
     $('#nx-ms', el).onchange = e => { s.memorySaver = +e.target.value; saveSettings(); nxMemorySaver(); };
     $('#nx-tm', el).onclick = nxTaskManager;
+    $('#nx-lowmem', el).onchange = e => { s.sleepWhenLowMemory = e.target.checked; saveSettings(); };
+    $('#nx-keep-awake', el).onchange = e => {
+      const input = e.target;
+      const domains = input.value.trim().split(/[,\s]+/).filter(Boolean);
+      s.keepAwakeHosts = [...new Set(domains.map(domain =>
+        hostOf(/^https?:\/\//i.test(domain) ? domain : 'https://' + domain).replace(/\.$/, '')
+      ).filter(Boolean))];
+      input.value = s.keepAwakeHosts.join(', ');
+      saveSettings();
+    };
   }
   const css = $('#sec-css', el);
   if (css) {

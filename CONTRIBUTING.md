@@ -24,7 +24,7 @@ If `npm start` says Electron is missing, run `node node_modules/electron/install
 | `lib/` | Ad-block engine, built-in plugins (`plugins.js`), Chrome-extension loader, encrypted password vault, reader mode. |
 | `src/index.html` | The browser window's layout and script order. |
 | `src/renderer.js` | The core: tabs, navigation, address bar, settings and the internal pages (`emi://newtab`, `emi://settings`â€¦). |
-| `src/nexio.js` â€¦ `src/nexio9.js` | Feature layers, one per release. Each one is a classic script that **wraps** earlier functions, for example `const base = updateTab; updateTab = function (t) { base(t); /* more */ };`. Add new features in the newest layer (or a new `nexioN.js`, added at the end of `index.html`). |
+| `src/nexio.js` â€¦ `src/nexio10.js` | Feature layers, one per release. Each one is a classic script that **wraps** earlier functions, for example `const base = updateTab; updateTab = function (t) { base(t); /* more */ };`. Add new features in the newest layer (or a new `nexioN.js`, added at the end of `index.html`). |
 | `src/fx.js` | Canvas effects: live wallpapers (`FX.register(name, drawFn)`), the intro and the outro. |
 | `src/styles.css` | All styles, appended per version. Every colour is a CSS variable so themes and Settings can restyle it live. |
 | `build/` | App icon, installer artwork and the NSIS installer script. |
@@ -61,9 +61,13 @@ npm run dist        # Windows installer -> dist/Nexio-Setup.exe
 npm run dist:linux  # Linux AppImage + tar.gz (run on Linux)
 ```
 
-Before cutting a release, protect the `v*` tags and require reviewers on the GitHub environments `windows-signing` and `release`. Set the Windows signing certificate and password as `WINDOWS_CERT` and `WINDOWS_CERT_PASSWORD` in `windows-signing`. Set an ASCII-armored CI signing key in `RELEASE_GPG_PRIVATE_KEY` and set its 40-character public fingerprint as `RELEASE_GPG_FINGERPRINT` in `release`. If the signing key has a passphrase, set it in `RELEASE_GPG_PASSPHRASE`. Publish the public key and fingerprint through a maintainer-controlled channel.
+Before cutting a release, protect the `v*` tags and require reviewers on the GitHub environments `windows-signing` and `release`. Set the Windows signing certificate and password as `WINDOWS_CERT` and `WINDOWS_CERT_PASSWORD` in `windows-signing`. In that environment, set `WINDOWS_SIGNER_SHA256` to the 64 hexadecimal digits of the signing certificate's SHA-256 fingerprint. Renew the fingerprint when rotating the certificate.
 
-Dependabot tracks Electron updates daily. The maintainer handling releases should triage known exploited engine issues the same day and test an upgrade with a copy of a profile from the previous release before tagging. A `v*` tag builds the Windows and Linux packages, verifies the Windows installer and signs the release checksums before publication.
+Set an ASCII-armored private signing key in the `RELEASE_GPG_PRIVATE_KEY` secret in `release`. If it has a passphrase, set `RELEASE_GPG_PASSPHRASE` there too. Set the repository variables `RELEASE_GPG_PUBLIC_KEY` to the ASCII-armored public key and `RELEASE_GPG_FINGERPRINT` to its 40-character fingerprint. Tagged builds embed the public key before packaging. Use the same fingerprint for signing and remove any conflicting environment variable. Publish the GPG public key, its fingerprint, and the Windows signing certificate fingerprint through a maintainer-controlled channel.
+
+No release signing key is published for `YeskruserDev/Nexio` yet. Until the `RELEASE_GPG_*` secrets and variables are set, release builds trust no update key: Nexio only links to new releases and never offers a verified in-app download. The Windows installer has a separate code-signing identity.
+
+Dependabot tracks Electron updates daily. The maintainer handling releases should triage known exploited engine issues the same day and test an upgrade with a copy of a profile from the previous release before tagging. Use a stable tag such as `v2.9.1` that matches `package.json`. The tag builds the Windows and Linux packages, verifies the Windows signatures, and signs the checksums and versioned update manifest before publication.
 
 ## Pull requests
 

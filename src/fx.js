@@ -8,8 +8,8 @@ const FX = (() => {
   const css = (name, fb) => (getComputedStyle(document.body).getPropertyValue(name) || '').trim() || fb;
   const rgb = () => css('--accent-rgb', '255, 255, 255');
 
-  function sizeCanvas(c) {
-    const dpr = Math.min(1.5, devicePixelRatio || 1);
+  function sizeCanvas(c, maxDpr = 1.5) {
+    const dpr = Math.min(maxDpr, devicePixelRatio || 1);
     const w = c.clientWidth, h = c.clientHeight;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     const g = c.getContext('2d');
@@ -136,6 +136,18 @@ const FX = (() => {
   };
 
   let live = null;
+  // Startup is the busiest moment (intro, first tab, adblock lists), so animated backgrounds wait
+  // until the intro is gone and a second has passed with nothing else to do.
+  let calmAt = 0;
+  function settled(now) {
+    if (document.getElementById('splash')) { calmAt = 0; return false; }
+    if (!calmAt) {
+      calmAt = Infinity;
+      const go = () => { calmAt = performance.now() + 1000; };
+      if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 500);
+    }
+    return now >= calmAt;
+  }
   function stopLive() { if (live) { cancelAnimationFrame(live.raf); live.ro.disconnect(); live = null; } }
   function startLive(canvas, kind) {
     stopLive();
@@ -147,103 +159,31 @@ const FX = (() => {
     host.addEventListener('mouseleave', () => { mouse.on = false; });
     const ro = new ResizeObserver(() => { for (const k in state) delete state[k]; });
     ro.observe(canvas);
-    let last = 0;
+    // Quality steps: 30 fps at 1x, then half resolution (soft backgrounds barely change), then 15 fps.
+    const STEPS = [{ dpr: 1, gap: 32 }, { dpr: .5, gap: 32 }, { dpr: .5, gap: 64 }];
+    let last = 0, drawn = false, step = 0, slow = 0, seen = 0;
     const frame = t => {
       if (!canvas.isConnected) return stopLive();
       live.raf = requestAnimationFrame(frame);
-      if (document.hidden || document.body.classList.contains('idle') || t - last < 15) return;
+      const q = STEPS[step];
+      if (document.hidden || document.body.classList.contains('idle') || t - last < q.gap) return;
+      // first frame right away so the page isn't empty, then hold still until startup has settled
+      if (drawn && !settled(t)) return;
+      const late = last && t - last > q.gap * 2.2; // frames arriving far too late: the GPU or CPU is behind
       last = t;
-      const { g, w, h } = sizeCanvas(canvas);
-      if (w && h) SCENES[kind](state, g, w, h, t, mouse);
+      const { g, w, h } = sizeCanvas(canvas, q.dpr);
+      if (!w || !h) return;
+      const t0 = performance.now();
+      SCENES[kind](state, g, w, h, t, mouse);
+      drawn = true;
+      // judge each step over ~2 s; 1 in 3 frames slow or late means step down
+      if (performance.now() - t0 > 8 || late) slow++;
+      if (++seen >= 60) { if (slow > 20 && step < STEPS.length - 1) { step++; for (const k in state) delete state[k]; } seen = slow = 0; }
     };
     live = { raf: requestAnimationFrame(frame), ro };
   }
 
   /* ---------------------------------------------------------------- logo-shaped particle targets */
-  function logoPoints(cx, cy, size, n) {
-    const pts = [], s = size / 64;
-    const R = 19 * s, rx = 29 * s, ry = 13 * s, rot = -20 * Math.PI / 180;
-    for (let i = 0; i < n; i++) {
-      if (i % 3 === 0) { // orbit
-        const a = Math.random() * Math.PI * 2, x = Math.cos(a) * rx, y = Math.sin(a) * ry;
-        pts.push([cx + x * Math.cos(rot) - y * Math.sin(rot), cy + x * Math.sin(rot) + y * Math.cos(rot)]);
-      } else { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
-    }
-    return pts;
-  }
-
-  /* ---------------------------------------------------------------- cinematic intro */
-  function intro(splash, anim) {
-    return new Promise(resolve => {
-      const c = document.createElement('canvas');
-      c.className = 'fx-canvas';
-      splash.prepend(c);
-      const { g, w, h } = sizeCanvas(c);
-      const logo = splash.querySelector('.splash-logo');
-      const lr = logo.getBoundingClientRect();
-      const cx = lr.left + lr.width / 2, cy = lr.top + lr.height / 2;
-      const N = 420;
-      const targets = logoPoints(cx, cy, lr.width, N);
-      const P = targets.map(([tx, ty]) => { const a = rnd(0, 7), d = rnd(Math.max(w, h) * .5, Math.max(w, h) * .9); return { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, tx, ty, sw: rnd(-1.5, 1.5), hue: Math.random() }; });
-      const c1 = rgb();
-      const T = 1100 * anim, t0 = performance.now();
-      let raf;
-      const frame = now => {
-        const k = Math.min(1, (now - t0) / T), e = 1 - Math.pow(1 - k, 3);
-        g.clearRect(0, 0, w, h);
-        g.globalCompositeOperation = 'lighter';
-        for (const p of P) {
-          const ang = (1 - e) * p.sw * 2.4;
-          const dx = p.x - cx, dy = p.y - cy;
-          const sx = cx + dx * Math.cos(ang) - dy * Math.sin(ang), sy = cy + dx * Math.sin(ang) + dy * Math.cos(ang);
-          const x = sx + (p.tx - sx) * e, y = sy + (p.ty - sy) * e;
-          g.fillStyle = p.hue < .5 ? `rgba(${c1}, ${.35 + e * .5})` : `rgba(255, 255, 255, ${.3 + e * .5})`;
-          g.fillRect(x - 1, y - 1, 2.2, 2.2);
-        }
-        g.globalCompositeOperation = 'source-over';
-        if (k < 1) raf = requestAnimationFrame(frame);
-        else {
-          splash.classList.add('fx-formed'); // real logo takes over + shockwave
-          let a = 1;
-          const fade = () => { a -= .06; g.clearRect(0, 0, w, h); if (a > 0) { g.globalAlpha = a; g.globalCompositeOperation = 'lighter'; for (const p of P) { g.fillStyle = `rgba(255,255,255,${a * .5})`; g.fillRect(p.tx - 1, p.ty - 1, 2, 2); } g.globalAlpha = 1; requestAnimationFrame(fade); } else { c.remove(); resolve(); } };
-          fade();
-        }
-      };
-      raf = requestAnimationFrame(frame);
-      splash.addEventListener('click', () => { cancelAnimationFrame(raf); c.remove(); resolve('skip'); }, { once: true });
-    });
-  }
-
-  /* ---------------------------------------------------------------- outro implosion */
-  function implode(host, anim) {
-    const c = document.createElement('canvas');
-    c.className = 'fx-canvas';
-    host.appendChild(c);
-    const { g, w, h } = sizeCanvas(c);
-    const cx = w / 2, cy = h / 2 - 10;
-    const c1 = rgb();
-    const P = Array.from({ length: 520 }, () => { const a = rnd(0, 7), d = rnd(80, Math.max(w, h) * .7); return { a, d, s: rnd(.6, 1.4), sw: rnd(1.5, 3.5) }; });
-    const T = 650 * anim, t0 = performance.now();
-    const frame = now => {
-      const k = Math.min(1, (now - t0) / T), e = k * k * k;
-      g.clearRect(0, 0, w, h);
-      g.globalCompositeOperation = 'lighter';
-      for (const p of P) {
-        const d = p.d * (1 - e), a = p.a + e * p.sw;
-        const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * .9;
-        g.fillStyle = `rgba(${Math.random() < .5 ? c1 : '255,255,255'}, ${.25 + e * .75})`;
-        g.fillRect(x, y, 1.8 * p.s, 1.8 * p.s);
-      }
-      // core flash
-      const rg = g.createRadialGradient(cx, cy, 0, cx, cy, 30 + e * 160);
-      rg.addColorStop(0, `rgba(255,255,255,${e})`); rg.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = rg; g.fillRect(0, 0, w, h);
-      g.globalCompositeOperation = 'source-over';
-      if (k < 1) requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  }
-
   const register = (name, fn) => { SCENES[name] = fn; };
-  return { startLive, stopLive, intro, implode, register, rnd, get scenes() { return Object.keys(SCENES); } };
+  return { startLive, stopLive, register, rnd, get scenes() { return Object.keys(SCENES); } };
 })();

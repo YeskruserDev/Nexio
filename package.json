@@ -1,7 +1,7 @@
 {
   "name": "nexio",
   "productName": "Nexio",
-  "version": "2.8.0",
+  "version": "2.9.3",
   "description": "Nexio",
   "main": "main.js",
   "author": "emilio p",
@@ -55,6 +55,7 @@
       "artifactName": "Nexio-Setup.exe",
       "oneClick": false,
       "perMachine": false,
+      "allowElevation": true,
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
@@ -96,6 +97,8 @@
   },
   "dependencies": {
     "@ghostery/adblocker": "^2.20.3",
+    "adm-zip": "0.6.1",
+    "openpgp": "6.3.3",
     "qrcode": "^1.5.4"
   },
   "desktopName": "nexio.desktop"

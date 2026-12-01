@@ -1,0 +1,164 @@
+/* Tab Time Machine: a readout, a timeline with a playhead, and a diff of pages. */
+#tab-time-machine {
+  --ttm-pad: 24px;
+  --ttm-hair: color-mix(in srgb, var(--border) 80%, transparent);
+  --ttm-quiet: color-mix(in srgb, var(--text) 68%, var(--panel));
+  display: none;
+  box-sizing: border-box;
+  /* viewport units are scaled by the dialog's zoom, so divide it back out */
+  width: min(760px, calc((100vw - 32px) / var(--ui-zoom, 1)));
+  max-width: none;
+  max-height: calc((100dvh - 32px) / var(--ui-zoom, 1));
+  overflow: auto;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.5);
+  box-shadow: 0 24px 60px -20px rgb(0 0 0 / .5);
+  container-type: inline-size;
+  zoom: var(--ui-zoom);
+}
+#tab-time-machine[open] { display: flex; flex-direction: column; animation: ttm-in var(--d3) var(--ease); }
+#tab-time-machine::backdrop { background: rgb(0 0 0 / 46%); backdrop-filter: blur(4px); }
+@keyframes ttm-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+#tab-time-machine p, #tab-time-machine h2, #tab-time-machine h3, #tab-time-machine ul { margin: 0; }
+#tab-time-machine :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* header + readout */
+.ttm-top { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 0 var(--ttm-pad); }
+.ttm-top h2 { font-size: 13px; font-weight: 600; color: var(--ttm-quiet); letter-spacing: .01em; }
+.ttm-readout { padding: 10px var(--ttm-pad) 0; }
+#tab-time-machine[data-scrubbable='false'] .ttm-readout { padding-bottom: 22px; }
+.ttm-big {
+  font-size: 34px; font-weight: 600; line-height: 1.05; letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums;
+}
+.ttm-sub { margin-top: 6px !important; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* timeline: bars of page count per checkpoint, the range input lies on top and its thumb is the playhead */
+.ttm-track { padding: 18px var(--ttm-pad) 16px; }
+#tab-time-machine[data-scrubbable='false'] .ttm-track { display: none; }
+.ttm-scrub {
+  /* each checkpoint gets one column; a thumb exactly one column wide puts the playhead on column centres */
+  --T: calc((100cqw - 2px - 2 * var(--ttm-pad)) / var(--n, 1)); --H: 64px;
+  position: relative; padding-top: 24px;
+}
+.ttm-flag {
+  position: absolute; top: 0;
+  left: calc(var(--T) / 2 + (100% - var(--T)) * var(--p, 1));
+  transform: translateX(calc(var(--p, 1) * -100%));
+  padding: 0 6px; border-radius: calc(var(--radius) * .5);
+  font: 600 11px/19px var(--mono); color: var(--text); white-space: nowrap;
+}
+.ttm-scrub:has(input:focus-visible) .ttm-flag { background: var(--accent); color: var(--accent-fg); }
+.ttm-chart {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  height: var(--H);
+  background: linear-gradient(var(--ttm-hair), var(--ttm-hair)) 0 calc(100% - 10px) / 100% 1px no-repeat;
+}
+.ttm-chart > div { position: relative; }
+.ttm-chart > div::before {
+  content: ''; position: absolute; inset-inline: max(1px, 14%); bottom: 11px;
+  height: max(2px, calc((100% - 14px) * var(--l)));
+  border-radius: min(2px, var(--radius)) min(2px, var(--radius)) 0 0;
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+.ttm-chart > .since::before { background: color-mix(in srgb, var(--text) 24%, transparent); }
+.ttm-chart > .sel::before { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+/* pages that left at this checkpoint: a short tick under the axis */
+.ttm-chart > div::after {
+  content: ''; position: absolute; left: 50%; top: calc(100% - 8px); width: 2px; margin-left: -1px;
+  height: calc(var(--r) * 2px); background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+#tab-time-machine .ttm-scrub input {
+  position: absolute; left: 0; bottom: 0; width: 100%; height: calc(var(--H) + 4px);
+  margin: 0; padding: 0; border-radius: 0; background: transparent; outline: 0; cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+}
+.ttm-scrub input::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+#tab-time-machine .ttm-scrub input::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: var(--T); height: calc(var(--H) + 4px);
+  border: 0; border-radius: 0; box-shadow: none; transform: none; cursor: ew-resize;
+  background:
+    linear-gradient(var(--accent), var(--accent)) center top / 8px 3px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) center / 2px 100% no-repeat;
+}
+#tab-time-machine .ttm-scrub input:focus-visible::-webkit-slider-thumb {
+  background:
+    linear-gradient(var(--accent), var(--accent)) center / 2px 100% no-repeat,
+    color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ttm-ruler {
+  display: flex; justify-content: space-between; margin-top: 6px;
+  font: 11px var(--mono); color: var(--muted);
+}
+
+/* the diff */
+.ttm-body { flex: 1 1 auto; min-height: 132px; overflow: auto; border-top: 1px solid var(--ttm-hair); padding-bottom: 10px; }
+.ttm-group { padding-top: 14px; }
+.ttm-group + .ttm-group { margin-top: 6px; }
+.ttm-group h3 {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 0 var(--ttm-pad) 6px; font-size: 12px; font-weight: 600;
+}
+.ttm-sign { width: 20px; text-align: center; font: 600 13px var(--mono); color: var(--muted); }
+.ttm-count { font: 12px var(--mono); color: var(--muted); font-weight: 400; }
+.ttm-group ul { list-style: none; padding: 0; }
+.ttm-row {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 36px; padding: 3px var(--ttm-pad);
+}
+.ttm-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.ttm-fav {
+  flex: none; display: grid; place-items: center; width: 20px; height: 20px;
+  border-radius: calc(var(--radius) * .5);
+  background: color-mix(in srgb, hsl(var(--site-hue) 35% 50%) 14%, var(--panel2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--ttm-quiet); font: 600 10px var(--font);
+}
+.ttm-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; margin-left: 4px; }
+.ttm-title, .ttm-host { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ttm-title { flex: 0 1 auto; min-width: 0; font-size: 13px; }
+.ttm-host { flex: 0 1000 auto; min-width: 0; max-width: 42%; font: 11px var(--mono); color: var(--muted); }
+.ttm-row .btn { flex: none; }
+.ttm-row[data-state='missing'] .ttm-title { font-weight: 500; }
+.ttm-row[data-state='kept'] { min-height: 30px; }
+.ttm-row[data-state='kept'] .ttm-title { color: var(--ttm-quiet); }
+.ttm-row[data-state='kept'] .ttm-fav { opacity: .7; }
+.ttm-kept h3 { color: var(--ttm-quiet); }
+.ttm-row .btn:not(:hover) { background: transparent; }
+
+/* action bar */
+.ttm-bar {
+  position: sticky; bottom: 0;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px 10px var(--ttm-pad);
+  background: var(--panel); border-top: 1px solid var(--ttm-hair);
+}
+.ttm-note { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ttm-clear:not(:hover) { background: transparent; border-color: transparent; color: var(--muted); }
+.ttm-bar [data-action='all']:disabled, #tab-time-machine[data-scrubbable='false'] .ttm-clear { display: none; }
+.ttm-body:not(:has(.ttm-group:not([hidden]))) { display: none; }
+#tab-time-machine[data-now='true'] .ttm-ruler span:last-child { visibility: hidden; }
+
+@container (max-width: 560px) {
+  #tab-time-machine { --ttm-pad: 16px; }
+  .ttm-big { font-size: 28px; }
+  .ttm-host, .ttm-note { display: none; }
+  .ttm-bar { justify-content: flex-end; }
+}
+@media (max-height: 560px) {
+  .ttm-top { padding-top: 8px; }
+  .ttm-readout { padding-top: 2px; }
+  .ttm-big { font-size: 24px; }
+  .ttm-sub { margin-top: 2px !important; }
+  .ttm-track { padding-block: 8px 10px; }
+  .ttm-scrub { --H: 44px; }
+  .ttm-body { min-height: 96px; }
+  .ttm-group { padding-top: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #tab-time-machine[open] { animation: none; }
+}
