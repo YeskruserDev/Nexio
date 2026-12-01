@@ -20,7 +20,7 @@ Opening external apps and starting screen sharing now require approval for each 
 
 The release workflow now defines Windows installer signature checks, signed release checksums, pinned actions, and a write token scoped to publishing. Verify those controls on a tagged build and document the trusted signing key and manual verification steps. Extend the existing dependency automation with Chromium patch triage and clean-profile and upgraded-profile smoke tests. Protect release tags and signing environments, and add a signed update channel wherever the package format supports it.
 
-Nexio checks `kaffeindecaf/Nexio` for newer stable releases after startup. It verifies signed manifests and package bytes before offering an in-app download. Unsigned releases and builds without a trusted key link to GitHub. Verify the signed notification and upgrade path with a published release and an existing profile on Windows and Linux.
+Nexio checks `YeskruserDev/Nexio` for newer stable releases after startup. It verifies signed manifests and package bytes before offering an in-app download. Unsigned releases and builds without a trusted key link to GitHub. Verify the signed notification and upgrade path with a published release and an existing profile on Windows and Linux.
 
 **Done when** a patched release can reach installed users through a verified update path and the release pipeline rejects tampered artifacts. A known exploited browser-engine issue should have a same-day triage owner.
 

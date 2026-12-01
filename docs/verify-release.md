@@ -2,7 +2,7 @@
 
 Do this before you install an update.
 
-Nexio checks `kaffeindecaf/Nexio` for a newer stable release in the background after startup. It uses the browser's proxy configuration and sends neither browsing cookies nor credentials with the check. You can also use **Settings → About → Check for updates**. When Nexio can verify the release manifest with its packaged public key, **Download update** verifies the package size and digest before saving it. Use a local downloads folder and a new file name. An unsigned release or a build without a trusted key offers **View release**. For packages downloaded from the release page, use the steps below.
+Nexio checks `YeskruserDev/Nexio` for a newer stable release in the background after startup. It uses the browser's proxy configuration and sends neither browsing cookies nor credentials with the check. You can also use **Settings → About → Check for updates**. When Nexio can verify the release manifest with its packaged public key, **Download update** verifies the package size and digest before saving it. Use a local downloads folder and a new file name. An unsigned release or a build without a trusted key offers **View release**. For packages downloaded from the release page, use the steps below.
 
 1. From the release page, download the asset you want plus `SHA256SUMS` and `SHA256SUMS.asc`.
 2. Get the release public key and confirm its fingerprint through a channel the maintainers control before you import it.

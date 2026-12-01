@@ -40,7 +40,7 @@ http.createServer((req, res) => {
   }
   if (req.url.startsWith('/api/json')) {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    return res.end(JSON.stringify({ name: 'nexio', version: '2.9.0', pet: { name: 'slop', species: 'cat', likes: ['cookies', 'blocked ads'] }, links: { repo: 'https://github.com/kaffeindecaf/Nexio' }, items: Array.from({ length: 450 }, (_, i) => ({ id: i, ok: i % 3 !== 0, score: i / 7 })), nothing: null }));
+    return res.end(JSON.stringify({ name: 'nexio', version: '2.9.0', pet: { name: 'slop', species: 'cat', likes: ['cookies', 'blocked ads'] }, links: { repo: 'https://github.com/YeskruserDev/Nexio' }, items: Array.from({ length: 450 }, (_, i) => ({ id: i, ok: i % 3 !== 0, score: i / 7 })), nothing: null }));
   }
   if (req.url.startsWith('/login')) { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(LOGIN); }
   if (req.url.startsWith('/article')) {

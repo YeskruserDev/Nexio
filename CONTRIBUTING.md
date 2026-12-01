@@ -65,7 +65,7 @@ Before cutting a release, protect the `v*` tags and require reviewers on the Git
 
 Set an ASCII-armored private signing key in the `RELEASE_GPG_PRIVATE_KEY` secret in `release`. If it has a passphrase, set `RELEASE_GPG_PASSPHRASE` there too. Set the repository variables `RELEASE_GPG_PUBLIC_KEY` to the ASCII-armored public key and `RELEASE_GPG_FINGERPRINT` to its 40-character fingerprint. Tagged builds embed the public key before packaging. Use the same fingerprint for signing and remove any conflicting environment variable. Publish the GPG public key, its fingerprint, and the Windows signing certificate fingerprint through a maintainer-controlled channel.
 
-The [OpenPGP key for `kaffeindecaf/Nexio`](docs/nexio-release-signing.asc) has fingerprint `E936 0B57 4B20 577B 970D DB26 7143 9606 F72C 31B6`. Use it to verify that fork’s signed release metadata and checksums. The Windows installer has a separate code-signing identity.
+No release signing key is published for `YeskruserDev/Nexio` yet. Until the `RELEASE_GPG_*` secrets and variables are set, release builds trust no update key: Nexio only links to new releases and never offers a verified in-app download. The Windows installer has a separate code-signing identity.
 
 Dependabot tracks Electron updates daily. The maintainer handling releases should triage known exploited engine issues the same day and test an upgrade with a copy of a profile from the previous release before tagging. Use a stable tag such as `v2.9.1` that matches `package.json`. The tag builds the Windows and Linux packages, verifies the Windows signatures, and signs the checksums and versioned update manifest before publication.
 

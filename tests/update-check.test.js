@@ -66,12 +66,12 @@ test('offers a newer release only after verifying its signed metadata', async ()
   const { net, requested } = transport([latest,
     { redirect: 'https://release-assets.githubusercontent.com/asset', bytes: payload }, signature]);
   assert.deepEqual(await checkForUpdate(net, {}, '2.8.0', trust), {
-    version, assets: JSON.parse(payload).assets, releaseUrl: 'https://github.com/kaffeindecaf/Nexio/releases/tag/' + tag
+    version, assets: JSON.parse(payload).assets, releaseUrl: 'https://github.com/YeskruserDev/Nexio/releases/tag/' + tag
   });
   assert.deepEqual(requested, [
-    'https://api.github.com/repos/kaffeindecaf/Nexio/releases/latest',
-    `https://github.com/kaffeindecaf/Nexio/releases/download/${tag}/update-manifest.json`,
-    `https://github.com/kaffeindecaf/Nexio/releases/download/${tag}/update-manifest.json.asc`
+    'https://api.github.com/repos/YeskruserDev/Nexio/releases/latest',
+    `https://github.com/YeskruserDev/Nexio/releases/download/${tag}/update-manifest.json`,
+    `https://github.com/YeskruserDev/Nexio/releases/download/${tag}/update-manifest.json.asc`
   ]);
   const same = transport([latest]);
   assert.deepEqual(await checkForUpdate(same.net, {}, version, trust), { upToDate: true });
@@ -83,11 +83,11 @@ test('links to newer unsigned releases or releases without a trusted key', async
   const unsignedTag = tag + '-unsigned';
   const unsigned = Buffer.from(JSON.stringify({ tag_name: unsignedTag, prerelease: false, draft: false }));
   assert.deepEqual(await checkForUpdate(transport([unsigned]).net, {}, '2.8.0', trust), {
-    version, releaseUrl: 'https://github.com/kaffeindecaf/Nexio/releases/tag/' + unsignedTag
+    version, releaseUrl: 'https://github.com/YeskruserDev/Nexio/releases/tag/' + unsignedTag
   });
   assert.deepEqual(await checkForUpdate(transport([unsigned]).net, {}, '2.10.0', trust), { upToDate: true });
   assert.deepEqual(await checkForUpdate(transport([latest]).net, {}, '2.8.0', null), {
-    version, releaseUrl: 'https://github.com/kaffeindecaf/Nexio/releases/tag/' + tag
+    version, releaseUrl: 'https://github.com/YeskruserDev/Nexio/releases/tag/' + tag
   });
   const prerelease = Buffer.from(JSON.stringify({ tag_name: unsignedTag, prerelease: true, draft: false }));
   await assert.rejects(checkForUpdate(transport([prerelease]).net, {}, '2.8.0', null), /outside the stable update channel/);

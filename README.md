@@ -7,7 +7,7 @@
 <p align="center">A customizable desktop browser for Windows and Linux, with split view, built-in tracker blocking, and a theme editor.</p>
 
 <p align="center">
-  <a href="https://github.com/kaffeindecaf/Nexio/releases"><strong>Download Nexio</strong></a>
+  <a href="https://github.com/YeskruserDev/Nexio/releases"><strong>Download Nexio</strong></a>
   · <a href="#screenshots">Screenshots</a>
   · <a href="#privacy-and-security">Privacy and security</a>
   · <a href="#build-from-source">Build from source</a>
@@ -21,7 +21,7 @@
 
 ## Download
 
-Choose a package from [GitHub Releases](https://github.com/kaffeindecaf/Nexio/releases).
+Choose a package from [GitHub Releases](https://github.com/YeskruserDev/Nexio/releases).
 
 | Platform | Package |
 | --- | --- |
